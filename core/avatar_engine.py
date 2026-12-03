@@ -11,6 +11,8 @@ from PIL import Image
 
 from .config import FFMPEG
 
+HTTP_HEADERS = {"User-Agent": "StudioClient/1.0"}
+
 
 def _prepare_portrait_jpg(src_path: Path, out_jpg: Path, max_side: int = 1080) -> None:
     ext = src_path.suffix.lower()
@@ -59,14 +61,14 @@ def _slice_audio_to_mp3(voice_wav: Path, out_mp3: Path, max_duration: Optional[f
 
 
 # =====================================================================
-# PHƯƠNG ÁN 1: GOOGLE COLAB GPU MIỄN PHÍ 100% (EchoMimic V2)
+# PHƯƠNG ÁN 1: GOOGLE COLAB / KAGGLE GPU MIỄN PHÍ 100% (ASYNC JOB QUEUE)
 # =====================================================================
 def check_colab_server(colab_url: str) -> tuple[bool, str]:
     base = (colab_url or "").strip().rstrip("/")
     if not base.startswith("http"):
         return False, "Đường link Colab phải bắt đầu bằng https://"
     try:
-        r = requests.get(f"{base}/health", timeout=10)
+        r = requests.get(f"{base}/health", headers=HTTP_HEADERS, timeout=12)
         if r.status_code == 200:
             data = r.json()
             return True, f"Kết nối thành công: {data.get('engine', 'Colab GPU Ready')}"
@@ -87,7 +89,16 @@ def generate_avatar_via_colab(
 ) -> Path:
     base = (colab_url or "").strip().rstrip("/")
     if not base.startswith("http"):
-        raise RuntimeError("Chưa nhập đường link Google Colab GPU (dạng https://xxxx.trycloudflare.com).")
+        raise RuntimeError("Chưa nhập đường link Google Colab GPU hợp lệ.")
+
+    # Kiểm tra server có hỗ trợ cơ chế Async Job chống 502 không
+    supports_async = False
+    try:
+        hr = requests.get(f"{base}/health", headers=HTTP_HEADERS, timeout=12)
+        if hr.status_code == 200:
+            supports_async = bool(hr.json().get("async_jobs", False))
+    except Exception:
+        pass
 
     with tempfile.TemporaryDirectory(prefix="colab_av_") as tmp_str:
         work = Path(tmp_str)
@@ -96,29 +107,99 @@ def generate_avatar_via_colab(
         _prepare_portrait_jpg(media_path, img_jpg, max_side=768)
         eff_dur = _slice_audio_to_mp3(voice_wav, aud_mp3, max_duration=max_duration)
 
+        form_data = {
+            "pose_style": pose_style,
+            "steps": str(steps),
+            "width": "512",
+            "height": "512",
+        }
+
+        if not supports_async:
+            if status_cb:
+                status_cb(f"Đang gửi ảnh & {eff_dur:.1f}s giọng nói sang Colab GPU...")
+            with open(img_jpg, "rb") as f_img, open(aud_mp3, "rb") as f_aud:
+                resp = requests.post(
+                    f"{base}/generate",
+                    headers=HTTP_HEADERS,
+                    files={
+                        "image": ("portrait.jpg", f_img, "image/jpeg"),
+                        "audio": ("voice.mp3", f_aud, "audio/mpeg"),
+                    },
+                    data=form_data,
+                    timeout=600,
+                )
+            if resp.status_code != 200 or len(resp.content) < 5000:
+                raise RuntimeError(f"Colab GPU báo lỗi (HTTP {resp.status_code}): {resp.text[:350]}")
+            out_mp4.write_bytes(resp.content)
+            return out_mp4
+
+        # Luồng Async Job Queue (gửi việc <1s -> hỏi tiến độ mỗi 3.5s -> tải kết quả)
         if status_cb:
-            status_cb(f"Đang gửi ảnh & {eff_dur:.1f}s giọng nói sang Google Colab T4 GPU (mất khoảng 1–3 phút)...")
+            status_cb(f"Đang gửi ảnh & {eff_dur:.1f}s giọng đọc vào hàng đợi GPU Colab...")
 
         with open(img_jpg, "rb") as f_img, open(aud_mp3, "rb") as f_aud:
-            resp = requests.post(
-                f"{base}/generate",
+            sub = requests.post(
+                f"{base}/jobs",
+                headers=HTTP_HEADERS,
                 files={
                     "image": ("portrait.jpg", f_img, "image/jpeg"),
                     "audio": ("voice.mp3", f_aud, "audio/mpeg"),
                 },
-                data={
-                    "pose_style": pose_style,
-                    "steps": str(steps),
-                    "width": "512",
-                    "height": "512",
-                },
-                timeout=600,
+                data=form_data,
+                timeout=60,
             )
+        if sub.status_code not in (200, 201, 202):
+            raise RuntimeError(f"Không gửi được lệnh sang Colab (HTTP {sub.status_code}): {sub.text[:300]}")
 
-        if resp.status_code != 200 or len(resp.content) < 5000:
-            raise RuntimeError(f"Colab GPU báo lỗi (HTTP {resp.status_code}): {resp.text[:350]}")
+        job_id = sub.json().get("job_id")
+        if not job_id:
+            raise RuntimeError(f"Colab không trả về job_id: {sub.text[:250]}")
 
-        out_mp4.write_bytes(resp.content)
+        start_t = time.time()
+        net_errors = 0
+        while time.time() - start_t < 600:
+            time.sleep(3.5)
+            try:
+                sr = requests.get(f"{base}/jobs/{job_id}", headers=HTTP_HEADERS, timeout=20)
+                if sr.status_code in (502, 503, 504):
+                    net_errors += 1
+                    if net_errors >= 6:
+                        raise RuntimeError(f"Đường hầm Colab bị gián đoạn liên tiếp (HTTP {sr.status_code}).")
+                    continue
+                if sr.status_code != 200:
+                    raise RuntimeError(f"Colab trả lỗi khi kiểm tra tiến độ (HTTP {sr.status_code}): {sr.text[:250]}")
+
+                net_errors = 0
+                st_data = sr.json()
+                state = st_data.get("status", "")
+                elapsed = st_data.get("elapsed", int(time.time() - start_t))
+                stage = st_data.get("stage", "Đang dựng MC Ảo trên GPU...")
+                tail = st_data.get("log_tail", "")
+
+                if status_cb:
+                    extra = f" | {tail}" if tail else ""
+                    status_cb(f"{stage} ({elapsed}s){extra}")
+
+                if state == "done":
+                    break
+                if state == "error":
+                    raise RuntimeError(st_data.get("detail") or "EchoMimic V2 báo lỗi trên Colab.")
+            except RuntimeError:
+                raise
+            except Exception as e:
+                net_errors += 1
+                if net_errors >= 6:
+                    raise RuntimeError(f"Mất kết nối tới đường hầm Colab ({e})")
+        else:
+            raise RuntimeError("Quá thời gian chờ GPU Colab (10 phút). Hãy thử câu thoại ngắn hơn (3–6 giây).")
+
+        if status_cb:
+            status_cb("GPU đã dựng xong! Đang tải video MC Ảo về ghép phụ đề & nhạc nền...")
+
+        dl = requests.get(f"{base}/jobs/{job_id}/result", headers=HTTP_HEADERS, timeout=120)
+        if dl.status_code != 200 or len(dl.content) < 5000:
+            raise RuntimeError(f"Không tải được video kết quả từ Colab (HTTP {dl.status_code}).")
+        out_mp4.write_bytes(dl.content)
         return out_mp4
 
 
