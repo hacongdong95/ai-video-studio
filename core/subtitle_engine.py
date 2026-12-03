@@ -50,7 +50,6 @@ def _load_font(font_path: Optional[Path], size: int) -> ImageFont.FreeTypeFont:
 
 
 def build_cues_from_tts_segments(segments: list[dict], max_words: int = 5) -> list[dict]:
-    """Gom các từ (kèm timestamp từng từ) thành từng nhịp phụ đề Karaoke 4-6 từ."""
     cues: list[dict] = []
     for seg in segments:
         words = seg.get("words") or []
@@ -136,7 +135,6 @@ def render_karaoke_subtitle_img(
     font_path: Optional[Path],
     style: dict,
 ) -> Image.Image:
-    """Vẽ một dòng phụ đề (hỗ trợ Karaoke highlight từng từ, hộp màu từ, tùy chỉnh màu/viền/nền)."""
     vw, _ = out_size
     sub_style = style.get("sub_style", "Karaoke tô màu từ (CapCut)")
     scale = float(style.get("sub_scale", 1.0))
@@ -160,7 +158,6 @@ def render_karaoke_subtitle_img(
     max_w = int(vw * 0.86)
     space_w = max(8, int(base_fs * 0.28))
 
-    # Gói thành các dòng giữ nguyên chỉ số từ (idx)
     lines: list[list[tuple[int, str, int, int]]] = []
     cur_line: list[tuple[int, str, int, int]] = []
     cur_w = 0
@@ -240,6 +237,7 @@ def render_badge_img(
     max_width_ratio: float = 0.84,
     alpha: int = 238,
     radius: int = 16,
+    border: bool = False,
 ) -> Image.Image:
     vw, _ = out_size
     fs = max(16, int(vw * font_ratio))
@@ -266,7 +264,9 @@ def render_badge_img(
 
     img = Image.new("RGBA", (cw, ch), (0, 0, 0, 0))
     d = ImageDraw.Draw(img)
-    d.rounded_rectangle([(0, 0), (cw - 1, ch - 1)], radius=radius, fill=bg_col)
+    outline_col = (255, 255, 255, 235) if border else None
+    bw = max(2, vw // 240) if border else 0
+    d.rounded_rectangle([(bw, bw), (cw - 1 - bw, ch - 1 - bw)], radius=radius, fill=bg_col, outline=outline_col, width=bw)
 
     y = pad_y
     for ln, (lw, lh) in zip(lines, sizes):
@@ -275,18 +275,44 @@ def render_badge_img(
     return img
 
 
-def render_watermark_img(text: str, out_size: tuple[int, int], font_path: Optional[Path], opacity: float = 0.55) -> Image.Image:
+def render_watermark_img(
+    text: str,
+    out_size: tuple[int, int],
+    font_path: Optional[Path],
+    opacity: float = 0.65,
+    scale: float = 1.0,
+    color_hex: str = "#FFFFFF",
+    wm_style: str = "Chữ viền mờ",
+) -> Image.Image:
     vw, _ = out_size
-    fs = max(14, int(vw * 0.032))
+    fs = max(13, int(vw * 0.032 * scale))
     font = _load_font(font_path, fs)
-    dummy = Image.new("RGBA", (vw, 120), (0, 0, 0, 0))
+    dummy = Image.new("RGBA", (vw, 150), (0, 0, 0, 0))
     draw = ImageDraw.Draw(dummy)
     bb = draw.textbbox((0, 0), text, font=font, stroke_width=2)
-    cw, ch = (bb[2] - bb[0]) + 16, (bb[3] - bb[1]) + 14
+    tw, th = bb[2] - bb[0], bb[3] - bb[1]
+    a = int(max(0.1, min(1.0, opacity)) * 255)
+    fg = hex_to_rgba(color_hex, a)
+
+    if "Thẻ kính" in wm_style or "Glass" in wm_style:
+        px, py = int(fs * 0.65), int(fs * 0.38)
+        cw, ch = tw + px * 2 + 4, th + py * 2 + 4
+        img = Image.new("RGBA", (cw, ch), (0, 0, 0, 0))
+        d = ImageDraw.Draw(img)
+        d.rounded_rectangle(
+            [(2, 2), (cw - 2, ch - 2)],
+            radius=ch // 2,
+            fill=(0, 0, 0, int(a * 0.58)),
+            outline=(255, 255, 255, int(a * 0.45)),
+            width=max(1, vw // 420),
+        )
+        d.text((px + 2, py + 1), text, font=font, fill=fg)
+        return img
+
+    cw, ch = tw + 16, th + 14
     img = Image.new("RGBA", (cw, ch), (0, 0, 0, 0))
     d = ImageDraw.Draw(img)
-    a = int(max(0.1, min(1.0, opacity)) * 255)
-    d.text((8, 6), text, font=font, fill=(255, 255, 255, a), stroke_width=2, stroke_fill=(0, 0, 0, int(a * 0.8)))
+    d.text((8, 6), text, font=font, fill=fg, stroke_width=2, stroke_fill=(0, 0, 0, int(a * 0.8)))
     return img
 
 
@@ -302,13 +328,13 @@ def render_cta_cart_img(text: str, out_size: tuple[int, int], font_path: Optiona
         max_width_ratio=0.58,
         alpha=245,
         radius=14,
+        border=True,
     )
     arrow_h = max(24, int(vw * 0.045))
     cw, ch = badge.width, badge.height + arrow_h + 6
     img = Image.new("RGBA", (cw, ch), (0, 0, 0, 0))
     img.paste(badge, (0, 0), badge)
     d = ImageDraw.Draw(img)
-    # Mũi tên chỉ xuống góc trái dưới (vị trí giỏ hàng TikTok Shop)
     ax = min(cw // 3, int(vw * 0.14))
     ay0 = badge.height + 2
     ay1 = ch - 2
@@ -319,8 +345,6 @@ def render_cta_cart_img(text: str, out_size: tuple[int, int], font_path: Optiona
 
 
 class OverlayCompositor:
-    """Vẽ toàn bộ phụ đề Karaoke, Hook, Tem giá, CTA, Watermark, Progress Bar cực nhanh và nhẹ RAM."""
-
     def __init__(
         self,
         cues: list[dict],
@@ -341,7 +365,7 @@ class OverlayCompositor:
         # 1. Hook banner
         self.hook_img = None
         self.hook_dur = float(config.get("hook_duration", 4.0))
-        self.hook_y = int(vh * float(config.get("hook_y_ratio", 0.10)))
+        self.hook_y = int(vh * float(config.get("hook_y_ratio", 0.11)))
         if str(config.get("hook_text", "")).strip():
             self.hook_img = render_badge_img(
                 config["hook_text"],
@@ -351,6 +375,7 @@ class OverlayCompositor:
                 fg_hex=config.get("hook_fg_color", "#111111"),
                 font_ratio=0.052,
                 max_width_ratio=0.84,
+                border=bool(config.get("hook_border", True)),
             )
 
         # 2. Deal badge
@@ -362,7 +387,7 @@ class OverlayCompositor:
                 out_size,
                 font_path,
                 bg_hex=config.get("deal_bg_color", "#E5232D"),
-                fg_hex="#FFFFFF",
+                fg_hex=config.get("deal_fg_color", "#FFFFFF"),
                 font_ratio=0.036,
                 max_width_ratio=0.55,
                 radius=12,
@@ -373,6 +398,8 @@ class OverlayCompositor:
                 self.deal_pos = (int(vw * 0.04), dy)
             elif pos_key == "Giữa trên":
                 self.deal_pos = ((vw - self.deal_img.width) // 2, dy)
+            elif pos_key == "Góc dưới phải":
+                self.deal_pos = (vw - self.deal_img.width - int(vw * 0.04), int(vh * 0.80))
             else:
                 self.deal_pos = (vw - self.deal_img.width - int(vw * 0.04), dy)
 
@@ -384,7 +411,10 @@ class OverlayCompositor:
                 config["watermark_text"].strip(),
                 out_size,
                 font_path,
-                opacity=float(config.get("watermark_opacity", 0.55)),
+                opacity=float(config.get("watermark_opacity", 0.65)),
+                scale=float(config.get("watermark_scale", 1.0)),
+                color_hex=config.get("watermark_color", "#FFFFFF"),
+                wm_style=config.get("watermark_style", "Chữ viền mờ"),
             )
             wpos = config.get("watermark_position", "Góc trên trái")
             if wpos == "Góc trên phải":
@@ -396,9 +426,11 @@ class OverlayCompositor:
             else:
                 self.wm_pos = (int(vw * 0.04), int(vh * 0.04))
 
-        # 4. CTA Cart (5s cuối)
+        # 4. CTA Cart
         self.cta_img = None
         self.cta_start = self.total_duration
+        self.cta_y_ratio = float(config.get("cta_y_ratio", 0.80))
+        self.cta_bounce = bool(config.get("cta_bounce", True))
         if config.get("enable_cta", False) and str(config.get("cta_text", "")).strip():
             cta_dur = min(float(config.get("cta_duration", 5.0)), self.total_duration * 0.6)
             self.cta_start = max(0.0, self.total_duration - cta_dur)
@@ -424,7 +456,6 @@ class OverlayCompositor:
                         active_w = wi
                         break
                 if active_w == -1 and words:
-                    # Chọn từ gần nhất đã đi qua
                     for wi, w in enumerate(words):
                         if t >= w["start"]:
                             active_w = wi
@@ -441,20 +472,16 @@ class OverlayCompositor:
         vw, vh = self.out_size
         base = Image.fromarray(frame)
 
-        # Watermark
         if self.wm_img is not None:
             base.paste(self.wm_img, self.wm_pos, self.wm_img)
 
-        # Deal badge
         if self.deal_img is not None:
             base.paste(self.deal_img, self.deal_pos, self.deal_img)
 
-        # Hook banner (3-5s đầu)
         if self.hook_img is not None and t <= self.hook_dur:
             hx = (vw - self.hook_img.width) // 2
             base.paste(self.hook_img, (hx, self.hook_y), self.hook_img)
 
-        # Subtitle
         sub_img = self._find_active_sub(t)
         if sub_img is not None:
             align = self.cfg.get("sub_align", "Giữa")
@@ -467,16 +494,14 @@ class OverlayCompositor:
             sy = min(max(0, int(vh * float(self.cfg.get("sub_y_ratio", 0.70)))), vh - sub_img.height)
             base.paste(sub_img, (sx, sy), sub_img)
 
-        # CTA Cart nhấp nháy/nhún nhảy 5s cuối
         if self.cta_img is not None and t >= self.cta_start:
-            bounce = int(math.sin((t - self.cta_start) * 7.5) * (vh * 0.008))
+            bounce = int(math.sin((t - self.cta_start) * 7.5) * (vh * 0.008)) if self.cta_bounce else 0
             cx = int(vw * 0.04)
-            cy = min(vh - self.cta_img.height - 6, int(vh * 0.80) + bounce)
+            cy = min(vh - self.cta_img.height - 6, int(vh * self.cta_y_ratio) + bounce)
             base.paste(self.cta_img, (cx, max(0, cy)), self.cta_img)
 
         arr = np.asarray(base, dtype=np.uint8).copy()
 
-        # Progress bar
         if self.progress_bar:
             bar_h = max(6, int(vh * 0.007))
             bar_w = int(vw * min(1.0, max(0.0, t / self.total_duration)))
@@ -495,12 +520,9 @@ def render_layout_preview(
     config: dict,
     show_safe_zones: bool = True,
 ) -> Image.Image:
-    """Tạo ảnh xem trước bố cục (giả lập màn hình TikTok) để căn vị trí trước khi dựng video."""
-    # Scale về khung nhỏ để vẽ tức thì (<50ms)
     scale = 360.0 / out_size[0]
     pw, ph = 360, max(200, int(out_size[1] * scale))
 
-    # Nền gradient tối giả lập video
     y_grad = np.linspace(28, 64, ph, dtype=np.uint8)[:, None]
     bg_arr = np.zeros((ph, pw, 3), dtype=np.uint8)
     bg_arr[:, :, 0] = y_grad
@@ -524,6 +546,10 @@ def render_layout_preview(
     preview_cfg = dict(config)
     preview_cfg["hook_duration"] = 10.0
     preview_cfg["cta_duration"] = 10.0
+    if not str(preview_cfg.get("hook_text", "")).strip():
+        preview_cfg["hook_text"] = "MẪU HOOK 3 GIÂY ĐẦU VIDEO"
+    if not str(preview_cfg.get("deal_text", "")).strip():
+        preview_cfg["deal_text"] = "GIẢM 45% • 99K"
 
     comp = OverlayCompositor(sample_cues, total_duration=10.0, out_size=(pw, ph), font_path=font_path, config=preview_cfg)
     out_arr = comp.apply(bg_arr, t=2.5)
@@ -532,9 +558,7 @@ def render_layout_preview(
     if show_safe_zones and out_size[1] > out_size[0]:
         ov = Image.new("RGBA", (pw, ph), (0, 0, 0, 0))
         d = ImageDraw.Draw(ov)
-        # Vùng cột nút tim/comment bên phải TikTok
         d.rectangle([(int(pw * 0.84), int(ph * 0.48)), (pw - 4, int(ph * 0.88))], outline=(255, 100, 100, 150), width=1)
-        # Vùng mô tả/giỏ hàng phía dưới
         d.rectangle([(4, int(ph * 0.86)), (pw - 4, ph - 4)], fill=(255, 80, 80, 40), outline=(255, 100, 100, 160), width=1)
         img = Image.alpha_composite(img, ov)
 
