@@ -17,6 +17,33 @@ def _extract_json(raw: str) -> dict:
     return json.loads(text)
 
 
+def _parse_tag_list(raw: str) -> list[str]:
+    if not raw:
+        return []
+    tokens = re.split(r"[\s,;]+", raw.strip())
+    out = []
+    for tok in tokens:
+        t = tok.strip().lstrip("#")
+        if t:
+            out.append(t)
+    return out
+
+
+def normalize_hashtags(raw_tags: str, brand_tags: str = "", blocked_tags: str = "") -> str:
+    """Loại bỏ các hashtag bị chặn và luôn chèn hashtag thương hiệu (không trùng lặp)."""
+    blocked_set = {t.lower() for t in _parse_tag_list(blocked_tags)}
+    result: list[str] = []
+    seen: set[str] = set()
+
+    for tag in _parse_tag_list(brand_tags) + _parse_tag_list(raw_tags):
+        key = tag.lower()
+        if key in blocked_set or key in seen:
+            continue
+        seen.add(key)
+        result.append(f"#{tag}")
+    return " ".join(result)
+
+
 def _discover_active_flash_models(api_key: str) -> list[str]:
     try:
         url = f"https://generativelanguage.googleapis.com/v1beta/models?key={api_key.strip()}"
@@ -53,9 +80,14 @@ def generate_ai_affiliate_pack(
     duration_sec: int = 30,
     model: str = "gemini-3.8-flash",
     system_prompt: str = DEFAULT_SYSTEM_PROMPT,
+    brand_hashtags: str = "",
+    blocked_hashtags: str = "",
 ) -> dict:
     if not api_key or not api_key.strip():
         raise RuntimeError("Chưa cấu hình GEMINI_API_KEY (trong Streamlit Secrets, trang Admin hoặc ô nhập key).")
+
+    brand_rule = f"- Bắt buộc bao gồm các hashtag thương hiệu: {brand_hashtags}" if brand_hashtags.strip() else ""
+    block_rule = f"- TUYỆT ĐỐI KHÔNG dùng các hashtag/từ khóa sau: {blocked_hashtags}" if blocked_hashtags.strip() else ""
 
     word_target = max(45, int(duration_sec * 2.8))
     user_prompt = f"""
@@ -65,6 +97,8 @@ Hãy tạo trọn bộ nội dung bán hàng TikTok Affiliate cho sản phẩm s
 - Giá bán / Ưu đãi: {deal_info or "Đang có mã trợ giá tốt trong giỏ hàng"}
 - Phong cách nội dung: {style}
 - Độ dài lời thoại mục tiêu: khoảng {duration_sec} giây (~{word_target} từ tiếng Việt).
+{brand_rule}
+{block_rule}
 
 BẮT BUỘC trả về đúng 1 object JSON hợp lệ (không thêm chữ ngoài JSON) gồm các key sau:
 {{
@@ -73,7 +107,7 @@ BẮT BUỘC trả về đúng 1 object JSON hợp lệ (không thêm chữ ngo�
   "deal_badge": "Tem giá ngắn tối đa 5 từ, ví dụ: GIẢM 45% • CHỈ 99K",
   "cta_text": "Lời kêu gọi ngắn dưới 6 từ chỉ vào giỏ hàng, ví dụ: BẤM GIỎ HÀNG CHỐT DEAL!",
   "caption": "Caption đăng TikTok ngắn gọn 2-3 dòng kích thích tương tác.",
-  "hashtags": "#tiktokshop #review #sanpham ...",
+  "hashtags": "#review #xuhuong #sanpham ...",
   "seeding_comments": ["Bình luận mồi 1 hỏi mua/khen", "Bình luận mồi 2 xác nhận chất lượng", "Bình luận mồi 3 chốt đơn"]
 }}
 """.strip()
@@ -110,13 +144,18 @@ BẮT BUỘC trả về đúng 1 object JSON hợp lệ (không thêm chữ ngo�
                     parts = cands[0].get("content", {}).get("parts", [])
                     raw_text = "".join(p.get("text", "") for p in parts)
                     parsed = _extract_json(raw_text)
+                    clean_tags = normalize_hashtags(
+                        str(parsed.get("hashtags", "")),
+                        brand_tags=brand_hashtags,
+                        blocked_tags=blocked_hashtags,
+                    )
                     return {
                         "script": clean_text(parsed.get("script", "")),
                         "hook_banner": str(parsed.get("hook_banner", "")).strip()[:80],
                         "deal_badge": str(parsed.get("deal_badge", "")).strip()[:40],
                         "cta_text": str(parsed.get("cta_text", "BẤM GIỎ HÀNG NGAY!")).strip()[:45],
                         "caption": str(parsed.get("caption", "")).strip(),
-                        "hashtags": str(parsed.get("hashtags", "")).strip(),
+                        "hashtags": clean_tags,
                         "seeding_comments": parsed.get("seeding_comments") or [],
                         "model_used": m_name,
                     }
@@ -144,15 +183,27 @@ BẮT BUỘC trả về đúng 1 object JSON hợp lệ (không thêm chữ ngo�
     raise RuntimeError(f"Gọi Gemini API thất bại ({last_err})")
 
 
-def generate_offline_pack(product: str, highlights: str, deal_info: str, style: str) -> dict:
+def generate_offline_pack(
+    product: str,
+    highlights: str,
+    deal_info: str,
+    style: str,
+    brand_hashtags: str = "",
+    blocked_hashtags: str = "",
+) -> dict:
     prod = clean_text(product) or "sản phẩm hot này"
+    clean_tags = normalize_hashtags(
+        "#review #affiliate #xuhuong #giadung",
+        brand_tags=brand_hashtags,
+        blocked_tags=blocked_hashtags,
+    )
     return {
         "script": generate_affiliate_script(product, highlights, deal_info, style),
         "hook_banner": f"ĐỪNG MUA {prod.upper()[:28]} NẾU CHƯA XEM!",
         "deal_badge": (deal_info.upper()[:26] if deal_info.strip() else "TRỢ GIÁ HÔM NAY"),
         "cta_text": "BẤM GIỎ HÀNG GÓC TRÁI!",
         "caption": f"Review nhanh {prod} dùng thực tế cực ổn áp. Link chính hãng mình gắn sẵn ở giỏ hàng góc trái nhé!",
-        "hashtags": "#review #tiktokshop #affiliate #xuhuong #giadung",
+        "hashtags": clean_tags,
         "seeding_comments": [
             f"Mình mới nhận {prod} hôm qua, dùng thích hơn mong đợi thật!",
             "Đang có mã freeship luôn mọi người ơi, chốt nhanh kẻo hết.",

@@ -83,6 +83,8 @@ DEFAULT_SITE_CONFIG = {
     "max_script_chars": 1500,
     "default_watermark": "",
     "lock_watermark": False,
+    "brand_hashtags": "#giadinhsudo",
+    "blocked_hashtags": "#tiktokshop",
     "defaults": {
         "voice": "Hoài My (Nữ - Truyền cảm)",
         "speed_pct": 8,

@@ -10,7 +10,7 @@ from pathlib import Path
 
 import streamlit as st
 
-from core.ai_writer import generate_ai_affiliate_pack, generate_offline_pack
+from core.ai_writer import generate_ai_affiliate_pack, generate_offline_pack, normalize_hashtags
 from core.config import (
     ASSETS_FONTS_DIR,
     ASSETS_MUSIC_DIR,
@@ -81,13 +81,14 @@ def _folder_size_mb(path: Path) -> float:
     return total / (1024 * 1024)
 
 
-# Khởi tạo session riêng cho từng người dùng
 st.session_state.setdefault("session_id", uuid.uuid4().hex[:12])
 st.session_state.setdefault("is_admin", False)
 st.session_state.setdefault("script_text", "")
 st.session_state.setdefault("hook_text_val", "")
 st.session_state.setdefault("deal_text_val", "")
 st.session_state.setdefault("cta_text_val", "BẤM GIỎ HÀNG GÓC TRÁI!")
+st.session_state.setdefault("caption_text_val", "")
+st.session_state.setdefault("hashtags_text_val", SITE_CFG.get("brand_hashtags", "#giadinhsudo"))
 st.session_state.setdefault("ai_pack", None)
 st.session_state.setdefault("pasted_imgs", [])
 st.session_state.setdefault("pasted_hashes", [])
@@ -104,9 +105,6 @@ USER_OUT_DIR = USER_ROOT / "output"
 for d in (USER_IMG_DIR, USER_VID_DIR, USER_DATA_DIR, USER_OUT_DIR):
     d.mkdir(parents=True, exist_ok=True)
 
-# =====================================================================
-# SIDEBAR: ĐIỀU HƯỚNG + ĐĂNG NHẬP ADMIN
-# =====================================================================
 ADMIN_PASS = get_secret("ADMIN_PASSWORD", "admin123")
 SERVER_GEMINI_KEY = get_secret("GEMINI_API_KEY", "")
 
@@ -134,7 +132,7 @@ with st.sidebar:
 # =====================================================================
 if nav_page == "🛠️ Trang Quản Trị (Admin)" and st.session_state["is_admin"]:
     st.title("🛠️ Trang Quản Trị Hệ Thống (Admin Panel)")
-    st.caption("Chỉnh sửa trực tiếp thương hiệu, cấu hình AI, giới hạn người dùng và kho nhạc/font.")
+    st.caption("Chỉnh sửa trực tiếp thương hiệu, hashtag mặc định, cấu hình AI, giới hạn người dùng và kho nhạc/font.")
 
     stats = load_stats()
     m1, m2, m3, m4 = st.columns(4)
@@ -144,7 +142,7 @@ if nav_page == "🛠️ Trang Quản Trị (Admin)" and st.session_state["is_adm
     m4.metric("Dung lượng file tạm", f"{_folder_size_mb(SESSIONS_ROOT):.1f} MB")
 
     t_brand, t_ai, t_assets, t_sys = st.tabs([
-        "🏷️ Thương hiệu & Giới hạn",
+        "🏷️ Thương hiệu, Hashtag & Giới hạn",
         "🤖 Cấu hình Gemini AI",
         "🎵 Kho Nhạc & Font",
         "🧹 Hệ thống & Backup Config",
@@ -163,6 +161,9 @@ if nav_page == "🛠️ Trang Quản Trị (Admin)" and st.session_state["is_adm
         c5, c6 = st.columns(2)
         new_wm = c5.text_input("Watermark mặc định toàn trang", value=SITE_CFG["default_watermark"])
         new_lock_wm = c6.checkbox("Khóa cứng Watermark (khách không xóa được)", value=SITE_CFG["lock_watermark"])
+        c7, c8 = st.columns(2)
+        new_brand_tags = c7.text_input("Hashtag kênh luôn thêm vào", value=SITE_CFG.get("brand_hashtags", "#giadinhsudo"), placeholder="#giadinhsudo #review")
+        new_blocked_tags = c8.text_input("Hashtag tự động loại bỏ", value=SITE_CFG.get("blocked_hashtags", "#tiktokshop"), placeholder="#tiktokshop")
 
         if st.button("💾 Lưu cài đặt thương hiệu", type="primary"):
             SITE_CFG.update({
@@ -175,14 +176,16 @@ if nav_page == "🛠️ Trang Quản Trị (Admin)" and st.session_state["is_adm
                 "max_script_chars": new_max_chars,
                 "default_watermark": new_wm,
                 "lock_watermark": new_lock_wm,
+                "brand_hashtags": new_brand_tags,
+                "blocked_hashtags": new_blocked_tags,
             })
             save_site_config(SITE_CFG)
-            st.success("Đã lưu cài đặt thương hiệu!")
+            st.success("Đã lưu cài đặt thương hiệu & Hashtag!")
 
     with t_ai:
         st.info(
             "Trạng thái GEMINI_API_KEY trong Streamlit Secrets: "
-            + ("✅ Đã cấu hình sẵn trên server" if SERVER_GEMINI_KEY else "⚠️ Chưa có trong Secrets (khách cần tự nhập key hoặc bạn thêm vào Secrets của Streamlit Cloud)")
+            + ("✅ Đã cấu hình sẵn trên server" if SERVER_GEMINI_KEY else "⚠️ Chưa có trong Secrets")
         )
         cur_m_idx = GEMINI_MODELS.index(SITE_CFG["gemini_model"]) if SITE_CFG["gemini_model"] in GEMINI_MODELS else 0
         sel_model = st.selectbox("Model Gemini mặc định", GEMINI_MODELS, index=cur_m_idx)
@@ -196,7 +199,11 @@ if nav_page == "🛠️ Trang Quản Trị (Admin)" and st.session_state["is_adm
         if SERVER_GEMINI_KEY and st.button("🧪 Test kết nối Gemini API"):
             with st.spinner("Đang kiểm tra kết nối Gemini..."):
                 try:
-                    res = generate_ai_affiliate_pack(SERVER_GEMINI_KEY, "Bình giữ nhiệt 1L", "giữ lạnh 24h", "99k", "Review chân thật", 15, sel_model, sys_prompt)
+                    res = generate_ai_affiliate_pack(
+                        SERVER_GEMINI_KEY, "Bình giữ nhiệt 1L", "giữ lạnh 24h", "99k",
+                        "Review chân thật", 15, sel_model, sys_prompt,
+                        SITE_CFG.get("brand_hashtags", ""), SITE_CFG.get("blocked_hashtags", ""),
+                    )
                     st.success(f"Kết nối thành công với model: {res['model_used']}")
                     st.json(res)
                 except Exception as e:
@@ -249,7 +256,7 @@ if nav_page == "🛠️ Trang Quản Trị (Admin)" and st.session_state["is_adm
                 st.rerun()
         with sc2:
             st.download_button(
-                "⬇️ Tải file cấu hình site_config.json (để lưu vĩnh viễn lên GitHub)",
+                "⬇️ Tải file cấu hình site_config.json",
                 data=json.dumps(SITE_CFG, ensure_ascii=False, indent=2),
                 file_name="site_config.json",
                 mime="application/json",
@@ -281,7 +288,6 @@ if SITE_CFG.get("maintenance_mode") and not st.session_state["is_admin"]:
 has_piper = piper_available()
 has_whisper = whisper_available()
 
-# ---- SIDEBAR CẤU HÌNH NHANH (KHUNG HÌNH, GIỌNG ĐỌC, NHẠC NỀN) ----
 with st.sidebar:
     st.header("📐 Khung hình & Âm thanh")
     frame_label = st.selectbox("Khung hình video", list(FORMATS.keys()))
@@ -327,7 +333,6 @@ with st.sidebar:
     uploaded_bgm = st.file_uploader("Hoặc tải nhạc nền riêng", type=["mp3", "wav", "m4a"])
     bgm_volume = st.slider("Âm lượng nhạc nền", 0.0, 0.40, 0.12, 0.02)
 
-# ---- CHỌN CHẾ ĐỘ SẢN XUẤT ----
 mode = st.radio(
     "Chế độ sản xuất",
     ["🔥 Remix Video Affiliate (từ nhiều clip sản phẩm)", "🖼️ Slideshow Ảnh Ken Burns (từ bộ ảnh)"],
@@ -335,19 +340,16 @@ mode = st.radio(
 )
 is_remix = mode.startswith("🔥")
 
-# =====================================================================
-# 3 TAB TRỰC QUAN NGAY TRÊN TRANG CHÍNH
-# =====================================================================
 tab_content, tab_design, tab_media = st.tabs([
-    "1️⃣ Kịch bản AI & Nội dung bán hàng",
-    "2️⃣ Tùy chỉnh Caption, Vị trí & Xem trước 9:16",
+    "1️⃣ Kịch bản AI & Caption đăng bài",
+    "2️⃣ Tùy chỉnh Phụ đề, Vị trí & Xem trước 9:16",
     "3️⃣ Nguyên liệu Video/Ảnh & Xuất bản",
 ])
 
-# ---------------- TAB 1: KỊCH BẢN AI & NỘI DUNG ----------------
+# ---------------- TAB 1: KỊCH BẢN AI & CAPTION ĐĂNG BÀI ----------------
 with tab_content:
     with st.container(border=True):
-        st.subheader("🤖 Trợ lý AI viết kịch bản & Gói đăng bài TikTok")
+        st.subheader("🤖 Trợ lý AI viết kịch bản & Gói đăng bài")
         ai_c1, ai_c2, ai_c3 = st.columns([2, 1.3, 1])
         product_name = ai_c1.text_input("Tên sản phẩm *", placeholder="VD: Quạt cầm tay mini sò lạnh làm mát tức thì")
         script_style = ai_c2.selectbox(
@@ -357,10 +359,11 @@ with tab_content:
         target_sec = ai_c3.slider("Độ dài mục tiêu (giây)", 15, 60, 30, 5)
 
         highlights = st.text_area(
-            "Điểm nổi bật / Mô tả sản phẩm (có thể copy từ Shopee/TikTok dán vào đây)",
+            "Điểm nổi bật / Mô tả sản phẩm (có thể copy mô tả sản phẩm dán vào đây)",
             height=80,
             placeholder="Pin trâu 12 tiếng, sò lạnh giảm 15 độ trong 3 giây, 100 cấp gió, màn hình LED hiển thị pin...",
         )
+
         d_c1, d_c2 = st.columns([1.4, 1.2])
         deal_info = d_c1.text_input("Giá bán / Ưu đãi", placeholder="Chỉ hơn 100k kèm mã freeship hôm nay")
 
@@ -368,6 +371,18 @@ with tab_content:
         if SITE_CFG.get("allow_user_api_key", True):
             ph = "Đã có key mặc định từ server (để trống để dùng miễn phí)" if SERVER_GEMINI_KEY else "Dán Gemini API Key miễn phí từ aistudio.google.com"
             user_api_key = d_c2.text_input("Gemini API Key (tùy chọn)", type="password", placeholder=ph)
+
+        ht_c1, ht_c2 = st.columns(2)
+        brand_tags_in = ht_c1.text_input(
+            "🏷️ Hashtag luôn gắn vào bài",
+            value=SITE_CFG.get("brand_hashtags", "#giadinhsudo"),
+            placeholder="VD: #giadinhsudo #review",
+        )
+        blocked_tags_in = ht_c2.text_input(
+            "🚫 Hashtag muốn loại bỏ",
+            value=SITE_CFG.get("blocked_hashtags", "#tiktokshop"),
+            placeholder="VD: #tiktokshop #affiliate",
+        )
 
         b_ai, b_tpl = st.columns([1.4, 1])
         if b_ai.button("✨ AI Gemini viết trọn bộ kịch bản + Caption + Hashtag", type="primary"):
@@ -386,6 +401,8 @@ with tab_content:
                             duration_sec=target_sec,
                             model=SITE_CFG["gemini_model"],
                             system_prompt=SITE_CFG["gemini_system_prompt"],
+                            brand_hashtags=brand_tags_in,
+                            blocked_hashtags=blocked_tags_in,
                         )
                         record_stat("ai_scripts_generated", 1)
                         st.session_state["ai_pack"] = pack
@@ -393,38 +410,72 @@ with tab_content:
                         st.session_state["hook_text_val"] = pack["hook_banner"]
                         st.session_state["deal_text_val"] = pack["deal_badge"]
                         st.session_state["cta_text_val"] = pack["cta_text"]
+                        st.session_state["caption_text_val"] = pack["caption"]
+                        st.session_state["hashtags_text_val"] = pack["hashtags"]
                         st.rerun()
                     except Exception as e:
                         st.error(str(e))
 
         if b_tpl.button("⚡ Tạo nhanh bản mẫu (Không cần API Key)"):
-            pack = generate_offline_pack(product_name, highlights, deal_info, script_style)
+            pack = generate_offline_pack(
+                product_name, highlights, deal_info, script_style,
+                brand_hashtags=brand_tags_in, blocked_hashtags=blocked_tags_in,
+            )
             st.session_state["ai_pack"] = pack
             st.session_state["script_text"] = pack["script"]
             st.session_state["hook_text_val"] = pack["hook_banner"]
             st.session_state["deal_text_val"] = pack["deal_badge"]
             st.session_state["cta_text_val"] = pack["cta_text"]
+            st.session_state["caption_text_val"] = pack["caption"]
+            st.session_state["hashtags_text_val"] = pack["hashtags"]
             st.rerun()
 
     script_input = st.text_area(
-        f"Lời thoại chính thức (tối đa {SITE_CFG['max_script_chars']} ký tự — câu ngắn ngắt bằng dấu chấm)",
-        height=170,
+        f"Lời thoại đọc trong video (tối đa {SITE_CFG['max_script_chars']} ký tự — câu ngắn ngắt bằng dấu chấm)",
+        height=165,
         key="script_text",
         max_chars=int(SITE_CFG["max_script_chars"]),
         placeholder="Nhập lời thoại hoặc bấm nút AI viết ở trên...",
     )
 
-    if st.session_state.get("ai_pack"):
-        pk = st.session_state["ai_pack"]
-        with st.expander(f"📋 Gói Caption, Hashtag & Comment Seeding ({pk.get('model_used', 'AI')})", expanded=True):
-            st.markdown("**Caption & Hashtag đăng TikTok (bấm biểu tượng góc phải để copy):**")
-            st.code(f"{pk.get('caption', '')}\n\n{pk.get('hashtags', '')}", language=None)
-            if pk.get("seeding_comments"):
-                st.markdown("**Gợi ý Comment Seeding tăng tỷ lệ chuyển đổi:**")
-                for cm in pk["seeding_comments"]:
-                    st.write(f"• {cm}")
+    pk = st.session_state.get("ai_pack") or {}
+    exp_title = (
+        f"✍️ Chỉnh sửa Caption, Hashtag & Comment Seeding ({pk.get('model_used', 'Tự nhập')})"
+        if pk
+        else "✍️ Chỉnh sửa Caption & Hashtag đăng bài"
+    )
+    with st.expander(exp_title, expanded=bool(pk)):
+        st.text_area(
+            "Nội dung Caption đăng bài (sửa trực tiếp theo ý bạn)",
+            height=90,
+            key="caption_text_val",
+            placeholder="Nhập hoặc sửa caption đăng video tại đây...",
+        )
+        hc1, hc2 = st.columns([3, 1])
+        hc1.text_input(
+            "Danh sách Hashtag (sửa trực tiếp hoặc thêm hashtag riêng)",
+            key="hashtags_text_val",
+            placeholder="#giadinhsudo #review #xuhuong",
+        )
+        if hc2.button("🔄 Lọc & gắn lại Hashtag"):
+            st.session_state["hashtags_text_val"] = normalize_hashtags(
+                st.session_state["hashtags_text_val"],
+                brand_tags=brand_tags_in,
+                blocked_tags=blocked_tags_in,
+            )
+            st.rerun()
 
-# ---------------- TAB 2: TÙY CHỈNH CAPTION, VỊ TRÍ & XEM TRƯỚC ----------------
+        combined_post = f"{st.session_state['caption_text_val'].strip()}\n\n{st.session_state['hashtags_text_val'].strip()}".strip()
+        if combined_post:
+            st.caption("📋 Bản hoàn chỉnh (bấm biểu tượng góc phải khung để copy nhanh):")
+            st.code(combined_post, language=None)
+
+        if pk.get("seeding_comments"):
+            st.markdown("**Gợi ý Comment Seeding tăng tương tác:**")
+            for cm in pk["seeding_comments"]:
+                st.write(f"• {cm}")
+
+# ---------------- TAB 2: TÙY CHỈNH PHỤ ĐỀ, VỊ TRÍ & XEM TRƯỚC ----------------
 with tab_design:
     d_left, d_right = st.columns([1.35, 0.9], gap="large")
 
@@ -458,7 +509,7 @@ with tab_design:
         }
         preset_keys = list(pos_presets.keys())
         def_p_idx = preset_keys.index(DEFAULTS["sub_pos_preset"]) if DEFAULTS["sub_pos_preset"] in preset_keys else 3
-        sub_pos_preset = s2.selectbox("📍 Vị trí hiển thị Caption", preset_keys, index=def_p_idx)
+        sub_pos_preset = s2.selectbox("📍 Vị trí hiển thị Phụ đề", preset_keys, index=def_p_idx)
 
         p1, p2, p3 = st.columns(3)
         if pos_presets[sub_pos_preset] is None:
@@ -524,7 +575,7 @@ with tab_design:
                 watermark_text = SITE_CFG["default_watermark"]
                 wm_c1.text_input("Watermark (khóa bởi Admin)", value=watermark_text, disabled=True)
             else:
-                watermark_text = wm_c1.text_input("Tên kênh / Watermark", value=SITE_CFG.get("default_watermark", ""), placeholder="@tenkenh_cua_ban")
+                watermark_text = wm_c1.text_input("Tên kênh / Watermark", value=SITE_CFG.get("default_watermark", ""), placeholder="@giadinhsudo")
             watermark_position = wm_c2.selectbox("Vị trí Watermark", ["Góc trên trái", "Góc trên phải", "Giữa mờ", "Góc dưới phải"])
             watermark_opacity = wm_c3.slider("Độ rõ Watermark", 0.15, 0.95, 0.55, 0.05)
 
@@ -561,7 +612,6 @@ with tab_design:
                 save_site_config(SITE_CFG)
                 st.success("Đã lưu làm cấu hình mặc định cho tất cả người dùng mới!")
 
-    # Khung Live Preview 9:16 ngay bên phải
     overlay_cfg = {
         "enable_sub": enable_sub,
         "sub_style": sub_style,
@@ -677,9 +727,6 @@ with tab_media:
 
 st.divider()
 
-# =====================================================================
-# NÚT XUẤT VIDEO CHÍNH
-# =====================================================================
 if st.button("🚀 Bắt đầu tạo Video Hoàn Chỉnh", type="primary"):
     using_uploaded_voice = "Tự upload" in tts_mode
     if using_uploaded_voice and uploaded_voice is None:
@@ -731,7 +778,6 @@ if st.button("🚀 Bắt đầu tạo Video Hoàn Chỉnh", type="primary"):
     segments: list[dict] = []
 
     try:
-        # 1. Giọng đọc (có WordBoundary từng từ cho Karaoke)
         if using_uploaded_voice:
             raw_v = USER_DATA_DIR / f"user_voice{Path(uploaded_voice.name).suffix}"
             raw_v.write_bytes(uploaded_voice.getbuffer())
@@ -755,7 +801,6 @@ if st.button("🚀 Bắt đầu tạo Video Hoàn Chỉnh", type="primary"):
             bar.empty()
             st.success(f"✅ Đã tạo giọng đọc ({voice_dur:.1f}s)")
 
-        # 2. Mastering giọng + Trộn nhạc nền + SFX Pop/Ding
         sfx_cta_t = (
             max(0.5, voice_dur - min(float(cta_duration), voice_dur * 0.6))
             if (enable_cta and cta_text.strip())
@@ -774,7 +819,6 @@ if st.button("🚀 Bắt đầu tạo Video Hoàn Chỉnh", type="primary"):
             )
         st.success("✅ Đã hoàn tất âm thanh chuẩn Studio")
 
-        # 3. Chuẩn bị dữ liệu phụ đề Karaoke
         cues: list[dict] = []
         if enable_sub:
             if sub_engine == "whisper" and has_whisper:
@@ -785,7 +829,6 @@ if st.button("🚀 Bắt đầu tạo Video Hoàn Chỉnh", type="primary"):
             if cues:
                 st.success(f"✅ Đã đồng bộ {len(cues)} nhịp phụ đề Karaoke")
 
-        # 4. Render các biến thể video
         timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
         generated_files: list[Path] = []
         anti_dup_cfg = (
