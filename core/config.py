@@ -37,7 +37,17 @@ IMAGE_EXTS = (".jpg", ".jpeg", ".png", ".webp")
 VIDEO_EXTS = (".mp4", ".mov", ".mkv", ".avi")
 AUDIO_EXTS = (".mp3", ".wav", ".m4a", ".aac")
 
-# 12 giọng / phong cách Edge-TTS hoàn toàn miễn phí (không cần API Key)
+VBEE_VOICES = {
+    "Ngọc Huyền – Nữ Hà Nội (Review TikTok cực thật)": "hn_female_ngochuyen_full_48k-fhg",
+    "Thảo Trinh – Nữ Sài Gòn (Ngọt ngào bán hàng)": "sg_female_thaotrinh_full_48k-fhg",
+    "Mai Phương – Nữ Hà Nội (Tự nhiên, truyền cảm)": "hn_female_maiphuong_vdts_48k-fhg",
+    "Tường Vy – Nữ Sài Gòn (Trẻ trung, năng lượng)": "sg_female_tuongvy_call_48k-fhg",
+    "Mạnh Dũng – Nam Hà Nội (Trầm ấm, uy tín)": "hn_male_manhdung_news_48k-fhg",
+    "Minh Hoàng – Nam Sài Gòn (Thân thiện review)": "sg_male_minhhoang_full_48k-fhg",
+    "Hương Giang – Nữ Huế (Dịu dàng, dễ nghe)": "hue_female_huonggiang_full_48k-fhg",
+    "Thu Trang – Nữ Hà Nội (Sắc nét, chốt đơn)": "hn_female_thutrang_phrase_48k-fhg",
+}
+
 EDGE_VOICE_PRESETS = {
     "Hoài My – Review Tự Nhiên (Nữ)": {"voice": "vi-VN-HoaiMyNeural", "pitch": 0, "rate_offset": 0},
     "Hoài My – Săn Deal Năng Lượng (Nữ trẻ)": {"voice": "vi-VN-HoaiMyNeural", "pitch": 5, "rate_offset": 6},
@@ -53,7 +63,8 @@ EDGE_VOICE_PRESETS = {
     "Remy Multilingual – Nam Trẻ Trung (Đa ngôn ngữ)": {"voice": "fr-FR-RemyMultilingualNeural", "pitch": 0, "rate_offset": 0},
 }
 
-# 9 giọng 3 miền FPT.AI (miễn phí 100.000 ký tự/tháng)
+EDGE_VOICES = {k: v["voice"] for k, v in EDGE_VOICE_PRESETS.items()}
+
 FPT_VOICES = {
     "Ban Mai – Nữ Miền Bắc (Tự nhiên, phổ biến)": "banmai",
     "Lan Nhi – Nữ Miền Nam (Ngọt ngào bán hàng)": "lannhi",
@@ -66,7 +77,6 @@ FPT_VOICES = {
     "Gia Huy – Nam Miền Trung (Rõ ràng)": "giahuy",
 }
 
-# 10 giọng 3 miền Viettel AI
 VIETTEL_VOICES = {
     "Quỳnh Anh – Nữ Miền Bắc (Review tự nhiên)": "hn-quynhanh",
     "Diễm My – Nữ Miền Nam (Dễ thương, cuốn hút)": "hcm-diemmy",
@@ -80,7 +90,6 @@ VIETTEL_VOICES = {
     "Bảo Quốc – Nam Miền Trung (Rõ ràng)": "hue-baoquoc",
 }
 
-# 8 giọng AI cảm xúc cao ElevenLabs (hỗ trợ tiếng Việt chuẩn trên v2/v2.5)
 ELEVENLABS_VOICES = {
     "Jessica – Nữ Review Năng Lượng": "cgSgspJ2msm6clMCkdW9",
     "Rachel – Nữ Tự Nhiên Kể Chuyện": "21m00Tcm4TlvDq8ikWAM",
@@ -95,6 +104,53 @@ ELEVENLABS_VOICES = {
 ELEVENLABS_MODELS = {
     "Eleven Flash v2.5 (Nhanh, tiết kiệm credit)": "eleven_flash_v2_5",
     "Eleven Multilingual v2 (Cảm xúc tự nhiên nhất)": "eleven_multilingual_v2",
+}
+
+AVATAR_MODELS = {
+    "Kling AI Avatar Standard (1 Ảnh → Cử động Tay, Mắt, Miệng + Prompt)": {
+        "endpoint": "fal-ai/kling-video/v1/standard/ai-avatar",
+        "mode": "image",
+        "supports_prompt": True,
+    },
+    "Kling AI Avatar Pro (1 Ảnh → Cử chỉ tay & khuôn mặt siêu thật)": {
+        "endpoint": "fal-ai/kling-video/v1/pro/ai-avatar",
+        "mode": "image",
+        "supports_prompt": True,
+    },
+    "ByteDance OmniHuman (1 Ảnh → Biểu cảm mắt, đầu, tay tự nhiên)": {
+        "endpoint": "fal-ai/bytedance/omnihuman",
+        "mode": "image",
+        "supports_prompt": False,
+    },
+    "Creatify Aurora (1 Ảnh → Nói chuyện & cử động thân trên nhanh)": {
+        "endpoint": "fal-ai/creatify/aurora",
+        "mode": "image",
+        "supports_prompt": True,
+    },
+    "LatentSync (Từ Ảnh động GIF / Clip mẫu → Khớp miệng nói theo giọng)": {
+        "endpoint": "fal-ai/latentsync",
+        "mode": "video",
+        "supports_prompt": False,
+    },
+}
+
+AVATAR_ACTION_PROMPTS = {
+    "Giới thiệu áo đang mặc (tay chỉ nhẹ vào áo, mỉm cười)": (
+        "A friendly fashion host smiling warmly at the camera, gesturing naturally with both hands "
+        "toward the shirt they are wearing to show off the fabric and fit, subtle head nods, natural eye blinking, realistic lighting"
+    ),
+    "Review sản phẩm sôi nổi (vung tay diễn giải tự nhiên)": (
+        "An enthusiastic TikTok reviewer speaking directly to the camera with expressive natural hand gestures, "
+        "bright smile, natural eye contact and subtle upper-body movement, authentic social media style"
+    ),
+    "Kể chuyện gần gũi (nhẹ nhàng, gật đầu, chớp mắt)": (
+        "A warm relatable host talking naturally to the camera, gentle hand movements, soft smile, "
+        "natural blinking and relaxed head sway, candid smartphone video feel"
+    ),
+    "Chốt đơn năng lượng cao (vẫy tay, chỉ xuống giỏ hàng)": (
+        "An energetic livestream host talking excitedly to the camera, lively hand gestures pointing gently downward "
+        "to encourage clicking the shopping cart, confident smile and natural eye contact"
+    ),
 }
 
 VOCAL_EQ_PRESETS = [
@@ -135,7 +191,7 @@ DEFAULT_SYSTEM_PROMPT = (
 
 DEFAULT_SITE_CONFIG = {
     "site_title": "🎬 AI Video & TikTok Affiliate Studio Pro",
-    "site_subtitle": "Tạo video bán hàng AI sống động: Kịch bản Gemini • 35+ Giọng đọc thật • Phụ đề Karaoke",
+    "site_subtitle": "Kịch bản Gemini • Giọng thu âm & AI • MC Ảo cử động • Phụ đề Karaoke",
     "announcement": "",
     "maintenance_mode": False,
     "allow_user_api_key": True,

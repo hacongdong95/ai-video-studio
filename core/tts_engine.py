@@ -34,7 +34,6 @@ def _run_async(coro):
 
 
 def _normalize_to_wav(src: Path, dst: Path, tempo: float = 1.0) -> float:
-    """Chuẩn hóa audio về WAV 24kHz mono 16-bit PCM (hỗ trợ điều chỉnh nhẹ tốc độ không méo tiếng)."""
     cmd = [FFMPEG, "-y", "-v", "error", "-i", str(src)]
     if abs(tempo - 1.0) > 0.015:
         t_clamped = max(0.7, min(1.4, tempo))
@@ -62,9 +61,54 @@ def _proportional_words(sentence: str, duration: float) -> list[dict]:
     return out
 
 
-# =====================================================================
-# ENGINE 1: EDGE-TTS (Hỗ trợ Pitch + Rate + WordBoundary + Multilingual)
-# =====================================================================
+def _synth_vbee_chunk(sentence: str, voice_code: str, speed_pct: int, token: str, app_id: str, out_mp3: Path) -> None:
+    if not token or not token.strip():
+        raise RuntimeError("Chưa nhập Vbee Token.")
+    if not app_id or not app_id.strip():
+        raise RuntimeError("Chưa nhập Vbee App ID.")
+    speed_rate = round(max(0.5, min(2.0, 1.0 + speed_pct / 100.0)), 2)
+    headers = {"Authorization": f"Bearer {token.strip()}", "Content-Type": "application/json"}
+    payload = {
+        "app_id": app_id.strip(),
+        "response_type": "indirect",
+        "callback_url": "https://example.com/vbee-callback",
+        "input_text": sentence.strip(),
+        "voice_code": voice_code.strip(),
+        "audio_type": "mp3",
+        "bitrate": 128,
+        "speed_rate": speed_rate,
+    }
+    resp = requests.post("https://vbee.vn/api/v1/tts", json=payload, headers=headers, timeout=30)
+    if resp.status_code not in (200, 201):
+        raise RuntimeError(f"Vbee API lỗi HTTP {resp.status_code}: {resp.text[:260]}")
+    body = resp.json()
+    if body.get("status") == 0:
+        raise RuntimeError(f"Vbee từ chối yêu cầu: {body.get('error_message') or body}")
+    result = body.get("result") or body
+    audio_link = result.get("audio_link")
+    request_id = result.get("request_id")
+    if not audio_link and request_id:
+        poll_url = f"https://vbee.vn/api/v1/tts/{request_id}"
+        for _ in range(40):
+            time.sleep(0.8)
+            pr = requests.get(poll_url, headers={"Authorization": f"Bearer {token.strip()}"}, timeout=20)
+            if pr.status_code != 200:
+                continue
+            pres = pr.json().get("result") or pr.json()
+            st_val = str(pres.get("status", "")).upper()
+            if st_val == "SUCCESS" and pres.get("audio_link"):
+                audio_link = pres["audio_link"]
+                break
+            if st_val in ("FAILURE", "FAILED", "ERROR"):
+                raise RuntimeError(f"Vbee xử lý giọng thất bại: {pres}")
+    if not audio_link:
+        raise RuntimeError("Vbee quá thời gian chờ trả link audio.")
+    dl = requests.get(audio_link, timeout=30)
+    if dl.status_code != 200 or len(dl.content) < 500:
+        raise RuntimeError(f"Không tải được file audio từ Vbee (HTTP {dl.status_code}).")
+    out_mp3.write_bytes(dl.content)
+
+
 async def _edge_stream_once(sentence: str, voice: str, rate: str, pitch: str, out_mp3: Path) -> list[dict]:
     sig = inspect.signature(edge_tts.Communicate.__init__)
     kwargs = {"rate": rate}
@@ -73,7 +117,6 @@ async def _edge_stream_once(sentence: str, voice: str, rate: str, pitch: str, ou
     if "boundary" in sig.parameters:
         kwargs["boundary"] = "WordBoundary"
     comm = edge_tts.Communicate(sentence, voice, **kwargs)
-
     audio_buf = bytearray()
     words: list[dict] = []
     async for chunk in comm.stream():
@@ -86,7 +129,6 @@ async def _edge_stream_once(sentence: str, voice: str, rate: str, pitch: str, ou
             txt = str(chunk.get("text", "")).strip()
             if txt:
                 words.append({"text": txt, "start": off, "end": off + max(0.05, dur)})
-
     if not audio_buf:
         raise RuntimeError("Không nhận được âm thanh từ Edge-TTS.")
     out_mp3.write_bytes(bytes(audio_buf))
@@ -109,36 +151,24 @@ def _synth_edge_chunk(sentence: str, voice: str, speed_pct: int, pitch_hz: int, 
     raise RuntimeError(f"Edge-TTS lỗi ở câu «{sentence}»: {last_err}")
 
 
-# =====================================================================
-# ENGINE 2: FPT.AI TTS (Giọng 3 miền Việt Nam cực thật)
-# =====================================================================
 def _synth_fpt_chunk(sentence: str, voice_id: str, speed_pct: int, api_key: str, out_mp3: Path) -> None:
     if not api_key or not api_key.strip():
-        raise RuntimeError("Chưa nhập FPT.AI API Key (đăng ký miễn phí tại console.fpt.ai).")
-
+        raise RuntimeError("Chưa nhập FPT.AI API Key.")
     text_payload = sentence.strip()
     if len(text_payload) < 4:
         text_payload = text_payload + " ..."
     fpt_speed = max(-3, min(3, round(speed_pct / 10.0)))
-
-    headers = {
-        "api-key": api_key.strip(),
-        "speed": str(fpt_speed),
-        "voice": voice_id,
-    }
     resp = requests.post(
         "https://api.fpt.ai/hmi/tts/v5",
         data=text_payload.encode("utf-8"),
-        headers=headers,
+        headers={"api-key": api_key.strip(), "speed": str(fpt_speed), "voice": voice_id},
         timeout=30,
     )
     if resp.status_code != 200:
         raise RuntimeError(f"FPT.AI HTTP {resp.status_code}: {resp.text[:220]}")
-
     data = resp.json()
     if data.get("error", 0) != 0 or not data.get("async"):
         raise RuntimeError(f"FPT.AI từ chối yêu cầu: {data.get('message', data)}")
-
     audio_url = data["async"]
     for _ in range(22):
         time.sleep(0.75)
@@ -149,16 +179,12 @@ def _synth_fpt_chunk(sentence: str, voice_id: str, speed_pct: int, api_key: str,
                 return
         except Exception:
             pass
-    raise RuntimeError("FPT.AI quá thời gian chờ tải file âm thanh. Hãy thử lại.")
+    raise RuntimeError("FPT.AI quá thời gian chờ tải file âm thanh.")
 
 
-# =====================================================================
-# ENGINE 3: VIETTEL AI TTS (Giọng 3 miền Review TikTok)
-# =====================================================================
 def _synth_viettel_chunk(sentence: str, voice_id: str, speed_pct: int, token: str, out_mp3: Path) -> None:
     if not token or not token.strip():
-        raise RuntimeError("Chưa nhập Viettel AI Token (lấy tại viettelai.vn).")
-
+        raise RuntimeError("Chưa nhập Viettel AI Token.")
     vt_speed = round(max(0.8, min(1.2, 1.0 + speed_pct / 100.0)), 2)
     payload = {
         "text": sentence.strip(),
@@ -182,48 +208,27 @@ def _synth_viettel_chunk(sentence: str, voice_id: str, speed_pct: int, token: st
     raise RuntimeError(f"Viettel AI lỗi (HTTP {resp.status_code}): {resp.text[:250]}")
 
 
-# =====================================================================
-# ENGINE 4: ELEVENLABS AI (Giọng AI cảm xúc tự nhiên nhất thế giới)
-# =====================================================================
 def fetch_elevenlabs_voices(api_key: str) -> dict[str, str]:
-    """Tải toàn bộ danh sách giọng có sẵn & giọng Clone trong tài khoản ElevenLabs."""
     if not api_key or not api_key.strip():
         raise RuntimeError("Vui lòng nhập ElevenLabs API Key trước.")
-    resp = requests.get(
-        "https://api.elevenlabs.io/v1/voices",
-        headers={"xi-api-key": api_key.strip()},
-        timeout=20,
-    )
+    resp = requests.get("https://api.elevenlabs.io/v1/voices", headers={"xi-api-key": api_key.strip()}, timeout=20)
     if resp.status_code != 200:
         raise RuntimeError(f"Không lấy được danh sách giọng ElevenLabs (HTTP {resp.status_code}): {resp.text[:200]}")
     out = {}
     for v in resp.json().get("voices", []):
         name = v.get("name", "Voice")
         cat = v.get("category", "")
-        label = f"{name} ({cat})" if cat else name
-        out[label] = v["voice_id"]
+        out[f"{name} ({cat})" if cat else name] = v["voice_id"]
     return out
 
 
 def _synth_elevenlabs_chunk(
-    sentence: str,
-    voice_id: str,
-    api_key: str,
-    model_id: str,
-    stability: float,
-    similarity: float,
-    style_val: float,
-    out_mp3: Path,
+    sentence: str, voice_id: str, api_key: str, model_id: str,
+    stability: float, similarity: float, style_val: float, out_mp3: Path,
 ) -> None:
     if not api_key or not api_key.strip():
-        raise RuntimeError("Chưa nhập ElevenLabs API Key (đăng ký miễn phí tại elevenlabs.io).")
-
+        raise RuntimeError("Chưa nhập ElevenLabs API Key.")
     url = f"https://api.elevenlabs.io/v1/text-to-speech/{voice_id.strip()}"
-    headers = {
-        "xi-api-key": api_key.strip(),
-        "Content-Type": "application/json",
-        "Accept": "audio/mpeg",
-    }
     payload = {
         "text": sentence.strip(),
         "model_id": model_id,
@@ -234,48 +239,32 @@ def _synth_elevenlabs_chunk(
             "use_speaker_boost": True,
         },
     }
-    resp = requests.post(url, json=payload, headers=headers, timeout=45)
+    resp = requests.post(
+        url,
+        json=payload,
+        headers={"xi-api-key": api_key.strip(), "Content-Type": "application/json", "Accept": "audio/mpeg"},
+        timeout=45,
+    )
     if resp.status_code == 200 and len(resp.content) > 600:
         out_mp3.write_bytes(resp.content)
         return
-    try:
-        detail = resp.json().get("detail", resp.text[:250])
-    except Exception:
-        detail = resp.text[:250]
-    raise RuntimeError(f"ElevenLabs lỗi (HTTP {resp.status_code}): {detail}")
+    raise RuntimeError(f"ElevenLabs lỗi (HTTP {resp.status_code}): {resp.text[:250]}")
 
 
-# =====================================================================
-# ENGINE 5: PIPER OFFLINE (Windows cục bộ)
-# =====================================================================
 def _synth_piper_chunk(sentence: str, speed_pct: int, out_wav: Path) -> None:
     if not piper_available():
         raise RuntimeError("Piper Offline chỉ khả dụng khi chạy cục bộ trên Windows.")
     factor = max(0.5, min(1.5, 1.0 + speed_pct / 100.0))
-    length_scale = round(1.0 / factor, 3)
-
     cmd = [
-        str(PIPER_EXE),
-        "--model", str(PIPER_MODEL),
-        "--output_file", str(out_wav),
-        "--length_scale", str(length_scale),
+        str(PIPER_EXE), "--model", str(PIPER_MODEL),
+        "--output_file", str(out_wav), "--length_scale", str(round(1.0 / factor, 3)),
     ]
     out_wav.unlink(missing_ok=True)
-    res = subprocess.run(
-        cmd,
-        input=sentence.encode("utf-8"),
-        capture_output=True,
-        cwd=str(PIPER_EXE.parent),
-        timeout=60,
-    )
+    res = subprocess.run(cmd, input=sentence.encode("utf-8"), capture_output=True, cwd=str(PIPER_EXE.parent), timeout=60)
     if res.returncode != 0 or not out_wav.exists() or out_wav.stat().st_size == 0:
-        err = res.stderr.decode("utf-8", errors="replace")[-300:]
-        raise RuntimeError(f"Piper TTS lỗi ở câu «{sentence}»: {err}")
+        raise RuntimeError(f"Piper TTS lỗi ở câu «{sentence}».")
 
 
-# =====================================================================
-# ĐIỀU PHỐI TỔNG HỢP GIỌNG ĐỌC + MỐC KARAOKE + NGHE THỬ
-# =====================================================================
 def create_voice_with_timings(
     text: str,
     engine: str,
@@ -285,6 +274,7 @@ def create_voice_with_timings(
     out_wav: Path,
     pitch_hz: int = 0,
     api_key: str = "",
+    vbee_app_id: str = "",
     eleven_cfg: Optional[dict] = None,
     auto_fallback_piper: bool = True,
     progress: Optional[Callable[[int, int], None]] = None,
@@ -292,7 +282,6 @@ def create_voice_with_timings(
     sentences = split_sentences(text)
     if not sentences:
         raise RuntimeError("Lời thoại rỗng sau khi làm sạch.")
-
     el = eleven_cfg or {}
     wav_chunks: list[tuple[Path, float]] = []
     segments: list[dict] = []
@@ -303,40 +292,33 @@ def create_voice_with_timings(
         for i, sent in enumerate(sentences):
             if progress:
                 progress(i, len(sentences))
-
             norm_wav = work_dir / f"norm_{i:03d}.wav"
             raw_words: list[dict] = []
 
-            if engine == "piper" and piper_available():
+            if engine == "vbee":
+                raw_mp3 = work_dir / f"vbee_{i:03d}.mp3"
+                _synth_vbee_chunk(sent, voice_id, speed_pct, api_key, vbee_app_id, raw_mp3)
+                dur = _normalize_to_wav(raw_mp3, norm_wav)
+            elif engine == "piper" and piper_available():
                 raw_wav = work_dir / f"piper_{i:03d}.wav"
                 _synth_piper_chunk(sent, speed_pct, raw_wav)
                 dur = _normalize_to_wav(raw_wav, norm_wav)
-
             elif engine == "fpt":
                 raw_mp3 = work_dir / f"fpt_{i:03d}.mp3"
                 _synth_fpt_chunk(sent, voice_id, speed_pct, api_key, raw_mp3)
                 dur = _normalize_to_wav(raw_mp3, norm_wav)
-
             elif engine == "viettel":
                 raw_mp3 = work_dir / f"vt_{i:03d}.mp3"
                 _synth_viettel_chunk(sent, voice_id, speed_pct, api_key, raw_mp3)
                 dur = _normalize_to_wav(raw_mp3, norm_wav)
-
             elif engine == "elevenlabs":
                 raw_mp3 = work_dir / f"el_{i:03d}.mp3"
                 _synth_elevenlabs_chunk(
-                    sentence=sent,
-                    voice_id=voice_id,
-                    api_key=api_key,
-                    model_id=el.get("model_id", "eleven_flash_v2_5"),
-                    stability=el.get("stability", 0.45),
-                    similarity=el.get("similarity", 0.78),
-                    style_val=el.get("style", 0.35),
-                    out_mp3=raw_mp3,
+                    sent, voice_id, api_key,
+                    el.get("model_id", "eleven_flash_v2_5"),
+                    el.get("stability", 0.45), el.get("similarity", 0.78), el.get("style", 0.35), raw_mp3,
                 )
-                tempo = max(0.8, min(1.3, 1.0 + speed_pct / 100.0))
-                dur = _normalize_to_wav(raw_mp3, norm_wav, tempo=tempo)
-
+                dur = _normalize_to_wav(raw_mp3, norm_wav, tempo=max(0.8, min(1.3, 1.0 + speed_pct / 100.0)))
             else:
                 raw_mp3 = work_dir / f"edge_{i:03d}.mp3"
                 try:
@@ -355,15 +337,9 @@ def create_voice_with_timings(
                 raw_words = _proportional_words(sent, dur)
 
             shifted_words = [
-                {
-                    "text": w["text"],
-                    "start": cursor + min(w["start"], dur),
-                    "end": cursor + min(max(w["end"], w["start"] + 0.05), dur),
-                }
+                {"text": w["text"], "start": cursor + min(w["start"], dur), "end": cursor + min(max(w["end"], w["start"] + 0.05), dur)}
                 for w in raw_words
             ]
-
-            # Tạo nhịp nghỉ tự nhiên (hơi dài hơn sau câu cảm thán/hỏi, có dao động nhẹ)
             if i < len(sentences) - 1:
                 jitter = random.uniform(-0.03, 0.04) if pause_sec >= 0.1 else 0.0
                 extra = 0.06 if sent.endswith(("?", "!")) else 0.0
@@ -372,12 +348,7 @@ def create_voice_with_timings(
                 gap = 0.18
 
             wav_chunks.append((norm_wav, gap))
-            segments.append({
-                "text": sent,
-                "start": cursor,
-                "end": cursor + dur,
-                "words": shifted_words,
-            })
+            segments.append({"text": sent, "start": cursor, "end": cursor + dur, "words": shifted_words})
             cursor += dur + gap
 
         with wave.open(str(out_wav), "wb") as out_wf:
@@ -396,35 +367,21 @@ def create_voice_with_timings(
 
 
 def synth_preview_wav(
-    sample_text: str,
-    engine: str,
-    voice_id: str,
-    speed_pct: int,
-    pitch_hz: int = 0,
-    api_key: str = "",
-    eleven_cfg: Optional[dict] = None,
-    eq_preset: str = "TikTok Review (Sáng & Nổi bật)",
+    sample_text: str, engine: str, voice_id: str, speed_pct: int,
+    pitch_hz: int = 0, api_key: str = "", vbee_app_id: str = "",
+    eleven_cfg: Optional[dict] = None, eq_preset: str = "TikTok Review (Sáng & Nổi bật)",
 ) -> bytes:
-    """Tạo đoạn âm thanh ngắn nghe thử ngay tại giao diện (đã qua xử lý EQ)."""
     sents = split_sentences(sample_text)
-    snippet = sents[0] if sents else "Xin chào mọi người, hôm nay mình sẽ review nhanh một món đồ cực kỳ đáng mua nhé!"
+    snippet = sents[0] if sents else "Xin chào mọi người, hôm nay mình sẽ giới thiệu chiếc áo mình đang mặc siêu mát nhé!"
     if len(snippet) > 150:
         snippet = snippet[:150]
-
     with tempfile.TemporaryDirectory(prefix="prev_") as tmp_str:
         raw_wav = Path(tmp_str) / "raw.wav"
         fin_wav = Path(tmp_str) / "fin.wav"
         create_voice_with_timings(
-            text=snippet,
-            engine=engine,
-            voice_id=voice_id,
-            speed_pct=speed_pct,
-            pause_sec=0.15,
-            out_wav=raw_wav,
-            pitch_hz=pitch_hz,
-            api_key=api_key,
-            eleven_cfg=eleven_cfg,
-            auto_fallback_piper=False,
+            text=snippet, engine=engine, voice_id=voice_id, speed_pct=speed_pct, pause_sec=0.15,
+            out_wav=raw_wav, pitch_hz=pitch_hz, api_key=api_key, vbee_app_id=vbee_app_id,
+            eleven_cfg=eleven_cfg, auto_fallback_piper=False,
         )
         mix_voice_and_bgm(raw_wav, fin_wav, eq_preset=eq_preset)
         return fin_wav.read_bytes()
@@ -446,8 +403,7 @@ def _write_pcm_wav(path: Path, samples: np.ndarray, sr: int = 44100) -> None:
 def _generate_sfx_pop(path: Path, sr: int = 44100) -> None:
     dur = 0.16
     t = np.linspace(0.0, dur, int(sr * dur), endpoint=False)
-    freq = 220.0 + 480.0 * (t / dur)
-    phase = 2.0 * np.pi * np.cumsum(freq) / sr
+    phase = 2.0 * np.pi * np.cumsum(220.0 + 480.0 * (t / dur)) / sr
     env = np.sin(np.pi * np.minimum(1.0, t / 0.025)) * np.exp(-t * 22.0)
     _write_pcm_wav(path, 0.55 * np.sin(phase) * env, sr)
 
@@ -464,36 +420,27 @@ def _build_vocal_eq_chain(eq_preset: str, voice_volume: float) -> str:
     base = "[0:a]aresample=44100,aformat=channel_layouts=stereo,"
     if "Podcast" in eq_preset:
         return (
-            base
-            + "highpass=f=70,equalizer=f=170:t=q:w=1.1:g=4.0,equalizer=f=2800:t=q:w=1.3:g=1.8,"
+            base + "highpass=f=70,equalizer=f=170:t=q:w=1.1:g=4.0,equalizer=f=2800:t=q:w=1.3:g=1.8,"
             + f"acompressor=threshold=-19dB:ratio=3.2:attack=5:release=70:makeup=2.2,alimiter=limit=0.95,volume={voice_volume:.2f}[v]"
         )
     if "Kể chuyện" in eq_preset:
         return (
-            base
-            + "highpass=f=80,equalizer=f=240:t=q:w=1.2:g=2.5,equalizer=f=6500:t=q:w=1.5:g=-1.5,"
+            base + "highpass=f=80,equalizer=f=240:t=q:w=1.2:g=2.5,equalizer=f=6500:t=q:w=1.5:g=-1.5,"
             + f"acompressor=threshold=-20dB:ratio=2.2:attack=10:release=90:makeup=1.6,alimiter=limit=0.95,volume={voice_volume:.2f}[v]"
         )
     if "Nguyên bản" in eq_preset:
         return base + f"volume={voice_volume:.2f}[v]"
-    # Mặc định: TikTok Review (Sáng & Nổi bật)
     return (
-        base
-        + "highpass=f=90,equalizer=f=220:t=q:w=1.2:g=2.2,equalizer=f=3400:t=q:w=1.2:g=3.2,"
+        base + "highpass=f=90,equalizer=f=220:t=q:w=1.2:g=2.2,equalizer=f=3400:t=q:w=1.2:g=3.2,"
         + f"acompressor=threshold=-17dB:ratio=3.5:attack=4:release=55:makeup=2.4,alimiter=limit=0.95,volume={voice_volume:.2f}[v]"
     )
 
 
 def mix_voice_and_bgm(
-    voice_wav: Path,
-    out_wav: Path,
-    bgm_path: Optional[Path] = None,
-    bgm_volume: float = 0.12,
-    voice_volume: float = 1.15,
+    voice_wav: Path, out_wav: Path, bgm_path: Optional[Path] = None,
+    bgm_volume: float = 0.12, voice_volume: float = 1.15,
     eq_preset: str = "TikTok Review (Sáng & Nổi bật)",
-    enable_sfx: bool = False,
-    sfx_hook: bool = False,
-    sfx_cta_start: Optional[float] = None,
+    enable_sfx: bool = False, sfx_hook: bool = False, sfx_cta_start: Optional[float] = None,
 ) -> float:
     with wave.open(str(voice_wav), "rb") as wf:
         dur = wf.getnframes() / float(wf.getframerate())
@@ -511,10 +458,8 @@ def mix_voice_and_bgm(
             fade_start = max(0.0, dur - fade_len)
             filter_parts.append(
                 f"[{in_idx}:a]aresample=44100,aformat=channel_layouts=stereo,"
-                f"atrim=0:{dur:.3f},asetpts=PTS-STARTPTS,"
-                f"volume={bgm_volume:.3f},"
-                f"afade=t=in:st=0:d=0.4,"
-                f"afade=t=out:st={fade_start:.3f}:d={fade_len:.3f}[m]"
+                f"atrim=0:{dur:.3f},asetpts=PTS-STARTPTS,volume={bgm_volume:.3f},"
+                f"afade=t=in:st=0:d=0.4,afade=t=out:st={fade_start:.3f}:d={fade_len:.3f}[m]"
             )
             mix_labels.append("[m]")
             in_idx += 1
@@ -533,15 +478,13 @@ def mix_voice_and_bgm(
             cmd += ["-i", str(ding_wav)]
             delay_ms = int(sfx_cta_start * 1000)
             filter_parts.append(
-                f"[{in_idx}:a]aresample=44100,aformat=channel_layouts=stereo,"
-                f"adelay={delay_ms}|{delay_ms},volume=0.50[sfx2]"
+                f"[{in_idx}:a]aresample=44100,aformat=channel_layouts=stereo,adelay={delay_ms}|{delay_ms},volume=0.50[sfx2]"
             )
             mix_labels.append("[sfx2]")
             in_idx += 1
 
         if len(mix_labels) == 1:
-            flt = filter_parts[0]
-            out_map = "[v]"
+            flt, out_map = filter_parts[0], "[v]"
         else:
             flt = ";".join(filter_parts) + (
                 f";{''.join(mix_labels)}amix=inputs={len(mix_labels)}:duration=first:"
