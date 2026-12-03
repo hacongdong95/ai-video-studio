@@ -6,7 +6,6 @@ from typing import Optional
 import numpy as np
 from moviepy import (
     AudioFileClip,
-    CompositeVideoClip,
     VideoClip,
     VideoFileClip,
     concatenate_videoclips,
@@ -20,15 +19,14 @@ def natural_key(path: Path):
 
 
 def list_media(directory: Path, exts: tuple[str, ...]) -> list[Path]:
+    if not directory.exists():
+        return []
     return sorted(
         [p for p in directory.iterdir() if p.is_file() and p.suffix.lower() in exts],
         key=natural_key,
     )
 
 
-# =====================================================================
-# 1. SLIDESHOW ẢNH (KEN BURNS)
-# =====================================================================
 MOTIONS = [
     ((1.00, 0.50, 0.50), (1.18, 0.50, 0.50)),
     ((1.18, 0.50, 0.50), (1.00, 0.50, 0.50)),
@@ -47,7 +45,7 @@ def _ease(t: float) -> float:
 
 def _make_base_image(path: Path, out_size: tuple[int, int], reframe_mode: str = "blur") -> Image.Image:
     img = Image.open(path).convert("RGB")
-    base_size = (int(out_size[0] * 1.4), int(out_size[1] * 1.4))
+    base_size = (int(out_size[0] * 1.35), int(out_size[1] * 1.35))
     bw, bh = base_size
     scale_cover = max(bw / img.width, bh / img.height)
 
@@ -64,7 +62,7 @@ def _make_base_image(path: Path, out_size: tuple[int, int], reframe_mode: str = 
         Image.Resampling.BILINEAR,
     )
     left, top = (bg.width - bw) // 2, (bg.height - bh) // 2
-    bg = bg.crop((left, top, left + bw, top + bh)).filter(ImageFilter.GaussianBlur(24))
+    bg = bg.crop((left, top, left + bw, top + bh)).filter(ImageFilter.GaussianBlur(22))
     bg = Image.eval(bg, lambda v: int(v * 0.55))
 
     fg = img.copy()
@@ -95,7 +93,7 @@ def build_slideshow_track(
     images: list[Path],
     target_duration: float,
     out_size: tuple[int, int],
-    fade: float = 0.5,
+    fade: float = 0.4,
     reframe_mode: str = "blur",
     shuffle_order: bool = False,
 ) -> VideoClip:
@@ -122,9 +120,6 @@ def build_slideshow_track(
     return concatenate_videoclips(clips, method="compose", padding=-eff_fade if eff_fade else 0)
 
 
-# =====================================================================
-# 2. REMIX VIDEO AFFILIATE (SINGLE-PASS + ANTI-DUPLICATE)
-# =====================================================================
 def _process_video_frame(
     frame: np.ndarray,
     out_size: tuple[int, int],
@@ -133,8 +128,8 @@ def _process_video_frame(
     zoom: float,
     alpha_contrast: float,
     beta_bright: float,
+    flash_strength: float = 0.0,
 ) -> np.ndarray:
-    """Chuẩn hóa khung 9:16 + áp dụng biến đổi chống trùng lặp trên từng frame."""
     if frame.ndim == 3 and frame.shape[2] == 4:
         frame = frame[:, :, :3]
     if flip_h:
@@ -160,28 +155,31 @@ def _process_video_frame(
             lf, tf = max(0, (fg.width - ow) // 2), max(0, (fg.height - oh) // 2)
             fg = fg.crop((lf, tf, min(fg.width, lf + ow), min(fg.height, tf + oh)))
         bg.paste(fg, ((ow - fg.width) // 2, (oh - fg.height) // 2))
-        return np.asarray(bg, dtype=np.uint8)
+        out = np.asarray(bg, dtype=np.uint8)
+    else:
+        scale = max(ow / iw, oh / ih) * zoom
+        resized = img.resize((int(iw * scale) + 1, int(ih * scale) + 1), Image.Resampling.BILINEAR)
+        left, top = (resized.width - ow) // 2, (resized.height - oh) // 2
+        out = np.asarray(resized.crop((left, top, left + ow, top + oh)), dtype=np.uint8)
 
-    scale = max(ow / iw, oh / ih) * zoom
-    new_w, new_h = int(iw * scale) + 1, int(ih * scale) + 1
-    resized = img.resize((new_w, new_h), Image.Resampling.BILINEAR)
-    left = (resized.width - ow) // 2
-    top = (resized.height - oh) // 2
-    cropped = resized.crop((left, top, left + ow, top + oh))
-    return np.asarray(cropped, dtype=np.uint8)
+    if flash_strength > 0.01:
+        out = np.clip(out.astype(np.float32) * (1.0 - flash_strength) + 255.0 * flash_strength, 0, 255).astype(np.uint8)
+    return out
 
 
 def build_remix_track(
     video_files: list[Path],
     target_duration: float,
     out_size: tuple[int, int],
-    clip_min: float = 1.6,
-    clip_max: float = 3.0,
+    clip_min: float = 1.5,
+    clip_max: float = 2.8,
     fade: float = 0.2,
     reframe_mode: str = "crop",
     anti_dup: Optional[dict] = None,
+    hook_video: Optional[Path] = None,
+    hook_clip_dur: float = 3.5,
+    transition_style: str = "Zoom Punch (Giật nhẹ TikTok)",
 ) -> tuple[VideoClip, list[VideoFileClip]]:
-    """Cắt ngẫu nhiên nhiều đoạn ngắn, xáo trộn và ghép vừa khít giọng đọc (single-pass)."""
     cfg = anti_dup or {}
     allow_flip = bool(cfg.get("flip", False))
     allow_zoom = bool(cfg.get("zoom", True))
@@ -189,6 +187,18 @@ def build_remix_track(
     allow_color = bool(cfg.get("color", True))
 
     sources: list[VideoFileClip] = []
+    hook_source: Optional[VideoFileClip] = None
+
+    if hook_video is not None and hook_video.exists():
+        try:
+            hc = VideoFileClip(str(hook_video))
+            if hc.duration and hc.duration >= 0.6:
+                hook_source = hc
+            else:
+                hc.close()
+        except Exception:
+            hook_source = None
+
     for vf in video_files:
         try:
             c = VideoFileClip(str(vf))
@@ -199,17 +209,31 @@ def build_remix_track(
         except Exception:
             continue
 
-    if not sources:
+    if not sources and hook_source is None:
         raise RuntimeError("Không đọc được video nguồn hợp lệ nào.")
+    if not sources and hook_source is not None:
+        sources = [hook_source]
 
     var_flip = allow_flip and random.choice([True, False])
     var_alpha = round(random.uniform(0.96, 1.06), 3) if allow_color else 1.0
     var_beta = round(random.uniform(-6.0, 6.0), 1) if allow_color else 0.0
 
+    use_crossfade = ("CrossFade" in transition_style or "Mờ dần" in transition_style) and fade > 0
+    use_zoom_punch = "Zoom Punch" in transition_style
+    use_flash = "Flash" in transition_style
+
     segments_plan = []
     acc_dur = 0.0
-    last_src_idx = -1
 
+    # Ghim cứng Hook Clip ở đầu video nếu người dùng có upload
+    if hook_source is not None:
+        h_spd = round(random.uniform(1.02, 1.06), 3) if allow_speed else 1.0
+        h_dur = min(hook_clip_dur, target_duration, max(0.5, (hook_source.duration - 0.1) / h_spd))
+        h_zoom = round(random.uniform(1.03, 1.07), 3) if allow_zoom else 1.0
+        segments_plan.append((hook_source, 0.0, h_dur, h_spd, h_zoom))
+        acc_dur += h_dur
+
+    last_src_idx = -1
     while acc_dur < target_duration:
         idxs = list(range(len(sources)))
         if len(sources) > 1 and last_src_idx in idxs:
@@ -223,31 +247,42 @@ def build_remix_track(
         seg_dur = min(random.uniform(clip_min, clip_max), max_usable_out)
 
         remaining = target_duration - acc_dur
-        if remaining < seg_dur + 0.5:
-            seg_dur = min(max(0.4, remaining + (fade if segments_plan else 0.0)), max_usable_out)
+        if remaining < seg_dur + 0.45:
+            extra = (fade if (use_crossfade and segments_plan) else 0.0)
+            seg_dur = min(max(0.4, remaining + extra), max_usable_out)
 
         needed_src = seg_dur * spd
         max_start = max(0.0, src_clip.duration - needed_src - 0.08)
         start_t = random.uniform(0.0, max_start) if max_start > 0 else 0.0
-
         seg_zoom = round(random.uniform(1.03, 1.09), 3) if allow_zoom else 1.0
         segments_plan.append((src_clip, start_t, seg_dur, spd, seg_zoom))
 
-        eff_added = seg_dur - (min(fade, seg_dur * 0.3) if len(segments_plan) > 1 else 0.0)
+        eff_added = seg_dur - (min(fade, seg_dur * 0.3) if (use_crossfade and len(segments_plan) > 1) else 0.0)
         acc_dur += max(0.25, eff_added)
 
-    clips = []
-    eff_fade = min(fade, min(s[2] for s in segments_plan) * 0.35) if len(segments_plan) > 1 else 0.0
+    eff_fade = (
+        min(fade, min(s[2] for s in segments_plan) * 0.35)
+        if (use_crossfade and len(segments_plan) > 1)
+        else 0.0
+    )
 
+    clips = []
     for i, (src_clip, start_t, seg_dur, spd, seg_zoom) in enumerate(segments_plan):
         max_valid_t = max(0.0, src_clip.duration - 0.06)
 
-        def make_frame_fn(sc=src_clip, st=start_t, sp=spd, zm=seg_zoom, mvt=max_valid_t):
+        def make_frame_fn(sc=src_clip, st=start_t, sp=spd, zm=seg_zoom, mvt=max_valid_t, idx=i):
             def _fn(t: float) -> np.ndarray:
                 t_src = min(max(st + t * sp, 0.0), mvt)
                 raw = sc.get_frame(t_src)
+                dyn_zoom = zm
+                flash = 0.0
+                if idx > 0 and use_zoom_punch and t < 0.18:
+                    k = 1.0 - _ease(t / 0.18)
+                    dyn_zoom = zm * (1.0 + 0.13 * k)
+                if idx > 0 and use_flash and t < 0.14:
+                    flash = 0.72 * (1.0 - t / 0.14)
                 return _process_video_frame(
-                    raw, out_size, reframe_mode, var_flip, zm, var_alpha, var_beta
+                    raw, out_size, reframe_mode, var_flip, dyn_zoom, var_alpha, var_beta, flash
                 )
             return _fn
 
@@ -259,18 +294,18 @@ def build_remix_track(
     track = concatenate_videoclips(clips, method="compose", padding=-eff_fade if eff_fade else 0)
     if track.duration > target_duration:
         track = track.subclipped(0, target_duration)
-    return track, sources
+
+    all_sources = list(sources)
+    if hook_source is not None and hook_source not in all_sources:
+        all_sources.append(hook_source)
+    return track, all_sources
 
 
-# =====================================================================
-# 3. XUẤT VIDEO HOÀN CHỈNH
-# =====================================================================
 def render_final_video(
     base_track: VideoClip,
     audio_path: Path,
-    overlays: list,
+    compositor,
     out_path: Path,
-    out_size: tuple[int, int],
     fps: int = 30,
     sources_to_close: Optional[list] = None,
 ) -> None:
@@ -278,13 +313,15 @@ def render_final_video(
     final = None
     try:
         dur = min(base_track.duration, audio.duration)
-        base_trimmed = base_track.subclipped(0, dur)
         audio_trimmed = audio.subclipped(0, dur)
 
-        if overlays:
-            final = CompositeVideoClip([base_trimmed, *overlays], size=out_size).with_duration(dur)
+        if compositor is not None:
+            def _composed_frame(t: float) -> np.ndarray:
+                raw = base_track.get_frame(min(t, max(0.0, dur - 0.01)))
+                return compositor.apply(raw, t)
+            final = VideoClip(frame_function=_composed_frame, duration=dur)
         else:
-            final = base_trimmed
+            final = base_track.subclipped(0, dur)
 
         final = final.with_audio(audio_trimmed)
         final.write_videofile(
@@ -293,7 +330,7 @@ def render_final_video(
             codec="libx264",
             audio_codec="aac",
             audio_bitrate="192k",
-            preset="medium",
+            preset="veryfast",
             threads=4,
             logger=None,
             ffmpeg_params=[
@@ -306,11 +343,6 @@ def render_final_video(
         if final is not None:
             final.close()
         audio.close()
-        for ov in overlays:
-            try:
-                ov.close()
-            except Exception:
-                pass
         if sources_to_close:
             for sc in sources_to_close:
                 try:
