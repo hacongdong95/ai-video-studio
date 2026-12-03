@@ -37,10 +37,72 @@ IMAGE_EXTS = (".jpg", ".jpeg", ".png", ".webp")
 VIDEO_EXTS = (".mp4", ".mov", ".mkv", ".avi")
 AUDIO_EXTS = (".mp3", ".wav", ".m4a", ".aac")
 
-EDGE_VOICES = {
-    "Hoài My (Nữ - Truyền cảm)": "vi-VN-HoaiMyNeural",
-    "Nam Minh (Nam - Rõ ràng)": "vi-VN-NamMinhNeural",
+# 12 giọng / phong cách Edge-TTS hoàn toàn miễn phí (không cần API Key)
+EDGE_VOICE_PRESETS = {
+    "Hoài My – Review Tự Nhiên (Nữ)": {"voice": "vi-VN-HoaiMyNeural", "pitch": 0, "rate_offset": 0},
+    "Hoài My – Săn Deal Năng Lượng (Nữ trẻ)": {"voice": "vi-VN-HoaiMyNeural", "pitch": 5, "rate_offset": 6},
+    "Hoài My – Kể Chuyện Trầm Ấm (Nữ dịu)": {"voice": "vi-VN-HoaiMyNeural", "pitch": -4, "rate_offset": -5},
+    "Nam Minh – Reviewer Chuẩn (Nam)": {"voice": "vi-VN-NamMinhNeural", "pitch": 0, "rate_offset": 0},
+    "Nam Minh – Podcast Trầm Dày (Nam uy tín)": {"voice": "vi-VN-NamMinhNeural", "pitch": -6, "rate_offset": -4},
+    "Nam Minh – Chốt Đơn Nhanh (Nam sôi nổi)": {"voice": "vi-VN-NamMinhNeural", "pitch": 4, "rate_offset": 7},
+    "Ava Multilingual – Nữ Hiện Đại (Đa ngôn ngữ)": {"voice": "en-US-AvaMultilingualNeural", "pitch": 0, "rate_offset": 0},
+    "Emma Multilingual – Nữ Nhẹ Nhàng (Đa ngôn ngữ)": {"voice": "en-US-EmmaMultilingualNeural", "pitch": 0, "rate_offset": 0},
+    "Andrew Multilingual – Nam Ấm Áp (Đa ngôn ngữ)": {"voice": "en-US-AndrewMultilingualNeural", "pitch": 0, "rate_offset": 0},
+    "Brian Multilingual – Nam Kể Chuyện (Đa ngôn ngữ)": {"voice": "en-US-BrianMultilingualNeural", "pitch": 0, "rate_offset": 0},
+    "Vivienne Multilingual – Nữ Sang Trọng (Đa ngôn ngữ)": {"voice": "fr-FR-VivienneMultilingualNeural", "pitch": 0, "rate_offset": 0},
+    "Remy Multilingual – Nam Trẻ Trung (Đa ngôn ngữ)": {"voice": "fr-FR-RemyMultilingualNeural", "pitch": 0, "rate_offset": 0},
 }
+
+# 9 giọng 3 miền FPT.AI (miễn phí 100.000 ký tự/tháng)
+FPT_VOICES = {
+    "Ban Mai – Nữ Miền Bắc (Tự nhiên, phổ biến)": "banmai",
+    "Lan Nhi – Nữ Miền Nam (Ngọt ngào bán hàng)": "lannhi",
+    "Linh San – Nữ Miền Nam (Trẻ trung năng động)": "linhsan",
+    "Thu Minh – Nữ Miền Bắc (Sắc nét, dứt khoát)": "thuminh",
+    "Mỹ An – Nữ Miền Trung (Nhẹ nhàng)": "myan",
+    "Ngọc Lam – Nữ Miền Trung (Huế truyền cảm)": "ngoclam",
+    "Lê Minh – Nam Miền Bắc (Trầm ấm, uy tín)": "leminh",
+    "Minh Quang – Nam Miền Nam (Thân thiện)": "minhquang",
+    "Gia Huy – Nam Miền Trung (Rõ ràng)": "giahuy",
+}
+
+# 10 giọng 3 miền Viettel AI
+VIETTEL_VOICES = {
+    "Quỳnh Anh – Nữ Miền Bắc (Review tự nhiên)": "hn-quynhanh",
+    "Diễm My – Nữ Miền Nam (Dễ thương, cuốn hút)": "hcm-diemmy",
+    "Phương Trang – Nữ Miền Bắc (Trẻ trung)": "hn-phuongtrang",
+    "Thảo Chi – Nữ Miền Bắc (Sôi nổi)": "hn-thaochi",
+    "Phương Ly – Nữ Miền Nam (Ngọt ngào)": "hcm-phuongly",
+    "Thùy Dung – Nữ Miền Nam (Thanh lịch)": "hcm-thuydung",
+    "Mai Ngọc – Nữ Miền Trung (Huế)": "hue-maingoc",
+    "Minh Quân – Nam Miền Nam (Thân thiện)": "hcm-minhquan",
+    "Thanh Tùng – Nam Miền Bắc (Trầm ấm)": "hn-thanhtung",
+    "Bảo Quốc – Nam Miền Trung (Rõ ràng)": "hue-baoquoc",
+}
+
+# 8 giọng AI cảm xúc cao ElevenLabs (hỗ trợ tiếng Việt chuẩn trên v2/v2.5)
+ELEVENLABS_VOICES = {
+    "Jessica – Nữ Review Năng Lượng": "cgSgspJ2msm6clMCkdW9",
+    "Rachel – Nữ Tự Nhiên Kể Chuyện": "21m00Tcm4TlvDq8ikWAM",
+    "Aria – Nữ Biểu Cảm Hiện Đại": "9BWtsMINqrJLrRacOk9x",
+    "Sarah – Nữ Nhẹ Nhàng Tin Cậy": "EXAVITQu4vr4xnSDxMaL",
+    "Liam – Nam Trẻ Trung Review": "TX3LPaxmHKxFdv7VOQHJ",
+    "Adam – Nam Trầm Ấm Podcast": "pNInz6obpgDQGcFmaJgB",
+    "Chris – Nam Đời Thường Thân Thiện": "iP95p4xoKVk53GoZ742B",
+    "Brian – Nam Chuyên Nghiệp": "nPczCjzI2devNBz1zQrb",
+}
+
+ELEVENLABS_MODELS = {
+    "Eleven Flash v2.5 (Nhanh, tiết kiệm credit)": "eleven_flash_v2_5",
+    "Eleven Multilingual v2 (Cảm xúc tự nhiên nhất)": "eleven_multilingual_v2",
+}
+
+VOCAL_EQ_PRESETS = [
+    "TikTok Review (Sáng & Nổi bật)",
+    "Studio Podcast (Trầm ấm & Dày tiếng)",
+    "Kể chuyện (Mềm mại & Dễ nghe)",
+    "Nguyên bản (Không chỉnh EQ)",
+]
 
 FORMATS = {
     "9:16 Dọc – TikTok/Reels/Shorts (720×1280)": (720, 1280),
@@ -73,7 +135,7 @@ DEFAULT_SYSTEM_PROMPT = (
 
 DEFAULT_SITE_CONFIG = {
     "site_title": "🎬 AI Video & TikTok Affiliate Studio Pro",
-    "site_subtitle": "Tạo video bán hàng AI sống động: Kịch bản Gemini • Phụ đề Karaoke • Chốt đơn tự động",
+    "site_subtitle": "Tạo video bán hàng AI sống động: Kịch bản Gemini • 35+ Giọng đọc thật • Phụ đề Karaoke",
     "announcement": "",
     "maintenance_mode": False,
     "allow_user_api_key": True,
@@ -86,10 +148,11 @@ DEFAULT_SITE_CONFIG = {
     "brand_hashtags": "#giadinhsudo",
     "blocked_hashtags": "#tiktokshop",
     "defaults": {
-        "voice": "Hoài My (Nữ - Truyền cảm)",
+        "voice": "Hoài My – Review Tự Nhiên (Nữ)",
         "speed_pct": 8,
+        "pitch_hz": 0,
         "pause_sec": 0.22,
-        "mastering": True,
+        "eq_preset": "TikTok Review (Sáng & Nổi bật)",
         "enable_sfx": True,
         "sub_style": "Karaoke tô màu từ (CapCut)",
         "sub_pos_preset": "Vùng an toàn TikTok (70%)",

@@ -16,12 +16,17 @@ from core.config import (
     ASSETS_MUSIC_DIR,
     AUDIO_EXTS,
     DEFAULT_SITE_CONFIG,
-    EDGE_VOICES,
+    EDGE_VOICE_PRESETS,
+    ELEVENLABS_MODELS,
+    ELEVENLABS_VOICES,
     FORMATS,
+    FPT_VOICES,
     GEMINI_MODELS,
     IMAGE_EXTS,
     TMP_DIR,
     VIDEO_EXTS,
+    VIETTEL_VOICES,
+    VOCAL_EQ_PRESETS,
     get_secret,
     load_site_config,
     load_stats,
@@ -39,9 +44,11 @@ from core.subtitle_engine import (
 )
 from core.tts_engine import (
     create_voice_with_timings,
+    fetch_elevenlabs_voices,
     mix_voice_and_bgm,
     piper_available,
     prepare_uploaded_voice,
+    synth_preview_wav,
 )
 from core.video_engine import (
     build_remix_track,
@@ -92,6 +99,8 @@ st.session_state.setdefault("hashtags_text_val", SITE_CFG.get("brand_hashtags", 
 st.session_state.setdefault("ai_pack", None)
 st.session_state.setdefault("pasted_imgs", [])
 st.session_state.setdefault("pasted_hashes", [])
+st.session_state.setdefault("voice_preview_bytes", None)
+st.session_state.setdefault("custom_el_voices", {})
 
 SESSIONS_ROOT = TMP_DIR / "sessions"
 SESSIONS_ROOT.mkdir(parents=True, exist_ok=True)
@@ -107,6 +116,9 @@ for d in (USER_IMG_DIR, USER_VID_DIR, USER_DATA_DIR, USER_OUT_DIR):
 
 ADMIN_PASS = get_secret("ADMIN_PASSWORD", "admin123")
 SERVER_GEMINI_KEY = get_secret("GEMINI_API_KEY", "")
+SERVER_FPT_KEY = get_secret("FPT_TTS_API_KEY", "")
+SERVER_VIETTEL_TOKEN = get_secret("VIETTEL_TTS_TOKEN", "")
+SERVER_ELEVEN_KEY = get_secret("ELEVENLABS_API_KEY", "")
 
 with st.sidebar:
     st.markdown(f"### {SITE_CFG['site_title']}")
@@ -132,7 +144,7 @@ with st.sidebar:
 # =====================================================================
 if nav_page == "🛠️ Trang Quản Trị (Admin)" and st.session_state["is_admin"]:
     st.title("🛠️ Trang Quản Trị Hệ Thống (Admin Panel)")
-    st.caption("Chỉnh sửa trực tiếp thương hiệu, hashtag mặc định, cấu hình AI, giới hạn người dùng và kho nhạc/font.")
+    st.caption("Quản lý thương hiệu, hashtag, API Key giọng đọc/AI, giới hạn khách và kho nhạc/font.")
 
     stats = load_stats()
     m1, m2, m3, m4 = st.columns(4)
@@ -143,7 +155,7 @@ if nav_page == "🛠️ Trang Quản Trị (Admin)" and st.session_state["is_adm
 
     t_brand, t_ai, t_assets, t_sys = st.tabs([
         "🏷️ Thương hiệu, Hashtag & Giới hạn",
-        "🤖 Cấu hình Gemini AI",
+        "🤖 Cấu hình Gemini AI & Giọng đọc API",
         "🎵 Kho Nhạc & Font",
         "🧹 Hệ thống & Backup Config",
     ])
@@ -154,7 +166,7 @@ if nav_page == "🛠️ Trang Quản Trị (Admin)" and st.session_state["is_adm
         new_ann = st.text_input("Banner thông báo đầu trang (để trống = ẩn)", value=SITE_CFG["announcement"])
         c1, c2 = st.columns(2)
         new_maint = c1.checkbox("Bật chế độ bảo trì (chặn khách tạo video)", value=SITE_CFG["maintenance_mode"])
-        new_allow_key = c2.checkbox("Cho phép khách tự nhập Gemini API Key riêng", value=SITE_CFG["allow_user_api_key"])
+        new_allow_key = c2.checkbox("Cho phép khách tự nhập API Key riêng (Gemini/FPT/ElevenLabs)", value=SITE_CFG["allow_user_api_key"])
         c3, c4 = st.columns(2)
         new_max_var = c3.slider("Số biến thể tối đa cho khách", 1, 5, int(SITE_CFG["max_variants_guest"]))
         new_max_chars = c4.slider("Giới hạn ký tự lời thoại", 300, 3000, int(SITE_CFG["max_script_chars"]), 100)
@@ -162,8 +174,8 @@ if nav_page == "🛠️ Trang Quản Trị (Admin)" and st.session_state["is_adm
         new_wm = c5.text_input("Watermark mặc định toàn trang", value=SITE_CFG["default_watermark"])
         new_lock_wm = c6.checkbox("Khóa cứng Watermark (khách không xóa được)", value=SITE_CFG["lock_watermark"])
         c7, c8 = st.columns(2)
-        new_brand_tags = c7.text_input("Hashtag kênh luôn thêm vào", value=SITE_CFG.get("brand_hashtags", "#giadinhsudo"), placeholder="#giadinhsudo #review")
-        new_blocked_tags = c8.text_input("Hashtag tự động loại bỏ", value=SITE_CFG.get("blocked_hashtags", "#tiktokshop"), placeholder="#tiktokshop")
+        new_brand_tags = c7.text_input("Hashtag kênh luôn thêm vào", value=SITE_CFG.get("brand_hashtags", "#giadinhsudo"))
+        new_blocked_tags = c8.text_input("Hashtag tự động loại bỏ", value=SITE_CFG.get("blocked_hashtags", "#tiktokshop"))
 
         if st.button("💾 Lưu cài đặt thương hiệu", type="primary"):
             SITE_CFG.update({
@@ -183,10 +195,13 @@ if nav_page == "🛠️ Trang Quản Trị (Admin)" and st.session_state["is_adm
             st.success("Đã lưu cài đặt thương hiệu & Hashtag!")
 
     with t_ai:
-        st.info(
-            "Trạng thái GEMINI_API_KEY trong Streamlit Secrets: "
-            + ("✅ Đã cấu hình sẵn trên server" if SERVER_GEMINI_KEY else "⚠️ Chưa có trong Secrets")
-        )
+        st.subheader("🔑 Trạng thái API Keys trong Streamlit Secrets")
+        ks1, ks2, ks3, ks4 = st.columns(4)
+        ks1.metric("GEMINI_API_KEY", "Đã bật ✅" if SERVER_GEMINI_KEY else "Chưa cài")
+        ks2.metric("FPT_TTS_API_KEY", "Đã bật ✅" if SERVER_FPT_KEY else "Chưa cài")
+        ks3.metric("ELEVENLABS_API_KEY", "Đã bật ✅" if SERVER_ELEVEN_KEY else "Chưa cài")
+        ks4.metric("VIETTEL_TTS_TOKEN", "Đã bật ✅" if SERVER_VIETTEL_TOKEN else "Chưa cài")
+
         cur_m_idx = GEMINI_MODELS.index(SITE_CFG["gemini_model"]) if SITE_CFG["gemini_model"] in GEMINI_MODELS else 0
         sel_model = st.selectbox("Model Gemini mặc định", GEMINI_MODELS, index=cur_m_idx)
         sys_prompt = st.text_area("System Prompt chỉ đạo AI viết kịch bản", value=SITE_CFG["gemini_system_prompt"], height=160)
@@ -287,10 +302,12 @@ if SITE_CFG.get("maintenance_mode") and not st.session_state["is_admin"]:
 
 has_piper = piper_available()
 has_whisper = whisper_available()
+allow_keys = bool(SITE_CFG.get("allow_user_api_key", True)) or st.session_state["is_admin"]
 
+# ---- SIDEBAR: KHUNG HÌNH, 35+ GIỌNG ĐỌC, NGHE THỬ & NHẠC NỀN ----
 with st.sidebar:
-    st.header("📐 Khung hình & Âm thanh")
-    frame_label = st.selectbox("Khung hình video", list(FORMATS.keys()))
+    st.header("📐 Khung hình video")
+    frame_label = st.selectbox("Tỷ lệ & Độ phân giải", list(FORMATS.keys()))
     out_size = FORMATS[frame_label]
 
     reframe_label = st.radio(
@@ -300,30 +317,140 @@ with st.sidebar:
     reframe_mode = "crop" if "Fill" in reframe_label else "blur"
 
     st.divider()
-    st.subheader("🎙️ Giọng đọc & Mastering")
-    tts_choices = ["Edge-TTS Online (Khuyên dùng - Có Karaoke)"]
-    if has_piper:
-        tts_choices.append("Piper Offline (Không cần mạng)")
-    tts_choices.append("Tự upload file giọng thu âm")
-    tts_mode = st.radio("Nguồn giọng nói", tts_choices)
+    st.subheader("🎙️ Studio Giọng Đọc (35+ Giọng)")
 
-    voice_keys = list(EDGE_VOICES.keys())
-    def_v_idx = voice_keys.index(DEFAULTS["voice"]) if DEFAULTS["voice"] in voice_keys else 0
-    edge_voice_label = voice_keys[def_v_idx]
-    speed_pct = int(DEFAULTS["speed_pct"])
-    pause_sec = float(DEFAULTS["pause_sec"])
+    tts_engine_options = [
+        "Edge-TTS Pro (12 giọng miễn phí 100%)",
+        "FPT.AI (9 giọng Việt 3 miền cực thật)",
+        "ElevenLabs AI (Giọng cảm xúc thật nhất)",
+        "Viettel AI (10 giọng Việt 3 miền)",
+    ]
+    if has_piper:
+        tts_engine_options.append("Piper Offline (Không cần mạng)")
+    tts_engine_options.append("Tự upload file giọng thu âm")
+
+    tts_mode = st.selectbox("Chọn nền tảng giọng đọc", tts_engine_options)
+
+    selected_engine = "edge"
+    selected_voice_id = "vi-VN-HoaiMyNeural"
+    selected_voice_label = DEFAULTS.get("voice", list(EDGE_VOICE_PRESETS.keys())[0])
+    active_tts_key = ""
+    pitch_hz = int(DEFAULTS.get("pitch_hz", 0))
+    speed_pct = int(DEFAULTS.get("speed_pct", 8))
+    pause_sec = float(DEFAULTS.get("pause_sec", 0.22))
+    eleven_cfg: dict = {}
     uploaded_voice = None
 
     if "Tự upload" in tts_mode:
+        selected_engine = "upload"
         uploaded_voice = st.file_uploader("File giọng thu âm (.mp3/.wav/.m4a)", type=["mp3", "wav", "m4a"])
-    else:
-        if "Edge-TTS" in tts_mode:
-            edge_voice_label = st.selectbox("Giọng đọc Edge", voice_keys, index=def_v_idx)
-        speed_pct = st.slider("Tốc độ đọc", -20, 25, int(DEFAULTS["speed_pct"]), format="%d%%")
-        pause_sec = st.slider("Nghỉ giữa câu (giây)", 0.0, 0.8, float(DEFAULTS["pause_sec"]), 0.05)
 
-    enable_mastering = st.checkbox("🎧 Studio Mastering (giọng ấm & rõ hơn)", value=bool(DEFAULTS["mastering"]))
-    enable_sfx = st.checkbox("✨ Tự động chèn SFX (Pop đầu Hook / Ding cuối CTA)", value=bool(DEFAULTS["enable_sfx"]))
+    elif "Edge-TTS" in tts_mode:
+        selected_engine = "edge"
+        e_keys = list(EDGE_VOICE_PRESETS.keys())
+        e_idx = e_keys.index(selected_voice_label) if selected_voice_label in e_keys else 0
+        selected_voice_label = st.selectbox("Chọn giọng & phong cách", e_keys, index=e_idx)
+        preset_meta = EDGE_VOICE_PRESETS[selected_voice_label]
+        selected_voice_id = preset_meta["voice"]
+
+        c_sp, c_pt = st.columns(2)
+        speed_pct = c_sp.slider("Tốc độ (%)", -20, 25, int(DEFAULTS.get("speed_pct", 8)) + preset_meta["rate_offset"])
+        pitch_hz = c_pt.slider("Cao độ (Hz)", -12, 12, int(preset_meta["pitch"]))
+        pause_sec = st.slider("Nghỉ giữa câu (giây)", 0.0, 0.8, float(DEFAULTS.get("pause_sec", 0.22)), 0.05)
+
+    elif "FPT.AI" in tts_mode:
+        selected_engine = "fpt"
+        f_keys = list(FPT_VOICES.keys())
+        f_choice = st.selectbox("Giọng Việt 3 miền FPT.AI", f_keys)
+        selected_voice_id = FPT_VOICES[f_choice]
+        user_fpt_key = ""
+        if allow_keys:
+            ph = "Đã có key sẵn trên server (để trống để dùng)" if SERVER_FPT_KEY else "Nhập FPT.AI API Key (miễn phí 100k ký tự/tháng)"
+            user_fpt_key = st.text_input("FPT.AI API Key", type="password", placeholder=ph, key="in_fpt_key")
+        active_tts_key = user_fpt_key.strip() or SERVER_FPT_KEY
+        speed_pct = st.slider("Tốc độ đọc (%)", -20, 25, 5)
+        pause_sec = st.slider("Nghỉ giữa câu (giây)", 0.0, 0.8, 0.20, 0.05)
+
+    elif "Viettel AI" in tts_mode:
+        selected_engine = "viettel"
+        v_keys = list(VIETTEL_VOICES.keys())
+        v_choice = st.selectbox("Giọng Việt 3 miền Viettel AI", v_keys)
+        selected_voice_id = VIETTEL_VOICES[v_choice]
+        user_vt_token = ""
+        if allow_keys:
+            ph = "Đã có token sẵn trên server (để trống để dùng)" if SERVER_VIETTEL_TOKEN else "Nhập Viettel AI Token từ viettelai.vn"
+            user_vt_token = st.text_input("Viettel AI Token", type="password", placeholder=ph, key="in_vt_key")
+        active_tts_key = user_vt_token.strip() or SERVER_VIETTEL_TOKEN
+        speed_pct = st.slider("Tốc độ đọc (%)", -20, 20, 5)
+        pause_sec = st.slider("Nghỉ giữa câu (giây)", 0.0, 0.8, 0.20, 0.05)
+
+    elif "ElevenLabs" in tts_mode:
+        selected_engine = "elevenlabs"
+        user_el_key = ""
+        if allow_keys:
+            ph = "Đã có key sẵn trên server (để trống để dùng)" if SERVER_ELEVEN_KEY else "Nhập ElevenLabs API Key từ elevenlabs.io"
+            user_el_key = st.text_input("ElevenLabs API Key", type="password", placeholder=ph, key="in_el_key")
+        active_tts_key = user_el_key.strip() or SERVER_ELEVEN_KEY
+
+        all_el_voices = dict(ELEVENLABS_VOICES)
+        all_el_voices.update(st.session_state["custom_el_voices"])
+        el_choice = st.selectbox("Chọn giọng ElevenLabs", list(all_el_voices.keys()))
+        selected_voice_id = all_el_voices[el_choice]
+
+        custom_vid = st.text_input("Hoặc dán Voice ID riêng (giọng Việt trên Voice Library)", placeholder="Để trống nếu dùng giọng đã chọn")
+        if custom_vid.strip():
+            selected_voice_id = custom_vid.strip()
+
+        if active_tts_key and st.button("🔄 Tải danh sách giọng riêng từ tài khoản ElevenLabs"):
+            try:
+                st.session_state["custom_el_voices"] = fetch_elevenlabs_voices(active_tts_key)
+                st.success(f"Đã nạp {len(st.session_state['custom_el_voices'])} giọng!")
+                st.rerun()
+            except Exception as e:
+                st.error(str(e))
+
+        el_model_lbl = st.selectbox("Model ElevenLabs", list(ELEVENLABS_MODELS.keys()))
+        el_stab = st.slider("Độ ổn định (thấp = giàu cảm xúc hơn)", 0.20, 0.90, 0.45, 0.05)
+        el_sim = st.slider("Độ rõ nét giọng gốc", 0.40, 1.00, 0.78, 0.05)
+        el_style = st.slider("Cường độ diễn cảm (Style)", 0.00, 0.80, 0.35, 0.05)
+        speed_pct = st.slider("Tốc độ đọc (%)", -15, 25, 5)
+        pause_sec = st.slider("Nghỉ giữa câu (giây)", 0.0, 0.8, 0.18, 0.05)
+        eleven_cfg = {
+            "model_id": ELEVENLABS_MODELS[el_model_lbl],
+            "stability": el_stab,
+            "similarity": el_sim,
+            "style": el_style,
+        }
+
+    elif "Piper Offline" in tts_mode:
+        selected_engine = "piper"
+        speed_pct = st.slider("Tốc độ đọc (%)", -20, 25, 5)
+        pause_sec = st.slider("Nghỉ giữa câu (giây)", 0.0, 0.8, 0.22, 0.05)
+
+    def_eq = DEFAULTS.get("eq_preset", VOCAL_EQ_PRESETS[0])
+    eq_idx = VOCAL_EQ_PRESETS.index(def_eq) if def_eq in VOCAL_EQ_PRESETS else 0
+    eq_preset = st.selectbox("🎧 Bộ lọc phòng thu (Vocal EQ)", VOCAL_EQ_PRESETS, index=eq_idx)
+    enable_sfx = st.checkbox("✨ Chèn SFX tự động (Pop Hook / Ding CTA)", value=bool(DEFAULTS.get("enable_sfx", True)))
+
+    if selected_engine != "upload":
+        if st.button("🎧 Nghe thử giọng đang chọn"):
+            with st.spinner("Đang tạo mẫu nghe thử..."):
+                try:
+                    sample_src = st.session_state.get("script_text", "").strip()
+                    st.session_state["voice_preview_bytes"] = synth_preview_wav(
+                        sample_text=sample_src,
+                        engine=selected_engine,
+                        voice_id=selected_voice_id,
+                        speed_pct=speed_pct,
+                        pitch_hz=pitch_hz,
+                        api_key=active_tts_key,
+                        eleven_cfg=eleven_cfg,
+                        eq_preset=eq_preset,
+                    )
+                except Exception as e:
+                    st.error(str(e))
+        if st.session_state.get("voice_preview_bytes"):
+            st.audio(st.session_state["voice_preview_bytes"], format="audio/wav")
 
     st.divider()
     st.subheader("🎵 Nhạc nền (Audio Ducking)")
@@ -368,7 +495,7 @@ with tab_content:
         deal_info = d_c1.text_input("Giá bán / Ưu đãi", placeholder="Chỉ hơn 100k kèm mã freeship hôm nay")
 
         user_api_key = ""
-        if SITE_CFG.get("allow_user_api_key", True):
+        if allow_keys:
             ph = "Đã có key mặc định từ server (để trống để dùng miễn phí)" if SERVER_GEMINI_KEY else "Dán Gemini API Key miễn phí từ aistudio.google.com"
             user_api_key = d_c2.text_input("Gemini API Key (tùy chọn)", type="password", placeholder=ph)
 
@@ -496,7 +623,7 @@ with tab_design:
             "Phụ đề cổ điển (Cả cụm)",
             "Tối giản không khung nền",
         ]
-        def_s_idx = style_opts.index(DEFAULTS["sub_style"]) if DEFAULTS["sub_style"] in style_opts else 0
+        def_s_idx = style_opts.index(DEFAULTS.get("sub_style")) if DEFAULTS.get("sub_style") in style_opts else 0
         sub_style = s1.selectbox("Kiểu hiệu ứng phụ đề", style_opts, index=def_s_idx)
 
         pos_presets = {
@@ -508,41 +635,41 @@ with tab_design:
             "Tùy chỉnh tự do (Slider)": None,
         }
         preset_keys = list(pos_presets.keys())
-        def_p_idx = preset_keys.index(DEFAULTS["sub_pos_preset"]) if DEFAULTS["sub_pos_preset"] in preset_keys else 3
+        def_p_idx = preset_keys.index(DEFAULTS.get("sub_pos_preset")) if DEFAULTS.get("sub_pos_preset") in preset_keys else 3
         sub_pos_preset = s2.selectbox("📍 Vị trí hiển thị Phụ đề", preset_keys, index=def_p_idx)
 
         p1, p2, p3 = st.columns(3)
         if pos_presets[sub_pos_preset] is None:
-            sub_y_ratio = p1.slider("Vị trí dọc Y (10%–88%)", 0.10, 0.88, float(DEFAULTS["sub_y_ratio"]), 0.02)
+            sub_y_ratio = p1.slider("Vị trí dọc Y (10%–88%)", 0.10, 0.88, float(DEFAULTS.get("sub_y_ratio", 0.70)), 0.02)
         else:
             sub_y_ratio = float(pos_presets[sub_pos_preset])
             p1.metric("Tọa độ dọc Y", f"{int(sub_y_ratio * 100)}%")
 
         align_opts = ["Giữa", "Trái", "Phải"]
         sub_align = p2.selectbox("Căn lề ngang", align_opts, index=align_opts.index(DEFAULTS.get("sub_align", "Giữa")))
-        sub_words = p3.slider("Số từ mỗi nhịp chữ", 2, 9, int(DEFAULTS["sub_words"]))
+        sub_words = p3.slider("Số từ mỗi nhịp chữ", 2, 9, int(DEFAULTS.get("sub_words", 5)))
 
         f1, f2, f3 = st.columns(3)
-        sub_scale = f1.slider("Cỡ chữ", 0.65, 1.50, float(DEFAULTS["sub_scale"]), 0.05)
-        sub_stroke_width = f2.slider("Độ dày viền chữ", 0, 8, int(DEFAULTS["sub_stroke_width"]))
-        sub_uppercase = f3.checkbox("Viết IN HOA toàn bộ", value=bool(DEFAULTS["sub_uppercase"]))
+        sub_scale = f1.slider("Cỡ chữ", 0.65, 1.50, float(DEFAULTS.get("sub_scale", 1.0)), 0.05)
+        sub_stroke_width = f2.slider("Độ dày viền chữ", 0, 8, int(DEFAULTS.get("sub_stroke_width", 4)))
+        sub_uppercase = f3.checkbox("Viết IN HOA toàn bộ", value=bool(DEFAULTS.get("sub_uppercase", True)))
 
         cl1, cl2, cl3, cl4 = st.columns(4)
-        sub_text_color = cl1.color_picker("Màu chữ chính", value=DEFAULTS["sub_text_color"])
-        sub_highlight_color = cl2.color_picker("Màu Highlight từ", value=DEFAULTS["sub_highlight_color"])
-        sub_stroke_color = cl3.color_picker("Màu viền chữ", value=DEFAULTS["sub_stroke_color"])
-        sub_box_color = cl4.color_picker("Màu khung nền", value=DEFAULTS["sub_box_color"])
+        sub_text_color = cl1.color_picker("Màu chữ chính", value=DEFAULTS.get("sub_text_color", "#FFFFFF"))
+        sub_highlight_color = cl2.color_picker("Màu Highlight từ", value=DEFAULTS.get("sub_highlight_color", "#FFE600"))
+        sub_stroke_color = cl3.color_picker("Màu viền chữ", value=DEFAULTS.get("sub_stroke_color", "#000000"))
+        sub_box_color = cl4.color_picker("Màu khung nền", value=DEFAULTS.get("sub_box_color", "#000000"))
 
         bx1, bx2 = st.columns(2)
-        sub_box_bg = bx1.checkbox("Hiện khung hộp sau phụ đề", value=bool(DEFAULTS["sub_box_bg"]))
-        sub_box_opacity = bx2.slider("Độ đậm khung nền", 0.0, 1.0, float(DEFAULTS["sub_box_opacity"]), 0.05)
+        sub_box_bg = bx1.checkbox("Hiện khung hộp sau phụ đề", value=bool(DEFAULTS.get("sub_box_bg", True)))
+        sub_box_opacity = bx2.slider("Độ đậm khung nền", 0.0, 1.0, float(DEFAULTS.get("sub_box_opacity", 0.58)), 0.05)
 
         sub_engine = "fast"
         whisper_model = "base"
         if has_whisper:
             wm1, wm2 = st.columns(2)
-            sub_sync_opt = wm1.selectbox("Nguồn căn nhịp chữ", ["TTS WordBoundary (Siêu nhanh, chuẩn 100%)", "Whisper AI (Cho giọng tự thu)"])
-            if "Whisper" in sub_sync_opt or "Tự upload" in tts_mode:
+            sub_sync_opt = wm1.selectbox("Nguồn căn nhịp chữ", ["Tự đồng bộ TTS (Nhanh, đúng 100% chính tả)", "Whisper AI (Cho giọng tự thu)"])
+            if "Whisper" in sub_sync_opt or selected_engine == "upload":
                 sub_engine = "whisper"
                 whisper_model = wm2.selectbox("Model Whisper", ["tiny", "base", "small"], index=1)
 
@@ -580,17 +707,18 @@ with tab_design:
             watermark_opacity = wm_c3.slider("Độ rõ Watermark", 0.15, 0.95, 0.55, 0.05)
 
             pb1, pb2, pb3 = st.columns(3)
-            progress_bar = pb1.checkbox("Thanh tiến trình", value=bool(DEFAULTS["progress_bar"]))
+            progress_bar = pb1.checkbox("Thanh tiến trình", value=bool(DEFAULTS.get("progress_bar", True)))
             progress_position = pb2.selectbox("Vị trí thanh", ["Trên cùng", "Dưới cùng"])
-            progress_color = pb3.color_picker("Màu thanh", value=DEFAULTS["progress_color"])
+            progress_color = pb3.color_picker("Màu thanh", value=DEFAULTS.get("progress_color", "#FFE600"))
 
         if st.session_state["is_admin"]:
-            if st.button("📌 [Admin] Lưu kiểu phụ đề & bố cục này làm mặc định toàn trang"):
+            if st.button("📌 [Admin] Lưu kiểu phụ đề & giọng mặc định toàn trang"):
                 SITE_CFG["defaults"].update({
-                    "voice": edge_voice_label,
+                    "voice": selected_voice_label,
                     "speed_pct": speed_pct,
+                    "pitch_hz": pitch_hz,
                     "pause_sec": pause_sec,
-                    "mastering": enable_mastering,
+                    "eq_preset": eq_preset,
                     "enable_sfx": enable_sfx,
                     "sub_style": sub_style,
                     "sub_pos_preset": sub_pos_preset,
@@ -657,7 +785,7 @@ with tab_media:
     max_var = 5 if st.session_state["is_admin"] else int(SITE_CFG["max_variants_guest"])
     uploaded_hook_vid = None
     hook_clip_dur = 3.5
-    transition_style = DEFAULTS["transition_style"]
+    transition_style = DEFAULTS.get("transition_style", "Zoom Punch (Giật nhẹ TikTok)")
 
     if is_remix:
         m_left, m_right = st.columns(2, gap="large")
@@ -681,7 +809,7 @@ with tab_media:
                 "Flash trắng (Chớp sáng)",
                 "Mờ dần (CrossFade)",
             ]
-            def_t_idx = tr_opts.index(DEFAULTS["transition_style"]) if DEFAULTS["transition_style"] in tr_opts else 0
+            def_t_idx = tr_opts.index(transition_style) if transition_style in tr_opts else 0
             transition_style = st.selectbox("Hiệu ứng chuyển cảnh", tr_opts, index=def_t_idx)
 
             r1, r2, r3 = st.columns(3)
@@ -728,11 +856,10 @@ with tab_media:
 st.divider()
 
 if st.button("🚀 Bắt đầu tạo Video Hoàn Chỉnh", type="primary"):
-    using_uploaded_voice = "Tự upload" in tts_mode
-    if using_uploaded_voice and uploaded_voice is None:
+    if selected_engine == "upload" and uploaded_voice is None:
         st.error("Bạn chọn upload giọng thu âm nhưng chưa chọn file audio.")
         st.stop()
-    if not using_uploaded_voice and not clean_text(script_input):
+    if selected_engine != "upload" and not clean_text(script_input):
         st.error("Chưa có lời thoại. Hãy sang Tab 1 nhập lời thoại hoặc bấm AI viết kịch bản.")
         st.stop()
 
@@ -778,7 +905,7 @@ if st.button("🚀 Bắt đầu tạo Video Hoàn Chỉnh", type="primary"):
     segments: list[dict] = []
 
     try:
-        if using_uploaded_voice:
+        if selected_engine == "upload":
             raw_v = USER_DATA_DIR / f"user_voice{Path(uploaded_voice.name).suffix}"
             raw_v.write_bytes(uploaded_voice.getbuffer())
             with st.spinner("Đang chuẩn hóa file giọng thu âm..."):
@@ -786,15 +913,17 @@ if st.button("🚀 Bắt đầu tạo Video Hoàn Chỉnh", type="primary"):
             st.success(f"✅ Đã nạp giọng thu âm ({voice_dur:.1f}s)")
         else:
             narration = clean_text(script_input)
-            tts_engine_key = "piper" if "Piper Offline" in tts_mode else "edge"
-            bar = st.progress(0.0, text="Đang tạo giọng đọc & tách mốc từng từ...")
+            bar = st.progress(0.0, text=f"Đang tạo giọng đọc ({selected_engine.upper()})...")
             voice_dur, segments = create_voice_with_timings(
                 text=narration,
-                engine=tts_engine_key,
-                edge_voice=EDGE_VOICES[edge_voice_label],
+                engine=selected_engine,
+                voice_id=selected_voice_id,
                 speed_pct=speed_pct,
                 pause_sec=pause_sec,
                 out_wav=voice_wav,
+                pitch_hz=pitch_hz,
+                api_key=active_tts_key,
+                eleven_cfg=eleven_cfg,
                 auto_fallback_piper=True,
                 progress=lambda i, n: bar.progress(i / n, text=f"Đang tạo giọng đọc: câu {i + 1}/{n}"),
             )
@@ -806,18 +935,18 @@ if st.button("🚀 Bắt đầu tạo Video Hoàn Chỉnh", type="primary"):
             if (enable_cta and cta_text.strip())
             else None
         )
-        with st.spinner("Đang xử lý âm thanh (Studio Mastering, nhạc nền & SFX)..."):
+        with st.spinner(f"Đang xử lý âm thanh ({eq_preset}, nhạc nền & SFX)..."):
             mix_voice_and_bgm(
                 voice_wav=voice_wav,
                 out_wav=mixed_wav,
                 bgm_path=bgm_path,
                 bgm_volume=bgm_volume,
-                mastering=enable_mastering,
+                eq_preset=eq_preset,
                 enable_sfx=enable_sfx,
                 sfx_hook=bool(hook_text.strip()),
                 sfx_cta_start=sfx_cta_t,
             )
-        st.success("✅ Đã hoàn tất âm thanh chuẩn Studio")
+        st.success("✅ Đã hoàn tất âm thanh phòng thu")
 
         cues: list[dict] = []
         if enable_sub:
