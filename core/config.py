@@ -49,10 +49,20 @@ FORMATS = {
 }
 
 GEMINI_MODELS = [
-    "gemini-2.5-flash",
-    "gemini-2.0-flash",
-    "gemini-2.5-flash-lite",
+    "gemini-3.8-flash",
+    "gemini-3.5-flash-lite",
+    "gemini-3.5-flash",
+    "gemini-4-hydrogen",
+    "gemini-4-argon",
 ]
+
+RETIRED_GEMINI_MODELS = {
+    "gemini-2.0-flash",
+    "gemini-2.0-flash-lite",
+    "gemini-2.5-flash",
+    "gemini-2.5-flash-lite",
+    "gemini-2.5-pro",
+}
 
 DEFAULT_SYSTEM_PROMPT = (
     "Bạn là chuyên gia viết kịch bản TikTok Affiliate chốt đơn cao tại Việt Nam. "
@@ -67,7 +77,7 @@ DEFAULT_SITE_CONFIG = {
     "announcement": "",
     "maintenance_mode": False,
     "allow_user_api_key": True,
-    "gemini_model": "gemini-2.5-flash",
+    "gemini_model": "gemini-3.8-flash",
     "gemini_system_prompt": DEFAULT_SYSTEM_PROMPT,
     "max_variants_guest": 3,
     "max_script_chars": 1500,
@@ -112,6 +122,8 @@ def load_site_config() -> dict:
                     cfg[k] = v
         except Exception:
             pass
+    if cfg.get("gemini_model") in RETIRED_GEMINI_MODELS:
+        cfg["gemini_model"] = "gemini-3.8-flash"
     return cfg
 
 

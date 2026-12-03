@@ -2,7 +2,7 @@ import json
 import re
 import requests
 
-from .config import DEFAULT_SYSTEM_PROMPT
+from .config import DEFAULT_SYSTEM_PROMPT, GEMINI_MODELS, RETIRED_GEMINI_MODELS
 from .script_gen import clean_text, generate_affiliate_script
 
 
@@ -17,6 +17,33 @@ def _extract_json(raw: str) -> dict:
     return json.loads(text)
 
 
+def _discover_active_flash_models(api_key: str) -> list[str]:
+    try:
+        url = f"https://generativelanguage.googleapis.com/v1beta/models?key={api_key.strip()}"
+        resp = requests.get(url, timeout=15)
+        if resp.status_code != 200:
+            return []
+        found = []
+        for item in resp.json().get("models", []):
+            methods = item.get("supportedGenerationMethods") or []
+            if "generateContent" not in methods:
+                continue
+            name = str(item.get("name", "")).replace("models/", "")
+            if not name.startswith("gemini-"):
+                continue
+            if any(bad in name for bad in ("tts", "image", "live", "transcribe", "embedding", "omni", "audio")):
+                continue
+            if name in RETIRED_GEMINI_MODELS:
+                continue
+            found.append(name)
+        found.sort()
+        flash_only = [m for m in found if "flash" in m]
+        others = [m for m in found if "flash" not in m]
+        return list(reversed(flash_only)) + list(reversed(others))
+    except Exception:
+        return []
+
+
 def generate_ai_affiliate_pack(
     api_key: str,
     product: str,
@@ -24,10 +51,9 @@ def generate_ai_affiliate_pack(
     deal_info: str,
     style: str,
     duration_sec: int = 30,
-    model: str = "gemini-2.5-flash",
+    model: str = "gemini-3.8-flash",
     system_prompt: str = DEFAULT_SYSTEM_PROMPT,
 ) -> dict:
-    """Gọi Gemini REST API tạo trọn gói: lời thoại, hook 3s, tem giá, caption, hashtag, comment seeding."""
     if not api_key or not api_key.strip():
         raise RuntimeError("Chưa cấu hình GEMINI_API_KEY (trong Streamlit Secrets, trang Admin hoặc ô nhập key).")
 
@@ -61,42 +87,59 @@ BẮT BUỘC trả về đúng 1 object JSON hợp lệ (không thêm chữ ngo�
         },
     }
 
-    models_to_try = [model] + [m for m in ("gemini-2.5-flash", "gemini-2.0-flash") if m != model]
+    start_model = "gemini-3.8-flash" if model in RETIRED_GEMINI_MODELS else model
+    models_to_try = [start_model] + [m for m in GEMINI_MODELS if m != start_model]
+    tried: set[str] = set()
     last_err = ""
 
-    for m_name in models_to_try:
-        url = f"https://generativelanguage.googleapis.com/v1beta/models/{m_name}:generateContent?key={api_key.strip()}"
-        try:
-            resp = requests.post(url, json=payload, timeout=45)
-            if resp.status_code == 200:
-                data = resp.json()
-                candidates = data.get("candidates") or []
-                if not candidates:
-                    last_err = "Gemini không trả về nội dung."
-                    continue
-                parts = candidates[0].get("content", {}).get("parts", [])
-                raw_text = "".join(p.get("text", "") for p in parts)
-                parsed = _extract_json(raw_text)
-                return {
-                    "script": clean_text(parsed.get("script", "")),
-                    "hook_banner": str(parsed.get("hook_banner", "")).strip()[:80],
-                    "deal_badge": str(parsed.get("deal_badge", "")).strip()[:40],
-                    "cta_text": str(parsed.get("cta_text", "BẤM GIỎ HÀNG NGAY!")).strip()[:45],
-                    "caption": str(parsed.get("caption", "")).strip(),
-                    "hashtags": str(parsed.get("hashtags", "")).strip(),
-                    "seeding_comments": parsed.get("seeding_comments") or [],
-                    "model_used": m_name,
-                }
-            else:
+    def _attempt_list(candidates_list: list[str]):
+        nonlocal last_err
+        for m_name in candidates_list:
+            if m_name in tried:
+                continue
+            tried.add(m_name)
+            url = f"https://generativelanguage.googleapis.com/v1beta/models/{m_name}:generateContent?key={api_key.strip()}"
+            try:
+                resp = requests.post(url, json=payload, timeout=45)
+                if resp.status_code == 200:
+                    data = resp.json()
+                    cands = data.get("candidates") or []
+                    if not cands:
+                        last_err = "Gemini không trả về nội dung."
+                        continue
+                    parts = cands[0].get("content", {}).get("parts", [])
+                    raw_text = "".join(p.get("text", "") for p in parts)
+                    parsed = _extract_json(raw_text)
+                    return {
+                        "script": clean_text(parsed.get("script", "")),
+                        "hook_banner": str(parsed.get("hook_banner", "")).strip()[:80],
+                        "deal_badge": str(parsed.get("deal_badge", "")).strip()[:40],
+                        "cta_text": str(parsed.get("cta_text", "BẤM GIỎ HÀNG NGAY!")).strip()[:45],
+                        "caption": str(parsed.get("caption", "")).strip(),
+                        "hashtags": str(parsed.get("hashtags", "")).strip(),
+                        "seeding_comments": parsed.get("seeding_comments") or [],
+                        "model_used": m_name,
+                    }
                 try:
                     err_msg = resp.json().get("error", {}).get("message", resp.text[:250])
                 except Exception:
                     err_msg = resp.text[:250]
-                last_err = f"HTTP {resp.status_code}: {err_msg}"
-                if resp.status_code in (400, 401, 403):
-                    break
-        except Exception as e:
-            last_err = str(e)
+                last_err = f"HTTP {resp.status_code} ({m_name}): {err_msg}"
+                if resp.status_code in (401, 403):
+                    return None
+            except Exception as e:
+                last_err = str(e)
+        return None
+
+    res = _attempt_list(models_to_try)
+    if res is not None:
+        return res
+
+    if "HTTP 401" not in last_err and "HTTP 403" not in last_err:
+        discovered = _discover_active_flash_models(api_key)
+        res = _attempt_list(discovered[:4])
+        if res is not None:
+            return res
 
     raise RuntimeError(f"Gọi Gemini API thất bại ({last_err})")
 
