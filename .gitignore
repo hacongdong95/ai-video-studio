@@ -1,0 +1,16 @@
+__pycache__/
+*.pyc
+piper/
+uploads/
+uploads_video/
+output/
+temp/
+data/
+logs/
+app.py
+app_backup.py
+app_v2.py
+video_test.py
+env.txt
+files.txt
+tree.txt
