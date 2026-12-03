@@ -33,7 +33,7 @@ from core.config import (
     record_stat,
     save_site_config,
 )
-from core.script_gen import clean_text
+from core.script_gen import clean_text, split_sentences
 from core.subtitle_engine import (
     OverlayCompositor,
     build_cues_from_tts_segments,
@@ -341,9 +341,13 @@ with st.sidebar:
     eleven_cfg: dict = {}
     uploaded_voice = None
 
-    if "Tự upload" in tts_mode:
+    recorded_voice = None
+    if "Upload giọng thật" in tts_mode or "Tự upload" in tts_mode:
         selected_engine = "upload"
-        uploaded_voice = st.file_uploader("File giọng thu âm (.mp3/.wav/.m4a)", type=["mp3", "wav", "m4a"])
+        if hasattr(st, "audio_input"):
+            recorded_voice = st.audio_input("🎙️ Bấm micro thu âm trực tiếp tại đây")
+        uploaded_voice = st.file_uploader("Hoặc tải file ghi âm có sẵn (.mp3/.wav/.m4a)", type=["mp3", "wav", "m4a"])
+        st.caption("💡 Dán chữ lời thoại vào Tab 1 để tự động chạy phụ đề Karaoke khớp giọng thu âm!")
 
     elif "Edge-TTS" in tts_mode:
         selected_engine = "edge"
@@ -856,8 +860,9 @@ with tab_media:
 st.divider()
 
 if st.button("🚀 Bắt đầu tạo Video Hoàn Chỉnh", type="primary"):
-    if selected_engine == "upload" and uploaded_voice is None:
-        st.error("Bạn chọn upload giọng thu âm nhưng chưa chọn file audio.")
+    voice_input_obj = recorded_voice if recorded_voice is not None else uploaded_voice
+    if selected_engine == "upload" and voice_input_obj is None:
+        st.error("Hãy bấm micro thu âm hoặc tải lên 1 file ghi âm (.mp3/.wav/.m4a) ở cột bên trái.")
         st.stop()
     if selected_engine != "upload" and not clean_text(script_input):
         st.error("Chưa có lời thoại. Hãy sang Tab 1 nhập lời thoại hoặc bấm AI viết kịch bản.")
@@ -906,11 +911,22 @@ if st.button("🚀 Bắt đầu tạo Video Hoàn Chỉnh", type="primary"):
 
     try:
         if selected_engine == "upload":
-            raw_v = USER_DATA_DIR / f"user_voice{Path(uploaded_voice.name).suffix}"
-            raw_v.write_bytes(uploaded_voice.getbuffer())
+            v_ext = Path(getattr(voice_input_obj, "name", "recorded.wav")).suffix or ".wav"
+            raw_v = USER_DATA_DIR / f"user_voice{v_ext}"
+            raw_v.write_bytes(voice_input_obj.getvalue())
             with st.spinner("Đang chuẩn hóa file giọng thu âm..."):
                 voice_dur = prepare_uploaded_voice(raw_v, voice_wav)
-            st.success(f"✅ Đã nạp giọng thu âm ({voice_dur:.1f}s)")
+            st.success(f"✅ Đã nạp giọng thu âm thật ({voice_dur:.1f}s)")
+            # Tự chia mốc phụ đề Karaoke nếu người dùng có dán chữ ở Tab 1
+            if clean_text(script_input):
+                sents = split_sentences(script_input)
+                wts = [max(1, len(s.replace(" ", ""))) for s in sents]
+                tot_w = sum(wts)
+                cur_t = 0.0
+                for s_txt, wt in zip(sents, wts):
+                    sd = voice_dur * (wt / tot_w)
+                    segments.append({"text": s_txt, "start": cur_t, "end": cur_t + sd})
+                    cur_t += sd
         else:
             narration = clean_text(script_input)
             bar = st.progress(0.0, text=f"Đang tạo giọng đọc ({selected_engine.upper()})...")
