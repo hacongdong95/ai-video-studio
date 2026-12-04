@@ -6,10 +6,11 @@ from typing import Optional
 import requests
 from PIL import Image
 
-IMAGE_MODELS = [
-    "gemini-3.1-flash-image-preview",
+FALLBACK_IMAGE_MODELS = [
     "gemini-2.5-flash-image",
-    "gemini-2.0-flash-exp-image-generation",
+    "gemini-2.5-flash-image-preview",
+    "gemini-3.1-flash-image-preview",
+    "gemini-3-pro-image-preview",
 ]
 
 SCENE_PRESETS = {
@@ -34,12 +35,10 @@ def resolve_gemini_api_key(st_module=None) -> str:
             return val
 
     if st_module is not None:
-        # Lấy từ session_state nếu app chính đã lưu
         for k in ("gemini_api_key", "GEMINI_API_KEY", "api_key", "google_api_key"):
             val = str(st_module.session_state.get(k, "") or "").strip()
             if val.startswith("AIza"):
                 return val
-        # Lấy từ st.secrets (Streamlit Cloud)
         try:
             for name in env_names:
                 if name in st_module.secrets and str(st_module.secrets[name]).strip():
@@ -47,7 +46,6 @@ def resolve_gemini_api_key(st_module=None) -> str:
         except Exception:
             pass
 
-    # Thử đọc từ core.config nếu có
     try:
         from . import config as cfg
         for attr in ("GEMINI_API_KEY", "GOOGLE_API_KEY", "API_KEY"):
@@ -58,6 +56,34 @@ def resolve_gemini_api_key(st_module=None) -> str:
         pass
 
     return ""
+
+
+def _discover_image_models(api_key: str) -> list[str]:
+    """Tự động gọi ListModels để lấy đúng các model hỗ trợ tạo ảnh trên API Key hiện tại."""
+    found: list[str] = []
+    try:
+        r = requests.get(
+            "https://generativelanguage.googleapis.com/v1beta/models",
+            headers={"x-goog-api-key": api_key},
+            params={"pageSize": 100},
+            timeout=15,
+        )
+        if r.status_code == 200:
+            for m in r.json().get("models", []):
+                name = str(m.get("name", "")).replace("models/", "")
+                methods = m.get("supportedGenerationMethods", []) or []
+                if "generateContent" in methods and "image" in name.lower():
+                    found.append(name)
+    except Exception:
+        pass
+
+    # Ưu tiên các model mới và ổn định lên đầu
+    ordered: list[str] = []
+    for m in FALLBACK_IMAGE_MODELS + found:
+        if m not in ordered:
+            if not found or m in found:
+                ordered.append(m)
+    return ordered or FALLBACK_IMAGE_MODELS
 
 
 def _image_bytes_to_b64_jpeg(raw_bytes: bytes, max_side: int = 1280) -> str:
@@ -109,10 +135,11 @@ def generate_virtual_tryon(
         f"{extra}"
     )
 
-    last_err = ""
+    models_to_try = _discover_image_models(key)
+    errors: list[str] = []
     headers = {"x-goog-api-key": key, "Content-Type": "application/json"}
 
-    for model_name in IMAGE_MODELS:
+    for model_name in models_to_try:
         url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent"
         for use_img_cfg in (True, False):
             gen_cfg = {"responseModalities": ["IMAGE", "TEXT"]}
@@ -136,21 +163,20 @@ def generate_virtual_tryon(
             try:
                 resp = requests.post(url, headers=headers, json=payload, timeout=120)
             except Exception as e:
-                last_err = f"{model_name}: lỗi mạng ({e})"
+                errors.append(f"{model_name}: lỗi mạng ({e})")
                 break
 
             if resp.status_code == 200:
                 img_out = _extract_image_bytes(resp.json())
                 if img_out:
                     return img_out, model_name
-                last_err = f"{model_name}: API trả về 200 nhưng không có ảnh (có thể bị bộ lọc an toàn chặn)."
+                errors.append(f"{model_name}: trả về 200 nhưng không có ảnh (có thể bị bộ lọc an toàn chặn).")
                 break
 
-            err_msg = resp.text[:300]
-            last_err = f"{model_name} (HTTP {resp.status_code}): {err_msg}"
-            # Nếu lỗi 400 do imageConfig thì thử lại không có imageConfig; lỗi khác thì chuyển model kế tiếp
+            err_msg = resp.text[:260].replace("\n", " ")
             if resp.status_code == 400 and use_img_cfg and "imageConfig" in err_msg:
                 continue
+            errors.append(f"{model_name} (HTTP {resp.status_code}): {err_msg}")
             break
 
-    raise RuntimeError(f"Không tạo được ảnh thử đồ. Chi tiết: {last_err}")
+    raise RuntimeError("Không tạo được ảnh thử đồ:\n- " + "\n- ".join(errors))
