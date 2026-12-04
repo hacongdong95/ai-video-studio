@@ -193,6 +193,7 @@ def mix_voice_and_bgm(
 def create_voice_with_timings(
     text: str,
     out_wav: Path,
+    engine: Optional[str] = None,
     voice_engine: str = "Edge TTS (Miễn phí, nhanh)",
     voice_label: str = "Hoài My – Review Tự Nhiên (Nữ)",
     speed_pct: int = 0,
@@ -201,7 +202,9 @@ def create_voice_with_timings(
     api_key: str = "",
     eleven_model: str = "eleven_flash_v2_5",
     progress_cb: Optional[Callable[[int, int], None]] = None,
+    **kwargs,
 ) -> tuple[Path, list[dict]]:
+    active_engine = engine or kwargs.get("tts_engine") or voice_engine
     sentences = split_sentences(clean_text(text))
     if not sentences:
         raise RuntimeError("Lời thoại rỗng sau khi làm sạch.")
@@ -218,7 +221,7 @@ def create_voice_with_timings(
             raw_mp3 = TMP_DIR / f"seg_{i:03d}.mp3"
             seg_wav = TMP_DIR / f"seg_{i:03d}.wav"
 
-            if "Piper" in voice_engine and piper_available():
+            if "Piper" in active_engine and piper_available():
                 raw_wav = TMP_DIR / f"piper_{i:03d}.wav"
                 cmd = [str(PIPER_EXE), "--model", str(PIPER_MODEL), "--output_file", str(raw_wav)]
                 p = subprocess.run(cmd, input=sent + "\n", text=True, encoding="utf-8", capture_output=True, timeout=90)
@@ -253,13 +256,16 @@ def create_voice_with_timings(
 
 def synth_preview_wav(
     text: str,
+    engine: Optional[str] = None,
     voice_engine: str = "Edge TTS (Miễn phí, nhanh)",
     voice_label: str = "Hoài My – Review Tự Nhiên (Nữ)",
     speed_pct: int = 0,
     pitch_hz: int = 0,
     api_key: str = "",
     eleven_model: str = "eleven_flash_v2_5",
+    **kwargs,
 ) -> bytes:
+    active_engine = engine or kwargs.get("tts_engine") or voice_engine
     sample = (clean_text(text) or "Xin chào, đây là giọng đọc thử nghiệm cho video Reels.").strip()
     if len(sample) > 180:
         sample = sample[:180].rsplit(" ", 1)[0] + "."
@@ -268,7 +274,7 @@ def synth_preview_wav(
         create_voice_with_timings(
             text=sample,
             out_wav=out_wav,
-            voice_engine=voice_engine,
+            voice_engine=active_engine,
             voice_label=voice_label,
             speed_pct=speed_pct,
             pitch_hz=pitch_hz,
