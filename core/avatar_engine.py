@@ -1,8 +1,8 @@
 import base64
+import re
 import subprocess
 import tempfile
 import time
-import wave
 from pathlib import Path
 from typing import Callable, Optional
 
@@ -12,6 +12,15 @@ from PIL import Image
 from .config import FFMPEG
 
 HTTP_HEADERS = {"User-Agent": "StudioClient/1.0"}
+
+
+def _probe_duration_sec(audio_path: Path) -> float:
+    cmd = [FFMPEG, "-i", str(audio_path)]
+    res = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
+    m = re.search(r"Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)", res.stderr or "")
+    if m:
+        return int(m.group(1)) * 3600 + int(m.group(2)) * 60 + float(m.group(3))
+    return 8.0
 
 
 def _prepare_portrait_jpg(src_path: Path, out_jpg: Path, max_side: int = 1080) -> None:
@@ -48,6 +57,7 @@ def _prepare_motion_mp4(src_path: Path, out_mp4: Path, target_dur: float) -> Non
 
 
 def _slice_audio_to_mp3(voice_wav: Path, out_mp3: Path, max_duration: Optional[float] = None) -> float:
+    full_dur = _probe_duration_sec(voice_wav)
     cmd = [FFMPEG, "-y", "-v", "error", "-i", str(voice_wav)]
     if max_duration is not None and max_duration > 0:
         cmd += ["-t", f"{max_duration:.2f}"]
@@ -55,9 +65,7 @@ def _slice_audio_to_mp3(voice_wav: Path, out_mp3: Path, max_duration: Optional[f
     res = subprocess.run(cmd, capture_output=True, text=True)
     if res.returncode != 0 or not out_mp3.exists():
         raise RuntimeError(f"FFmpeg cắt audio cho MC Ảo lỗi: {res.stderr[-260:]}")
-    with wave.open(str(voice_wav), "rb") as wf:
-        full_dur = wf.getnframes() / float(wf.getframerate())
-    return min(full_dur, max_duration) if max_duration else full_dur
+    return min(full_dur, float(max_duration)) if (max_duration is not None and max_duration > 0) else full_dur
 
 
 # =====================================================================
@@ -91,7 +99,6 @@ def generate_avatar_via_colab(
     if not base.startswith("http"):
         raise RuntimeError("Chưa nhập đường link Google Colab GPU hợp lệ.")
 
-    # Kiểm tra server có hỗ trợ cơ chế Async Job chống 502 không
     supports_async = False
     try:
         hr = requests.get(f"{base}/health", headers=HTTP_HEADERS, timeout=12)
@@ -133,7 +140,6 @@ def generate_avatar_via_colab(
             out_mp4.write_bytes(resp.content)
             return out_mp4
 
-        # Luồng Async Job Queue (gửi việc <1s -> hỏi tiến độ mỗi 3.5s -> tải kết quả)
         if status_cb:
             status_cb(f"Đang gửi ảnh & {eff_dur:.1f}s giọng đọc vào hàng đợi GPU Colab...")
 
