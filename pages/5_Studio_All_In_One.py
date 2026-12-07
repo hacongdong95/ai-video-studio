@@ -16,21 +16,20 @@ from studio_all_in_one.mc_avatar_aio import (
     synth_voice_mp3,
 )
 from studio_all_in_one.scene_editor_aio import (
-    build_three_scenes_and_prompts,
-    stitch_auto_15_20s,
+    generate_scenes_sub_and_caption,
+    stitch_three_videos_with_sub_and_tts,
 )
 from studio_all_in_one.vn_model_holder_aio import (
     TREND_MODEL_PROMPTS,
-    cutout_product_bytes,
     generate_vn_model_holding_product,
 )
 
 st.set_page_config(page_title="Studio All-in-One", page_icon="⚡", layout="wide")
-st.title("⚡ Studio All-in-One: Mẫu Việt Cầm SP • Phân Cảnh 15–20s • MC Ảo TTS")
-st.caption("Tạo ảnh mẫu nữ Việt xinh xắn cầm sản phẩm bằng Gemini API + prompt trend, chia 3 phân cảnh & ghép clip 15–20s, và MC Ảo TTS + Colab GPU.")
+st.title("⚡ Studio All-in-One: Mẫu Việt Cầm SP • Sub & Prompt Flow • Auto Ghép Video")
+st.caption("1 ảnh sản phẩm → Tạo ảnh mẫu nữ Việt cầm SP + 3 prompt Flow + Sub tự động + Caption tự động → Tải 3 video Flow → Auto ghép sub & giọng đọc theo số giây tự chọn.")
 
 
-def _resolve_key() -> str:
+def _resolve_gemini_key() -> str:
     for k in ("GEMINI_API_KEY", "gemini_api_key", "api_key"):
         v = str(st.session_state.get(k, "") or "").strip()
         if v:
@@ -52,7 +51,7 @@ default_colab = (
 
 with st.sidebar:
     st.subheader("🔑 Gemini API & Colab GPU")
-    gem_key = st.text_input("Gemini API Key", value=_resolve_key(), type="password")
+    gem_key = st.text_input("Gemini API Key", value=_resolve_gemini_key(), type="password")
     if gem_key:
         st.session_state["GEMINI_API_KEY"] = gem_key
 
@@ -64,195 +63,177 @@ with st.sidebar:
         ok, msg = check_colab_gpu(colab_url)
         (st.success if ok else st.error)(msg)
 
-tab_prod, tab_scenes, tab_mc = st.tabs([
-    "1️⃣ Ảnh SP → Mẫu Nữ Việt Cầm SP",
-    "2️⃣ 3 Phân Cảnh & Ghép Tự Động 15–20s",
-    "3️⃣ MC Ảo AI (Nhập Chữ → TTS → Colab)",
+tab1, tab2, tab3 = st.tabs([
+    "1️⃣ Ảnh SP → Mẫu Nữ Việt & 3 Prompt Flow + Sub/Caption",
+    "2️⃣ Auto Ghép 3 Video Flow + Sub & Giọng Đọc",
+    "3️⃣ MC Ảo AI (TTS + Colab GPU)",
 ])
 
-with tab_prod:
-    st.subheader("Đưa ảnh sản phẩm → Tự tạo ảnh người mẫu Việt Nam trẻ trung, xinh xắn cầm sản phẩm")
-    p_up = st.file_uploader("Tải ảnh sản phẩm lên", type=["png", "jpg", "jpeg", "webp"], key="aio_prod_up")
-    trend_pick = st.selectbox("Chọn prompt đang trend", list(TREND_MODEL_PROMPTS.keys()))
-    st.code(TREND_MODEL_PROMPTS[trend_pick], language="text")
+with tab1:
+    st.subheader("Bước 1: Đưa 1 ảnh sản phẩm → Tạo mẫu nữ Việt cầm SP + 3 prompt Flow + Sub & Caption tự động")
+    prod_img = st.file_uploader("Tải 1 ảnh sản phẩm lên", type=["png", "jpg", "jpeg", "webp"], key="aio_1_prod")
+    c_a, c_b = st.columns(2)
+    prod_name = c_a.text_input("Tên sản phẩm", placeholder="Ví dụ: Bình giữ nhiệt / Kem chống nắng / Tai nghe")
+    custom_sec_plan = c_b.number_input("Số giây video mong muốn (tự chọn)", min_value=8, max_value=60, value=18, step=1)
 
-    c1, c2 = st.columns(2)
-    outfit_in = c1.text_input("Trang phục mẫu nữ Việt", value="Áo thun/sơ mi trẻ trung, thanh lịch")
-    scene_in = c2.text_input("Bối cảnh & ánh sáng", value="Không gian sáng đẹp, ánh sáng tự nhiên, rõ nét")
-    pose_in = st.text_input("Tư thế cầm sản phẩm", value="Cô gái trẻ Việt Nam xinh xắn mỉm cười tươi, tay cầm sản phẩm gọn gàng trước ngực")
+    trend_pick = st.selectbox("Phong cách mẫu nữ Việt đang trend", list(TREND_MODEL_PROMPTS.keys()))
+    outfit_in = st.text_input("Trang phục & bối cảnh", value="Áo trẻ trung xinh xắn, ánh sáng tự nhiên sáng đẹp, khung dọc 9:16")
 
-    if p_up is not None:
-        st.image(p_up, caption="Ảnh sản phẩm gốc", width=260)
-        if st.button("✨ Tạo ảnh mẫu nữ Việt Nam cầm sản phẩm", type="primary", use_container_width=True):
-            with st.spinner("Đang tách nền sản phẩm và tạo ảnh mẫu nữ Việt Nam..."):
-                res_bytes, used_src = generate_vn_model_holding_product(
-                    product_bytes=p_up.getvalue(),
+    if st.button("✨ Tạo Ảnh Mẫu Cầm SP + 3 Prompt Flow + Sub & Caption", type="primary", use_container_width=True):
+        if prod_img is None and not prod_name.strip():
+            st.warning("Hãy tải 1 ảnh sản phẩm hoặc nhập tên sản phẩm trước.")
+        else:
+            if prod_img is not None:
+                with st.spinner("Đang tạo ảnh người mẫu Việt Nam trẻ trung, xinh xắn cầm sản phẩm..."):
+                    img_out, src_used = generate_vn_model_holding_product(
+                        product_bytes=prod_img.getvalue(),
+                        gemini_api_key=gem_key,
+                        outfit_note=outfit_in,
+                        scene_note=outfit_in,
+                        pose_note="Cô gái trẻ Việt Nam xinh xắn mỉm cười tươi, tay cầm sản phẩm gọn gàng trước ngực",
+                        aspect_ratio="9:16",
+                        trend_preset=trend_pick,
+                    )
+                st.session_state["aio_model_img"] = img_out
+                st.session_state["aio_model_src"] = src_used
+
+            with st.spinner("Đang dùng Gemini sinh 3 phân cảnh, prompt Flow, sub từng cảnh & caption tự động..."):
+                plan = generate_scenes_sub_and_caption(
+                    product_name=prod_name.strip() or "sản phẩm trên ảnh",
+                    target_seconds=int(custom_sec_plan),
+                    style_note=outfit_in,
                     gemini_api_key=gem_key,
-                    outfit_note=outfit_in,
-                    scene_note=scene_in,
-                    pose_note=pose_in,
-                    aspect_ratio="9:16",
-                    trend_preset=trend_pick,
                 )
-                cut_png = cutout_product_bytes(p_up.getvalue())
-            st.session_state["aio_vn_model_img"] = res_bytes
-            st.session_state["aio_vn_model_src"] = used_src
-            st.session_state["aio_cutout_prod"] = cut_png
+            st.session_state["aio_plan_data"] = plan
 
-    if st.session_state.get("aio_vn_model_img"):
-        st.image(
-            st.session_state["aio_vn_model_img"],
-            caption=f"Kết quả ({st.session_state.get('aio_vn_model_src', '')})",
-            width=360,
-        )
-        st.download_button(
-            "⬇️ Tải ảnh mẫu cầm sản phẩm",
-            data=st.session_state["aio_vn_model_img"],
-            file_name="vn_model_holding_product.jpg",
-            mime="image/jpeg",
-        )
+    if st.session_state.get("aio_model_img"):
+        st.image(st.session_state["aio_model_img"], caption=f"Ảnh mẫu cầm SP ({st.session_state.get('aio_model_src', '')})", width=340)
+        st.download_button("⬇️ Tải ảnh mẫu cầm SP", data=st.session_state["aio_model_img"], file_name="vn_model_product.jpg", mime="image/jpeg")
 
-with tab_scenes:
-    st.subheader("Trợ lý 3 phân cảnh cho Flow & Tự động dựng 1 video 15–20s")
-    prod_title = st.text_input("Tên sản phẩm / Chủ đề", placeholder="Ví dụ: Máy xay mini cầm tay")
-    action_desc = st.text_input("Mô tả hành động nhân vật cầm sản phẩm", value="Cô gái trẻ Việt Nam xinh xắn cầm sản phẩm, giới thiệu và thao tác tự nhiên")
-    style_desc = st.text_input("Phong cách quay & ánh sáng", value="Ánh sáng tự nhiên, chuyển động mượt, khung dọc 9:16, không chữ nổi")
+    plan_data = st.session_state.get("aio_plan_data")
+    if plan_data:
+        st.markdown("### 📌 Caption tự động (copy đăng ngay)")
+        st.code(plan_data.get("caption", ""), language="text")
 
-    if st.button("📝 Tạo 3 phân cảnh & 3 prompt cho Flow", use_container_width=True):
-        st.session_state["aio_3_scenes"] = build_three_scenes_and_prompts(
-            product_name=prod_title or "sản phẩm",
-            action_goal=action_desc,
-            visual_style=style_desc,
-            gemini_api_key=gem_key,
-        )
+        st.markdown("### 🎬 3 Phân Cảnh, Prompt Flow & Sub Từng Cảnh")
+        for idx, sc in enumerate(plan_data.get("scenes", [])):
+            with st.container(border=True):
+                st.markdown(f"**{sc.get('title', f'Cảnh {idx+1}')}**")
+                sub_val = st.text_input(f"Sub / Lời thoại Cảnh {idx+1}", value=sc.get("sub", ""), key=f"sub_edit_{idx}")
+                sc["sub"] = sub_val
+                st.caption("Prompt để copy dán vào Flow:")
+                st.code(sc.get("prompt", ""), language="text")
 
-    for sc in st.session_state.get("aio_3_scenes", []):
-        with st.container(border=True):
-            st.markdown(f"**{sc.get('title', 'Phân cảnh')}**")
-            if sc.get("voice"):
-                st.write(f"Lời thoại: *{sc['voice']}*")
-            st.code(sc.get("prompt", ""), language="text")
+with tab2:
+    st.subheader("Bước 2: Tải lên 3 video từ Flow → Tự ghép mượt + Sub từng cảnh + Giọng đọc TTS")
+    v1, v2, v3 = st.columns(3)
+    uv1 = v1.file_uploader("Video Cảnh 1 (Flow)", type=["mp4", "mov", "webm"], key="f_v1")
+    uv2 = v2.file_uploader("Video Cảnh 2 (Flow)", type=["mp4", "mov", "webm"], key="f_v2")
+    uv3 = v3.file_uploader("Video Cảnh 3 (Flow)", type=["mp4", "mov", "webm"], key="f_v3")
 
-    st.markdown("---")
-    st.markdown("### Tải lên 3 video phân cảnh → Tự động ghép thành 1 video 15–20s")
-    vc1, vc2, vc3 = st.columns(3)
-    v1 = vc1.file_uploader("Video Cảnh 1", type=["mp4", "mov", "webm"], key="aio_v1")
-    v2 = vc2.file_uploader("Video Cảnh 2", type=["mp4", "mov", "webm"], key="aio_v2")
-    v3 = vc3.file_uploader("Video Cảnh 3", type=["mp4", "mov", "webm"], key="aio_v3")
+    cur_scenes = (st.session_state.get("aio_plan_data") or {}).get("scenes", [])
+    s1_in = v1.text_input("Sub Cảnh 1", value=cur_scenes[0].get("sub", "") if len(cur_scenes) > 0 else "", key="s_in_1")
+    s2_in = v2.text_input("Sub Cảnh 2", value=cur_scenes[1].get("sub", "") if len(cur_scenes) > 1 else "", key="s_in_2")
+    s3_in = v3.text_input("Sub Cảnh 3", value=cur_scenes[2].get("sub", "") if len(cur_scenes) > 2 else "", key="s_in_3")
 
-    col_d, col_r, col_g = st.columns(3)
-    target_len = col_d.slider("Thời lượng mục tiêu (giây)", 15, 20, 18, 1)
-    reframe_mode = col_r.selectbox("Canh khung 9:16", ["crop", "blur"], format_func=lambda x: "Tràn khung (Crop)" if x == "crop" else "Nền mờ (Blur)")
-    auto_grade = col_g.checkbox("Tự cân bằng sáng & màu", value=True)
+    o1, o2, o3, o4 = st.columns(4)
+    video_sec = o1.number_input("Tổng số giây video (tự chọn)", min_value=8, max_value=60, value=int(custom_sec_plan), step=1)
+    voice_pick = o2.selectbox("Giọng đọc TTS có sẵn", list(ALL_IN_ONE_VOICES.keys()))
+    reframe_pick = o3.selectbox("Khung hình", ["crop", "blur"], format_func=lambda x: "Tràn khung (Crop)" if x == "crop" else "Nền mờ (Blur)")
+    burn_sub_chk = o4.checkbox("Chèn sub lên video", value=True)
 
-    enable_voice = st.checkbox("Tự tạo giọng đọc Edge TTS lồng vào clip 15–20s", value=False)
-    voice_pick = st.selectbox("Giọng đọc", list(ALL_IN_ONE_VOICES.keys()), key="aio_sc_voice")
-    default_script = " ".join(str(s.get("voice", "")).strip() for s in st.session_state.get("aio_3_scenes", []) if s.get("voice"))
-    script_for_18s = st.text_area("Lời thoại lồng vào clip", value=default_script, height=80)
+    tts_chk = st.checkbox("Tạo & lồng âm thanh giọng đọc từ sub", value=True)
 
-    if st.button("🚀 Tự động dựng video hoàn chỉnh (15–20s)", type="primary", use_container_width=True):
-        clips = [u for u in (v1, v2, v3) if u is not None]
-        if len(clips) < 2:
-            st.error("Hãy tải lên ít nhất 2–3 video phân cảnh.")
+    if st.button("🚀 Tự Động Ghép 3 Video + Sub + Giọng Đọc", type="primary", use_container_width=True):
+        clips_up = [u for u in (uv1, uv2, uv3) if u is not None]
+        if len(clips_up) < 2:
+            st.error("Vui lòng tải lên ít nhất 2–3 video phân cảnh từ Flow.")
         else:
             try:
-                with st.spinner("Đang tự động cắt ghép, phối chuyển cảnh và xuất video..."):
-                    with tempfile.TemporaryDirectory(prefix="aio_stitch_") as td:
+                with st.spinner("Đang tự động ghép video, chèn sub và tạo giọng đọc..."):
+                    with tempfile.TemporaryDirectory(prefix="auto_flow_stitch_") as td:
                         w = Path(td)
                         c_paths = []
-                        for i, up_c in enumerate(clips, start=1):
-                            cp = w / f"c_{i}{Path(up_c.name).suffix or '.mp4'}"
-                            cp.write_bytes(up_c.getvalue())
+                        for i, up in enumerate(clips_up, start=1):
+                            cp = w / f"clip_{i}{Path(up.name).suffix or '.mp4'}"
+                            cp.write_bytes(up.getvalue())
                             c_paths.append(cp)
-                        out_p = ROOT_DIR / "studio_all_in_one" / "output" / f"final_18s_{int(time.time())}.mp4"
-                        stitch_auto_15_20s(
+
+                        sub_list = [x for x in (s1_in, s2_in, s3_in)][: len(c_paths)]
+                        out_file = ROOT_DIR / "studio_all_in_one" / "output" / f"flow_auto_{int(time.time())}.mp4"
+                        stitch_three_videos_with_sub_and_tts(
                             clip_paths=c_paths,
-                            out_mp4=out_p,
-                            target_sec=float(target_len),
+                            scene_subs=sub_list,
+                            out_mp4=out_file,
+                            custom_duration_sec=float(video_sec),
                             out_size=(720, 1280),
                             fade_sec=0.35,
-                            reframe_mode=reframe_mode,
-                            auto_grade=auto_grade,
-                            voice_text=script_for_18s if enable_voice else "",
+                            reframe_mode=reframe_pick,
+                            auto_grade=True,
+                            burn_sub=burn_sub_chk,
+                            enable_tts=tts_chk,
                             voice_label=voice_pick,
                         )
-                st.session_state["aio_stitched_mp4"] = str(out_p)
-                st.success(f"Đã dựng xong video tại: {out_p}")
+                st.session_state["aio_final_flow_video"] = str(out_file)
+                st.success(f"Đã dựng xong video hoàn chỉnh ({video_sec}s)!")
             except Exception as e:
                 st.error(f"Lỗi dựng video: {e}")
 
-    st_mp4 = st.session_state.get("aio_stitched_mp4")
-    if st_mp4 and Path(st_mp4).exists():
-        b_mp4 = Path(st_mp4).read_bytes()
-        st.video(b_mp4)
-        st.download_button("⬇️ Tải video 15–20s", data=b_mp4, file_name=Path(st_mp4).name, mime="video/mp4", use_container_width=True)
+    final_p = st.session_state.get("aio_final_flow_video")
+    if final_p and Path(final_p).exists():
+        v_bytes = Path(final_p).read_bytes()
+        st.video(v_bytes)
+        st.download_button("⬇️ Tải video hoàn chỉnh (.mp4)", data=v_bytes, file_name=Path(final_p).name, mime="video/mp4", use_container_width=True)
+        if st.session_state.get("aio_plan_data", {}).get("caption"):
+            st.markdown("**Caption gợi ý kèm theo:**")
+            st.code(st.session_state["aio_plan_data"]["caption"], language="text")
 
-with tab_mc:
+with tab3:
     st.subheader("MC Ảo AI: Nhập chữ → Tự tạo giọng đọc TTS → Dựng lip-sync qua Colab GPU")
-    use_gen_model = st.checkbox(
-        "Dùng ảnh mẫu nữ Việt cầm sản phẩm vừa tạo ở Tab 1",
-        value=bool(st.session_state.get("aio_vn_model_img")),
-        disabled=not bool(st.session_state.get("aio_vn_model_img")),
-    )
-    mc_img_up = st.file_uploader("Hoặc tải ảnh nhân vật lên", type=["png", "jpg", "jpeg", "webp"], key="aio_mc_img")
-    mc_img_bytes = st.session_state.get("aio_vn_model_img") if use_gen_model else (mc_img_up.getvalue() if mc_img_up else None)
+    use_m1 = st.checkbox("Dùng ảnh mẫu nữ Việt vừa tạo ở Bước 1", value=bool(st.session_state.get("aio_model_img")), disabled=not bool(st.session_state.get("aio_model_img")))
+    up_mc = st.file_uploader("Hoặc tải ảnh nhân vật lên", type=["png", "jpg", "jpeg", "webp"], key="mc_up_img")
+    mc_img = st.session_state.get("aio_model_img") if use_m1 else (up_mc.getvalue() if up_mc else None)
 
-    mc_text = st.text_area("Lời thoại cho MC Ảo đọc", height=100, placeholder="Nhập câu thoại ngắn 4–8 giây để test nhanh...")
-    m1, m2, m3 = st.columns(3)
-    mc_voice = m1.selectbox("Giọng đọc TTS", list(ALL_IN_ONE_VOICES.keys()), key="aio_mc_voice")
-    mc_steps = m2.slider("Steps khử nhiễu", 6, 20, 12, 2)
-    mc_max_s = m3.slider("Giới hạn giây test", 4, 15, 8, 1)
-
-    if st.button("🎙️ Tạo giọng đọc từ chữ", use_container_width=True):
-        try:
-            mp3_b = synth_voice_mp3(mc_text, voice_label=mc_voice)
-            st.session_state["aio_mc_audio"] = mp3_b
-            st.audio(mp3_b, format="audio/mp3")
-            st.success("Đã tạo xong giọng đọc!")
-        except Exception as e:
-            st.error(f"Lỗi tạo giọng đọc: {e}")
-
-    if st.session_state.get("aio_mc_audio"):
-        st.audio(st.session_state["aio_mc_audio"], format="audio/mp3")
+    mc_txt = st.text_area("Lời thoại cho MC Ảo", height=90, placeholder="Nhập câu thoại ngắn để test...")
+    c_v, c_s, c_d = st.columns(3)
+    mc_v = c_v.selectbox("Giọng đọc TTS", list(ALL_IN_ONE_VOICES.keys()), key="mc_v_sel")
+    mc_st = c_s.slider("Steps", 6, 20, 12, 2)
+    mc_dur = c_d.slider("Số giây test", 4, 15, 8, 1)
 
     if st.button("🚀 Dựng video MC Ảo qua Colab GPU", type="primary", use_container_width=True):
         if not colab_url:
-            st.error("Hãy nhập link Colab GPU ở thanh bên trái.")
-        elif not mc_img_bytes:
-            st.error("Hãy chọn ảnh mẫu nữ Việt ở Tab 1 hoặc tải ảnh lên.")
+            st.error("Hãy nhập Link Colab GPU ở thanh bên trái.")
+        elif not mc_img:
+            st.error("Hãy tạo ảnh mẫu ở Bước 1 hoặc tải ảnh lên.")
+        elif not mc_txt.strip():
+            st.error("Hãy nhập lời thoại trước.")
         else:
-            aud_b = st.session_state.get("aio_mc_audio")
-            if not aud_b and mc_text.strip():
-                aud_b = synth_voice_mp3(mc_text, voice_label=mc_voice)
-                st.session_state["aio_mc_audio"] = aud_b
-            if not aud_b:
-                st.error("Hãy nhập lời thoại hoặc tạo giọng đọc trước.")
-            else:
-                box = st.empty()
-                try:
-                    with tempfile.TemporaryDirectory(prefix="aio_mc_run_") as td:
-                        w = Path(td)
-                        ip = w / "mc.jpg"
-                        ap = w / "mc.mp3"
-                        ip.write_bytes(mc_img_bytes)
-                        ap.write_bytes(aud_b)
-                        out_mc = ROOT_DIR / "studio_all_in_one" / "output" / f"mc_aio_{int(time.time())}.mp4"
-                        run_colab_avatar_job(
-                            image_path=ip,
-                            audio_path=ap,
-                            out_mp4=out_mc,
-                            colab_url=colab_url,
-                            steps=mc_steps,
-                            max_duration=float(mc_max_s),
-                            status_cb=lambda msg: box.info(msg),
-                        )
-                    st.session_state["aio_mc_video"] = str(out_mc)
-                    box.success(f"Hoàn tất! Đã lưu tại: {out_mc}")
-                except Exception as e:
-                    box.error(f"Lỗi: {e}")
+            box = st.empty()
+            try:
+                mp3_b = synth_voice_mp3(mc_txt.strip(), voice_label=mc_v)
+                with tempfile.TemporaryDirectory(prefix="mc_run_") as td:
+                    w = Path(td)
+                    ip = w / "m.jpg"
+                    ap = w / "m.mp3"
+                    ip.write_bytes(mc_img)
+                    ap.write_bytes(mp3_b)
+                    out_mc = ROOT_DIR / "studio_all_in_one" / "output" / f"mc_vid_{int(time.time())}.mp4"
+                    run_colab_avatar_job(
+                        image_path=ip,
+                        audio_path=ap,
+                        out_mp4=out_mc,
+                        colab_url=colab_url,
+                        steps=mc_st,
+                        max_duration=float(mc_dur),
+                        status_cb=lambda msg: box.info(msg),
+                    )
+                st.session_state["aio_mc_out"] = str(out_mc)
+                box.success("Đã dựng xong video MC Ảo!")
+            except Exception as e:
+                box.error(f"Lỗi: {e}")
 
-    mc_vid_p = st.session_state.get("aio_mc_video")
-    if mc_vid_p and Path(mc_vid_p).exists():
-        vb = Path(mc_vid_p).read_bytes()
-        st.video(vb)
-        st.download_button("⬇️ Tải video MC Ảo", data=vb, file_name=Path(mc_vid_p).name, mime="video/mp4", use_container_width=True)
+    mc_out_p = st.session_state.get("aio_mc_out")
+    if mc_out_p and Path(mc_out_p).exists():
+        mb = Path(mc_out_p).read_bytes()
+        st.video(mb)
+        st.download_button("⬇️ Tải video MC Ảo", data=mb, file_name=Path(mc_out_p).name, mime="video/mp4", use_container_width=True)
