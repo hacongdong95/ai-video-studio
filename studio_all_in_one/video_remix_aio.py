@@ -350,73 +350,96 @@ def _load_font(size: int, style: str = "bold") -> ImageFont.FreeTypeFont | Image
 
 
 def _split_sub_chunks(text: str, words_per_chunk: int = 5) -> list[str]:
-    """Ngat cau dai theo dau ngat nhip tu nhien + so tu de khop nhip thoai Edge-TTS."""
+    """Ngat cau thanh cac cum can doi (toi da 2 dong x k tu/dong) va chia deu de khong bi le 1-2 tu."""
     words = (text or "").strip().split()
     if not words:
         return []
     k = max(3, min(10, int(words_per_chunk)))
-    if len(words) <= k + 1:
+    # Moi lan hien thi toi da 2 dong (2 * k tu) de chia 2 dong can doi (VD: k=5 -> 5 tren / 4-5 duoi)
+    cap = k * 2
+    if len(words) <= cap:
         return [" ".join(words)]
+
+    # Tim so cum sao cho do dai cac cum deu nhau nhat
+    n_chunks = math.ceil(len(words) / cap)
+    base_sz = len(words) // n_chunks
+    rem = len(words) % n_chunks
+
     chunks: list[str] = []
-    cur: list[str] = []
-    for w in words:
-        cur.append(w)
-        ends_pause = w.endswith((",", ".", "!", "?", ";", ":", "…"))
-        if len(cur) >= k or (ends_pause and len(cur) >= 2):
-            chunks.append(" ".join(cur))
-            cur = []
-    if cur:
-        if len(cur) <= 2 and chunks:
-            chunks[-1] = chunks[-1] + " " + " ".join(cur)
+    idx = 0
+    for c_i in range(n_chunks):
+        target = base_sz + (1 if c_i < rem else 0)
+        # Uu tien ngat tai dau cau neu nam sat vi tri target (+/- 1 tu)
+        cut = idx + target
+        for off in (0, -1, 1):
+            cand = idx + target + off
+            if idx + 3 <= cand < len(words) and words[cand - 1].endswith((",", ".", "!", "?", ";", ":", "…")):
+                cut = cand
+                break
+        chunks.append(" ".join(words[idx:cut]))
+        idx = cut
+    if idx < len(words):
+        if len(words) - idx <= 2 and chunks:
+            chunks[-1] = chunks[-1] + " " + " ".join(words[idx:])
         else:
-            chunks.append(" ".join(cur))
-    return chunks
-
-
-def _build_weighted_chunk_schedule(chunks: list[str], speech_dur: float) -> list[tuple[float, float, str]]:
-    """Phan bo thoi luong tung cum sub theo trong so ky tu + khoang nghi dau cau thay vi chia deu."""
-    if not chunks:
-        return []
-    total_d = max(0.2, float(speech_dur))
-    if len(chunks) == 1:
-        return [(0.0, total_d, chunks[0])]
-
-    weights: list[float] = []
-    for idx, ch in enumerate(chunks):
-        letters = sum(1 for c in ch if c.isalnum())
-        w = max(2.0, float(letters))
-        if idx < len(chunks) - 1:
-            if ch.endswith((".", "!", "?", "…")):
-                w += 4.5
-            elif ch.endswith((",", ";", ":")):
-                w += 2.8
-        weights.append(w)
-
-    w_sum = sum(weights)
-    schedule: list[tuple[float, float, str]] = []
-    cur_t = 0.0
-    for idx, (ch, w) in enumerate(zip(chunks, weights)):
-        dur_c = (total_d - cur_t) if idx == len(chunks) - 1 else (total_d * (w / w_sum))
-        schedule.append((cur_t, cur_t + max(0.08, dur_c), ch))
-        cur_t += dur_c
-    return schedule
+            chunks.append(" ".join(words[idx:]))
+    return [c for c in chunks if c.strip()]
 
 
 def _wrap_lines(draw: ImageDraw.ImageDraw, text: str, font, max_w: int, stroke_w: int = 0) -> list[str]:
+    """Ngat dong thong minh: neu chia 2 dong thi can bang do dai 2 dong (VD: 5 tren - 4 duoi), tranh rot 1-2 tu."""
     words = text.split()
     if not words:
         return []
+
+    def _tw(s: str) -> int:
+        bb = draw.textbbox((0, 0), s, font=font, stroke_width=stroke_w)
+        return bb[2] - bb[0]
+
+    full = " ".join(words)
+    if _tw(full) <= max_w or len(words) == 1:
+        return [full]
+
+    # Thu tim diem ngat 2 dong can doi nhat (ca 2 dong deu <= max_w)
+    best_split = -1
+    best_score = float("inf")
+    for i in range(1, len(words)):
+        l1 = " ".join(words[:i])
+        l2 = " ".join(words[i:])
+        w1, w2 = _tw(l1), _tw(l2)
+        if w1 <= max_w and w2 <= max_w:
+            # Uu tien do rong 2 dong sat nhau va so tu can bang (VD 5-4 hoac 5-5)
+            score = abs(w1 - w2) + abs(len(words[:i]) - len(words[i:])) * 18
+            if score < best_score:
+                best_score = score
+                best_split = i
+
+    if best_split != -1:
+        return [" ".join(words[:best_split]), " ".join(words[best_split:])]
+
+    # Neu dai hon 2 dong -> ngat tham lam roi can lai 2 dong cuoi neu dong cuoi bi le <= 2 tu
     lines: list[str] = []
     cur = words[0]
     for w in words[1:]:
         trial = f"{cur} {w}"
-        bb = draw.textbbox((0, 0), trial, font=font, stroke_width=stroke_w)
-        if (bb[2] - bb[0]) <= max_w:
+        if _tw(trial) <= max_w:
             cur = trial
         else:
             lines.append(cur)
             cur = w
     lines.append(cur)
+
+    if len(lines) >= 2:
+        last_words = lines[-1].split()
+        prev_words = lines[-2].split()
+        if len(last_words) <= 2 and len(prev_words) >= 4:
+            combined = prev_words + last_words
+            for i in range(2, len(combined) - 1):
+                l1 = " ".join(combined[:i])
+                l2 = " ".join(combined[i:])
+                if _tw(l1) <= max_w and _tw(l2) <= max_w and abs(len(combined[:i]) - len(combined[i:])) <= 2:
+                    lines[-2], lines[-1] = l1, l2
+                    break
     return lines
 
 
