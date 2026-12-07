@@ -126,6 +126,7 @@ def _apply_preset_to_state(data: dict) -> None:
     st.session_state["rmx_old_sub_y_start"] = max(50, min(92, int(d.get("old_sub_y_start", 72))))
     st.session_state["rmx_old_sub_y_end"] = max(55, min(98, int(d.get("old_sub_y_end", 88))))
     st.session_state["rmx_hook_title"] = str(d.get("hook_title") or "")
+    st.session_state["rmx_channel_slogan"] = str(d.get("channel_slogan", "Theo dõi Gia Đình Su Đô để có thêm nhiều deal hời"))
     st.session_state["rmx_out_res"] = _safe_choice(d.get("out_res_label"), list(RESOLUTION_PRESETS.keys()))
     st.session_state["rmx_sharpen"] = bool(d.get("sharpen", True))
 
@@ -187,6 +188,7 @@ def _collect_current_preset(logo_bytes: bytes | None) -> dict:
         "old_sub_y_start": int(st.session_state.get("rmx_old_sub_y_start", 72)),
         "old_sub_y_end": int(st.session_state.get("rmx_old_sub_y_end", 88)),
         "hook_title": str(st.session_state.get("rmx_hook_title") or ""),
+        "channel_slogan": str(st.session_state.get("rmx_channel_slogan", "")),
         "out_res_label": st.session_state.get("rmx_out_res", "720p HD (720×1280 — Nhanh)"),
         "sharpen": bool(st.session_state.get("rmx_sharpen", True)),
     }
@@ -223,7 +225,7 @@ def _save_uploaded_videos(uploaded_list, work_dir: Path, prefix: str = "in") -> 
     return paths
 
 
-def _run_gemini_rewrite(aud_mp3: Path | None, api_key: str, style: str, n_seg: int, note: str, sim_pct: int) -> dict:
+def _run_gemini_rewrite(aud_mp3: Path | None, api_key: str, style: str, n_seg: int, note: str, sim_pct: int, slogan: str = "") -> dict:
     prev_hist = st.session_state.get("remix_sub_history", [])
     res = transcribe_and_rewrite_subs(
         audio_mp3=aud_mp3,
@@ -233,6 +235,7 @@ def _run_gemini_rewrite(aud_mp3: Path | None, api_key: str, style: str, n_seg: i
         extra_note=note,
         similarity_pct=sim_pct,
         previous_subs=prev_hist,
+        channel_slogan=slogan,
     )
     if not str(res.get("source", "")).startswith("Fallback") and res.get("subs"):
         st.session_state["remix_sub_history"] = (prev_hist + [res["subs"]])[-3:]
@@ -302,9 +305,15 @@ similarity_pct = int(
         help="60% = giữ ~60% ý chính, biến đổi ~40% cách diễn đạt và né các bản đã tạo trước đó.",
     )
 )
-extra_note = st.text_input(
+en1, en2 = st.columns([1.2, 1.3])
+extra_note = en1.text_input(
     "Ghi chú thêm cho AI khi viết lại sub (tuỳ chọn)",
-    placeholder="Ví dụ: Nhấn mạnh ưu đãi freeship, xưng hô 'mình - các bạn'...",
+    placeholder="Ví dụ: Nhấn mạnh ưu đãi freeship, chất liệu bền...",
+)
+channel_slogan = en2.text_input(
+    "Câu Slogan / CTA kênh chốt cuối video (AI tự biến tấu mỗi lần tạo)",
+    key="rmx_channel_slogan",
+    placeholder="VD: Theo dõi Gia Đình Su Đô để có thêm nhiều deal hời",
 )
 
 st.markdown("---")
@@ -760,7 +769,7 @@ if run_auto_all:
                 v_paths = _save_uploaded_videos(uploaded_videos, w, prefix="auto")
                 with st.spinner("1/2 Đang tách tiếng gốc & nhờ Gemini tạo sub + caption mới..."):
                     aud_mp3 = extract_combined_audio_mp3(v_paths, w / "combined.mp3", max_sec=90)
-                    result = _run_gemini_rewrite(aud_mp3, gem_key, style_pick, num_segs, extra_note, similarity_pct)
+                    result = _run_gemini_rewrite(aud_mp3, gem_key, style_pick, num_segs, extra_note, similarity_pct, channel_slogan)
                 st.session_state["remix_ai_data"] = result
                 subs_gen = result.get("subs") or []
                 _sync_subs_to_state(subs_gen, num_segs)
@@ -784,7 +793,7 @@ if run_sub_only:
                 w = Path(td)
                 v_paths = _save_uploaded_videos(uploaded_videos, w, prefix="scan")
                 aud_mp3 = extract_combined_audio_mp3(v_paths, w / "combined.mp3", max_sec=90)
-                result = _run_gemini_rewrite(aud_mp3, gem_key, style_pick, num_segs, extra_note, similarity_pct)
+                result = _run_gemini_rewrite(aud_mp3, gem_key, style_pick, num_segs, extra_note, similarity_pct, channel_slogan)
         st.session_state["remix_ai_data"] = result
         _sync_subs_to_state(result.get("subs") or [], num_segs)
         src_lbl = str(result.get("source", ""))

@@ -213,14 +213,23 @@ def transcribe_and_rewrite_subs(
     extra_note: str = "",
     similarity_pct: int = 60,
     previous_subs: Optional[list[list[str]]] = None,
+    channel_slogan: str = "Theo dõi Gia Đình Su Đô để có thêm nhiều deal hời",
 ) -> dict:
+    """Nghe am thanh goc, loai bo ten ca nhan/to chuc/gia cu the, viet lai theo van phong kenh & bien tau slogan cuoi video."""
     n = max(2, min(10, int(num_segments)))
     sim = max(30, min(90, int(similarity_pct)))
     diff = 100 - sim
+    slogan_clean = " ".join((channel_slogan or "").split()).strip()
+    cta_fallback = slogan_clean or "Bấm theo dõi kênh để không bỏ lỡ nhiều deal hời nhé!"
     fallback = {
         "original_transcript": "(Chưa tách được lời thoại gốc hoặc chưa nhập Gemini API Key.)",
-        "caption": "Video phiên bản mới cực cuốn, xem hết để không bỏ lỡ nhé! ✨ #reels #tiktok #xuhuong",
-        "subs": [f"Phân đoạn {i + 1}: Nhập hoặc chỉnh sửa lời thoại mới tại đây." for i in range(n)],
+        "caption": f"Deal ngon giá mềm cho cả nhà tham khảo nè! {cta_fallback} ✨ #reels #tiktok #dealhoi #review",
+        "subs": [
+            f"Phân đoạn {i + 1}: Nhập hoặc chỉnh sửa lời thoại mới tại đây."
+            if i < n - 1
+            else cta_fallback
+            for i in range(n)
+        ],
         "source": "Fallback",
     }
 
@@ -233,7 +242,7 @@ def transcribe_and_rewrite_subs(
     if audio_mp3 is not None and audio_mp3.exists() and audio_mp3.stat().st_size <= 14 * 1024 * 1024:
         b64_aud = base64.b64encode(audio_mp3.read_bytes()).decode("ascii")
         parts.append({"inline_data": {"mime_type": "audio/mpeg", "data": b64_aud}})
-        source_desc = "Dựa trên âm thanh video gốc đính kèm, hãy chép lại lời thoại gốc (original_transcript), sau đó viết lại bản mới."
+        source_desc = "Dựa trên âm thanh video gốc đính kèm, hãy chép lại lời thoại gốc (original_transcript), sau đó viết lại bản mới hoàn toàn độc lập."
     else:
         source_desc = "Video gốc không có lời thoại rõ ràng. Hãy tạo kịch bản mới dựa trên ghi chú người dùng."
 
@@ -255,21 +264,36 @@ def transcribe_and_rewrite_subs(
                     "không dùng lại cùng câu mở đầu, không lặp nguyên văn):\n" + "\n".join(lines)
                 )
 
+    if slogan_clean:
+        cta_rule = (
+            f'- CÂU CUỐI CÙNG (phân đoạn {n}): Bắt buộc chèn lời kêu gọi theo dõi dựa trên slogan gốc "{slogan_clean}", '
+            f'nhưng hãy BIẾN TẤU câu chữ tự nhiên, mới mẻ cho hợp ngữ cảnh video này (không lặp y hệt 1 khuôn ở mọi video, '
+            f'giữ đúng tên thương hiệu/kênh trong slogan gốc).'
+        )
+    else:
+        cta_rule = f'- CÂU CUỐI CÙNG (phân đoạn {n}): Chốt gọn tự nhiên, kêu gọi tương tác nhẹ nhàng.'
+
     prompt = f"""
-Bạn là biên tập viên video ngắn (TikTok/Reels). Mã biến thể: #{seed_tag}.
+Bạn là biên tập viên kịch bản video ngắn (TikTok/Reels) viết lời thoại độc quyền cho kênh. Mã biến thể: #{seed_tag}.
 {source_desc}
 Phong cách viết lại: "{rewrite_style}".
 Hướng biến tấu cho lần này: {angle}.
-Mức độ giống bản gốc: khoảng {sim}% (giữ đúng ~{sim}% ý chính, thông tin cốt lõi và tên sản phẩm; BIẾN ĐỔI khoảng {diff}% cách diễn đạt, từ ngữ, cấu trúc câu, câu hook mở đầu và câu chốt).
-KHÔNG chép nguyên văn câu cũ, KHÔNG dùng văn mẫu sáo rỗng lặp đi lặp lại.
-Bố cục {n} phân đoạn: Câu 1 là Hook mở đầu ngắn gọn, các câu giữa là trải nghiệm/lợi ích, câu cuối là chốt gọn tự nhiên.
-Ghi chú thêm của người dùng: "{extra_note or 'Tự nhiên, dễ nghe khi đọc TTS'}".
-Số phân đoạn phụ đề (sub) cần chia: đúng {n} câu ngắn gọn, khớp nhịp đọc nhanh.{avoid_block}
+Mức độ bám ý gốc: khoảng {sim}% (giữ công dụng/trải nghiệm cốt lõi của sản phẩm; BIẾN ĐỔI khoảng {diff}% cách hành văn, từ ngữ, cấu trúc câu để thành văn phong riêng của mình, tránh trùng lặp bản quyền).
+
+QUY TẮC BẮT BUỘC KHI VIẾT LẠI SUB & CAPTION:
+1. BỎ SẠCH YẾU TỐ CÁ NHÂN & TỔ CHỨC CŨ: Tuyệt đối xóa bỏ mọi tên người review cũ, tên shop/cửa hàng cũ, tên kênh cũ, địa chỉ, số điện thoại, tài khoản mạng xã hội hoặc câu cửa miệng mang dấu ấn cá nhân của nguồn gốc. Không nhắc tới bất kỳ cá nhân hay tổ chức bên thứ ba nào.
+2. KHÔNG NÓI GIÁ CỤ THỂ: Nếu bản gốc có nhắc mức giá bằng con số (VD: 99k, 250 nghìn, 1 triệu...), BẮT BUỘC lược bỏ con số và đổi sang cách nói chung chung hấp dẫn (VD: "giá cực mềm", "đang có deal trợ giá siêu hời", "mức giá dễ tiếp cận", "tiết kiệm hơn hẳn").
+3. VĂN PHONG TỰ NHIÊN CỦA KÊNH: Viết lại theo giọng chia sẻ chân thật, xưng hô gần gũi ("mình - mọi người" hoặc "cả nhà"), không sao chép nguyên văn câu cũ.
+4. BỐ CỤC ĐÚNG {n} PHÂN ĐOẠN NGẮN GỌN (khớp nhịp đọc TTS nhanh):
+   - Phân đoạn 1: Câu Hook mở đầu cuốn hút, đánh đúng nhu cầu người xem.
+   - Các phân đoạn giữa: Điểm nổi bật, trải nghiệm thực tế và lợi ích sản phẩm.
+   {cta_rule}
+Ghi chú thêm của người dùng: "{extra_note or 'Tự nhiên, cuốn hút, dễ nghe khi đọc TTS'}".{avoid_block}
 
 Trả về duy nhất JSON hợp lệ theo cấu trúc:
 {{
   "original_transcript": "Nội dung lời thoại gốc nghe được từ video",
-  "caption": "1 caption tiếng Việt mới mẻ kèm 4-6 hashtag để đăng ngay (khác các lần trước)",
+  "caption": "1 caption tiếng Việt mới mẻ (không chứa giá cụ thể hay tên cá nhân/shop cũ, có lồng ghép nhẹ lời kêu gọi theo dõi kênh nếu có slogan) kèm 4-6 hashtag",
   "subs": ["Câu sub mới 1", "Câu sub mới 2", "... đúng {n} phần tử"]
 }}
 Không dùng markdown codeblock, chỉ trả về JSON thuần túy.
