@@ -9,6 +9,7 @@ ROOT_DIR = Path(__file__).resolve().parent.parent
 if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
 
+from studio_all_in_one.admin_config import get_secret
 from studio_all_in_one.mc_avatar_aio import ALL_IN_ONE_VOICES
 from studio_all_in_one.video_remix_aio import (
     REWRITE_STYLES,
@@ -50,10 +51,13 @@ def _save_uploaded_videos(uploaded_list, work_dir: Path, prefix: str = "in") -> 
 
 
 with st.sidebar:
-    st.subheader("🔑 Cấu hình Gemini API")
-    gem_key = st.text_input("Gemini API Key", value=_resolve_gemini_key(), type="password")
-    if gem_key:
-        st.session_state["GEMINI_API_KEY"] = gem_key
+    st.subheader("⚙️ Trạng thái hệ thống")
+    _srv_gem = get_secret("GEMINI_API_KEY")
+    st.write("✅ **Gemini AI:** Sẵn sàng" if _srv_gem else "⚠️ **Gemini AI:** Chưa cấu hình")
+    st.caption("Quản trị viên cập nhật key tại trang **9 Admin Cau Hinh**.")
+    with st.expander("Dùng key cá nhân (tuỳ chọn)", expanded=False):
+        _user_gem = st.text_input("Gemini API Key riêng", value="", type="password", key="p6_user_gem").strip()
+    gem_key = _user_gem or _srv_gem
 
 st.subheader("1️⃣ Tải 1 hoặc nhiều video gốc & Chọn cấu hình")
 uploaded_videos = st.file_uploader(

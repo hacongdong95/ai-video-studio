@@ -15,3 +15,5 @@ video_test.py
 env.txt
 files.txt
 tree.txt
+studio_all_in_one/.runtime_secrets.json
+.env

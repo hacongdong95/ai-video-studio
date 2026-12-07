@@ -9,6 +9,7 @@ ROOT_DIR = Path(__file__).resolve().parent.parent
 if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
 
+from studio_all_in_one.admin_config import get_secret
 from studio_all_in_one.mc_avatar_aio import (
     ALL_IN_ONE_VOICES,
     check_colab_gpu,
@@ -50,18 +51,20 @@ default_colab = (
 )
 
 with st.sidebar:
-    st.subheader("🔑 Gemini API & Colab GPU")
-    gem_key = st.text_input("Gemini API Key", value=_resolve_gemini_key(), type="password")
-    if gem_key:
-        st.session_state["GEMINI_API_KEY"] = gem_key
-
-    colab_url = st.text_input("Link Colab GPU", value=default_colab, placeholder="[https://xxxx.trycloudflare.com](https://xxxx.trycloudflare.com)").strip().rstrip("/")
-    if colab_url:
-        st.session_state["colab_url"] = colab_url
-        st.session_state["saved_colab_url"] = colab_url
-    if st.button("🔍 Kiểm tra GPU", use_container_width=True):
-        ok, msg = check_colab_gpu(colab_url)
+    st.subheader("⚙️ Trạng thái hệ thống")
+    _srv_gem = get_secret("GEMINI_API_KEY")
+    _srv_colab = get_secret("COLAB_URL")
+    st.write("✅ **Gemini AI:** Sẵn sàng" if _srv_gem else "⚠️ **Gemini AI:** Chưa cấu hình")
+    st.write("✅ **Colab GPU:** Đã kết nối" if _srv_colab else "⚠️ **Colab GPU:** Chưa cấu hình")
+    if _srv_colab and st.button("🔍 Kiểm tra GPU", use_container_width=True):
+        ok, msg = check_colab_gpu(_srv_colab)
         (st.success if ok else st.error)(msg)
+    st.caption("Quản trị viên cập nhật key tại trang **9 Admin Cau Hinh**.")
+    with st.expander("Dùng key cá nhân (tuỳ chọn)", expanded=False):
+        _user_gem = st.text_input("Gemini API Key riêng", value="", type="password", key="p5_user_gem").strip()
+        _user_colab = st.text_input("Link Colab riêng", value="", key="p5_user_colab").strip().rstrip("/")
+    gem_key = _user_gem or _srv_gem
+    colab_url = _user_colab or _srv_colab
 
 tab1, tab2, tab3 = st.tabs([
     "1️⃣ Ảnh SP → Mẫu Nữ Việt & 3 Prompt Flow + Sub/Caption",
