@@ -27,6 +27,9 @@ from studio_all_in_one.preset_manager import (
     export_preset_json,
     get_default_preset_name,
     get_preset_data,
+    get_preset_history,
+    get_storage_status,
+    restore_preset_version,
     import_preset_json,
     list_presets,
     save_preset,
@@ -308,6 +311,8 @@ active_p_name = st.session_state.get("rmx_active_preset", "")
 
 with st.container(border=True):
     st.markdown("**🔖 Mẫu tùy biến đã lưu (Preset — mỗi người tự tạo & dùng lại cho các phiên sau)**")
+    _is_cloud, _st_msg = get_storage_status()
+    st.caption(_st_msg)
     p_names = sorted(all_presets.keys(), key=lambda s: s.lower())
     pc1, pc2, pc3, pc4 = st.columns([3, 1, 1, 1])
 
@@ -351,6 +356,20 @@ with st.container(border=True):
 
     if active_p_name and active_p_name in all_presets:
         st.caption(f"Đang dùng mẫu: **{active_p_name}** — bookmark đường dẫn có đuôi `?preset={quote(active_p_name)}` để lần sau mở ra tự nạp luôn.")
+        _hist = get_preset_history(active_p_name)
+        if _hist:
+            with st.expander(f"🕒 Khôi phục phiên bản cũ của '{active_p_name}' ({len(_hist)} bản)", expanded=False):
+                _h_idx = st.selectbox(
+                    "Chọn bản cũ",
+                    list(range(len(_hist))),
+                    format_func=lambda i: f"Bản #{i + 1} – {_hist[i].get('updated_at', '?')} ({_hist[i].get('owner') or 'ẩn danh'})",
+                    key="rmx_hist_pick",
+                )
+                if st.button("↩️ Khôi phục bản này", use_container_width=True):
+                    if restore_preset_version(active_p_name, int(_h_idx)):
+                        _apply_preset_to_state(get_preset_data(active_p_name) or DEFAULT_REMIX_VALUES)
+                        st.toast("Đã khôi phục phiên bản cũ!", icon="↩️")
+                        st.rerun()
 
 t_voice, t_sub, t_wm, t_vid = st.tabs([
     "🎙️ Giọng đọc & Nhạc nền",

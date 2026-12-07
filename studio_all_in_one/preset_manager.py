@@ -1,14 +1,28 @@
 import base64
 import json
+import os
 import threading
+import time
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Optional
+
+import requests
+
+try:
+    from studio_all_in_one.admin_config import get_secret as _get_secret
+except Exception:
+    def _get_secret(key_name: str) -> str:
+        return (os.environ.get(key_name) or "").strip()
 
 PRESETS_DIR = Path(__file__).resolve().parent / "presets"
 PRESETS_FILE = PRESETS_DIR / "remix_presets.json"
 _LOCK = threading.Lock()
 MAX_LOGO_BYTES = 2 * 1024 * 1024  # 2MB
+MAX_HISTORY_PER_PRESET = 5
+_CACHE_TTL_SEC = 15.0
+
+_MEM_CACHE: dict[str, Any] = {"ts": 0.0, "store": None, "sha": None, "source": "local"}
 
 DEFAULT_REMIX_VALUES: dict[str, Any] = {
     # Giong doc & BGM
@@ -57,9 +71,11 @@ DEFAULT_REMIX_VALUES: dict[str, Any] = {
     "wm_logo_b64": "",
     # Bien doi hinh anh
     "reframe_mode": "crop",
-    "fade_sec": 0.3,
+    "fade_sec": 0.25,
     "shuffle": True,
     "mirror": False,
+    "grade": True,
+    "zoom": True,
     "shuffle_mode": "Khóa Đầu & Cuối (Smart)",
     "use_scene_detect": True,
     "color_preset": "Ngẫu nhiên tự nhiên",
@@ -68,59 +84,181 @@ DEFAULT_REMIX_VALUES: dict[str, Any] = {
     "old_sub_y_start": 72,
     "old_sub_y_end": 88,
     "hook_title": "",
-    "grade": True,
-    "zoom": True,
 }
 
 
-def _read_store_unlocked() -> dict[str, Any]:
+def _empty_store() -> dict[str, Any]:
+    return {"schema_version": 2, "default_preset": "", "presets": {}, "trash": {}}
+
+
+def _normalize_store(raw: Any) -> dict[str, Any]:
+    if not isinstance(raw, dict):
+        return _empty_store()
+    return {
+        "schema_version": int(raw.get("schema_version") or 2),
+        "default_preset": str(raw.get("default_preset") or ""),
+        "presets": dict(raw["presets"]) if isinstance(raw.get("presets"), dict) else {},
+        "trash": dict(raw["trash"]) if isinstance(raw.get("trash"), dict) else {},
+    }
+
+
+def _github_cfg() -> Optional[dict[str, str]]:
+    token = _get_secret("GITHUB_PRESET_TOKEN")
+    repo = _get_secret("GITHUB_PRESET_REPO").strip("/")
+    if not token or "/" not in repo:
+        return None
+    branch = _get_secret("GITHUB_PRESET_BRANCH") or "main"
+    path = (_get_secret("GITHUB_PRESET_PATH") or "remix_presets.json").lstrip("/")
+    return {"token": token, "repo": repo, "branch": branch, "path": path}
+
+
+def _gh_headers(token: str) -> dict[str, str]:
+    return {
+        "Authorization": f"Bearer {token}",
+        "Accept": "application/vnd.github+json",
+        "X-GitHub-Api-Version": "2022-11-28",
+        "User-Agent": "ai-video-studio/1.0",
+    }
+
+
+def _gh_fetch(cfg: dict[str, str]) -> tuple[dict[str, Any], Optional[str]]:
+    url = f"https://api.github.com/repos/{cfg['repo']}/contents/{cfg['path']}"
+    r = requests.get(url, headers=_gh_headers(cfg["token"]), params={"ref": cfg["branch"]}, timeout=15)
+    if r.status_code == 404:
+        return _empty_store(), None
+    if r.status_code != 200:
+        raise RuntimeError(f"GitHub read HTTP {r.status_code}: {r.text[:160]}")
+    body = r.json()
+    sha = body.get("sha")
+    content_b64 = body.get("content") or ""
+    raw_bytes = base64.b64decode(content_b64) if content_b64 else b"{}"
+    return _normalize_store(json.loads(raw_bytes.decode("utf-8"))), sha
+
+
+def _gh_put(cfg: dict[str, str], store: dict[str, Any], sha: Optional[str], message: str) -> Optional[str]:
+    url = f"https://api.github.com/repos/{cfg['repo']}/contents/{cfg['path']}"
+    encoded = base64.b64encode(json.dumps(store, ensure_ascii=False, indent=2).encode("utf-8")).decode("ascii")
+    payload: dict[str, Any] = {
+        "message": message,
+        "content": encoded,
+        "branch": cfg["branch"],
+    }
+    if sha:
+        payload["sha"] = sha
+    r = requests.put(url, headers=_gh_headers(cfg["token"]), json=payload, timeout=20)
+    if r.status_code in (200, 201):
+        return (r.json().get("content") or {}).get("sha")
+    if r.status_code == 409:
+        raise FileExistsError("GitHub SHA conflict (409)")
+    raise RuntimeError(f"GitHub write HTTP {r.status_code}: {r.text[:180]}")
+
+
+def _read_local_unlocked() -> dict[str, Any]:
     if not PRESETS_FILE.exists():
-        return {"default_preset": "", "presets": {}}
+        return _empty_store()
     try:
-        raw = json.loads(PRESETS_FILE.read_text(encoding="utf-8"))
-        if isinstance(raw, dict) and isinstance(raw.get("presets"), dict):
-            return {
-                "default_preset": str(raw.get("default_preset") or ""),
-                "presets": raw["presets"],
-            }
+        return _normalize_store(json.loads(PRESETS_FILE.read_text(encoding="utf-8")))
     except Exception:
-        pass
-    return {"default_preset": "", "presets": {}}
+        return _empty_store()
 
 
-def _write_store_unlocked(store: dict[str, Any]) -> None:
+def _write_local_unlocked(store: dict[str, Any]) -> None:
     PRESETS_DIR.mkdir(parents=True, exist_ok=True)
     tmp = PRESETS_FILE.with_suffix(".json.tmp")
     tmp.write_text(json.dumps(store, ensure_ascii=False, indent=2), encoding="utf-8")
     tmp.replace(PRESETS_FILE)
 
 
+def _read_store_unlocked(force_refresh: bool = False) -> tuple[dict[str, Any], Optional[str]]:
+    now = time.time()
+    if not force_refresh and _MEM_CACHE["store"] is not None and (now - _MEM_CACHE["ts"]) < _CACHE_TTL_SEC:
+        return _normalize_store(json.loads(json.dumps(_MEM_CACHE["store"]))), _MEM_CACHE["sha"]
+
+    cfg = _github_cfg()
+    if cfg is not None:
+        try:
+            store, sha = _gh_fetch(cfg)
+            _write_local_unlocked(store)
+            _MEM_CACHE.update({"ts": now, "store": store, "sha": sha, "source": f"github:{cfg['repo']}@{cfg['branch']}"})
+            return _normalize_store(json.loads(json.dumps(store))), sha
+        except Exception:
+            # Du phong doc cache local neu mang loi tam thoi
+            local_st = _read_local_unlocked()
+            _MEM_CACHE.update({"ts": now, "store": local_st, "sha": None, "source": "local_fallback"})
+            return local_st, None
+
+    local_st = _read_local_unlocked()
+    _MEM_CACHE.update({"ts": now, "store": local_st, "sha": None, "source": "local"})
+    return local_st, None
+
+
+def _mutate_store_unlocked(mutator, commit_msg: str) -> Any:
+    """Thuc hien doc -> sua -> ghi an toan, tu retry 1 lan neu co xung dot SHA (409)."""
+    cfg = _github_cfg()
+    if cfg is None:
+        store = _read_local_unlocked()
+        result = mutator(store)
+        _write_local_unlocked(store)
+        _MEM_CACHE.update({"ts": time.time(), "store": store, "sha": None, "source": "local"})
+        return result
+
+    last_err: Optional[Exception] = None
+    for _ in range(2):
+        store, sha = _gh_fetch(cfg)
+        result = mutator(store)
+        try:
+            new_sha = _gh_put(cfg, store, sha, commit_msg)
+            _write_local_unlocked(store)
+            _MEM_CACHE.update({
+                "ts": time.time(),
+                "store": store,
+                "sha": new_sha,
+                "source": f"github:{cfg['repo']}@{cfg['branch']}",
+            })
+            return result
+        except FileExistsError as e:
+            last_err = e
+            continue
+    raise RuntimeError(f"Xung đột khi lưu đồng thời lên GitHub, vui lòng bấm lưu lại. ({last_err})")
+
+
+def get_storage_status() -> tuple[bool, str]:
+    """Tra ve (is_persistent_cloud, mo_ta_ngan)."""
+    cfg = _github_cfg()
+    if cfg is not None:
+        return True, f"☁️ Lưu vĩnh viễn: GitHub `{cfg['repo']}` (nhánh `{cfg['branch']}`)"
+    return False, "💾 Lưu tạm: Local JSON (thêm `GITHUB_PRESET_TOKEN` + `GITHUB_PRESET_REPO` để không mất khi reboot)"
+
+
 def list_presets() -> dict[str, dict[str, Any]]:
     with _LOCK:
-        return dict(_read_store_unlocked()["presets"])
+        store, _ = _read_store_unlocked()
+        return dict(store["presets"])
 
 
 def get_default_preset_name() -> str:
     with _LOCK:
-        st_data = _read_store_unlocked()
-        name = st_data.get("default_preset", "")
-        return name if name in st_data["presets"] else ""
+        store, _ = _read_store_unlocked()
+        name = store.get("default_preset", "")
+        return name if name in store["presets"] else ""
 
 
 def set_default_preset_name(name: str) -> None:
     clean = (name or "").strip()
     with _LOCK:
-        st_data = _read_store_unlocked()
-        st_data["default_preset"] = clean if clean in st_data["presets"] else ""
-        _write_store_unlocked(st_data)
+        def _mut(st: dict[str, Any]) -> None:
+            st["default_preset"] = clean if clean in st["presets"] else ""
+        _mutate_store_unlocked(_mut, f"Set default preset: {clean or 'none'}")
 
 
 def get_preset_data(name: str) -> Optional[dict[str, Any]]:
+    """Bu gia tri mac dinh tren RAM cho truong moi, KHONG sua ban goc da luu."""
     clean = (name or "").strip()
     if not clean:
         return None
     with _LOCK:
-        item = _read_store_unlocked()["presets"].get(clean)
+        store, _ = _read_store_unlocked()
+        item = store["presets"].get(clean)
         if not isinstance(item, dict):
             return None
         merged = dict(DEFAULT_REMIX_VALUES)
@@ -130,10 +268,47 @@ def get_preset_data(name: str) -> Optional[dict[str, Any]]:
         return merged
 
 
+def get_preset_history(name: str) -> list[dict[str, Any]]:
+    clean = (name or "").strip()
+    if not clean:
+        return []
+    with _LOCK:
+        store, _ = _read_store_unlocked()
+        item = store["presets"].get(clean)
+        if isinstance(item, dict) and isinstance(item.get("history"), list):
+            return list(item["history"])
+        return []
+
+
+def restore_preset_version(name: str, history_index: int) -> bool:
+    clean = (name or "").strip()
+    if not clean:
+        return False
+    with _LOCK:
+        def _mut(st: dict[str, Any]) -> bool:
+            item = st["presets"].get(clean)
+            if not isinstance(item, dict):
+                return False
+            hist = item.get("history")
+            if not isinstance(hist, list) or not (0 <= history_index < len(hist)):
+                return False
+            target = hist[history_index]
+            cur_snap = {
+                "owner": item.get("owner", ""),
+                "updated_at": item.get("updated_at", ""),
+                "data": dict(item.get("data") or {}),
+            }
+            new_hist = [cur_snap] + [h for i, h in enumerate(hist) if i != history_index]
+            item["data"] = dict(target.get("data") or {})
+            item["owner"] = str(target.get("owner") or item.get("owner") or "")
+            item["updated_at"] = datetime.now().strftime("%Y-%m-%d %H:%M")
+            item["history"] = new_hist[:MAX_HISTORY_PER_PRESET]
+            return True
+        return bool(_mutate_store_unlocked(_mut, f"Restore preset version: {clean}"))
+
+
 def encode_logo_bytes(logo_bytes: Optional[bytes]) -> str:
-    if not logo_bytes:
-        return ""
-    if len(logo_bytes) > MAX_LOGO_BYTES:
+    if not logo_bytes or len(logo_bytes) > MAX_LOGO_BYTES:
         return ""
     return base64.b64encode(logo_bytes).decode("ascii")
 
@@ -154,41 +329,58 @@ def save_preset(
     owner: str = "",
     set_as_default: bool = False,
 ) -> str:
+    """Gop (merge) du lieu moi vao du lieu cu de GIU NGUYEN cac truong legacy, dong thoi luu snapshot lich su."""
     clean_name = " ".join((name or "").split()).strip()[:60]
     if not clean_name:
         raise ValueError("Vui lòng nhập tên mẫu tùy biến (Preset) trước khi lưu.")
     clean_owner = " ".join((owner or "").split()).strip()[:40]
-    payload = dict(DEFAULT_REMIX_VALUES)
-    for k in DEFAULT_REMIX_VALUES:
-        if k in data:
-            payload[k] = data[k]
+    now_str = datetime.now().strftime("%Y-%m-%d %H:%M")
 
     with _LOCK:
-        st_data = _read_store_unlocked()
-        st_data["presets"][clean_name] = {
-            "owner": clean_owner,
-            "updated_at": datetime.now().strftime("%Y-%m-%d %H:%M"),
-            "data": payload,
-        }
-        if set_as_default:
-            st_data["default_preset"] = clean_name
-        _write_store_unlocked(st_data)
+        def _mut(st: dict[str, Any]) -> None:
+            existing = st["presets"].get(clean_name)
+            old_data = dict(existing.get("data") or {}) if isinstance(existing, dict) else {}
+            history = list(existing.get("history") or []) if isinstance(existing, dict) else []
+
+            if isinstance(existing, dict) and old_data:
+                history.insert(0, {
+                    "owner": str(existing.get("owner") or ""),
+                    "updated_at": str(existing.get("updated_at") or ""),
+                    "data": old_data,
+                })
+                history = history[:MAX_HISTORY_PER_PRESET]
+
+            # Giu lai toan bo key cu + cap nhat key moi (khong xoa bo truong legacy)
+            merged_data = {**old_data, **(data or {})}
+            st["presets"][clean_name] = {
+                "owner": clean_owner or (str(existing.get("owner") or "") if isinstance(existing, dict) else ""),
+                "updated_at": now_str,
+                "data": merged_data,
+                "history": history,
+            }
+            if set_as_default:
+                st["default_preset"] = clean_name
+
+        _mutate_store_unlocked(_mut, f"Save preset: {clean_name}")
     return clean_name
 
 
 def delete_preset(name: str) -> bool:
+    """Xoa mem: chuyen vao muc trash trong JSON de phong xoa nham."""
     clean = (name or "").strip()
     if not clean:
         return False
     with _LOCK:
-        st_data = _read_store_unlocked()
-        if clean not in st_data["presets"]:
-            return False
-        del st_data["presets"][clean]
-        if st_data.get("default_preset") == clean:
-            st_data["default_preset"] = ""
-        _write_store_unlocked(st_data)
-    return True
+        def _mut(st: dict[str, Any]) -> bool:
+            if clean not in st["presets"]:
+                return False
+            removed = st["presets"].pop(clean)
+            removed["deleted_at"] = datetime.now().strftime("%Y-%m-%d %H:%M")
+            st.setdefault("trash", {})[f"{clean}__{int(time.time())}"] = removed
+            if st.get("default_preset") == clean:
+                st["default_preset"] = ""
+            return True
+        return bool(_mutate_store_unlocked(_mut, f"Delete preset (soft): {clean}"))
 
 
 def export_preset_json(name: str, data: dict[str, Any], owner: str = "") -> bytes:
@@ -196,7 +388,7 @@ def export_preset_json(name: str, data: dict[str, Any], owner: str = "") -> byte
         "name": (name or "custom_preset").strip(),
         "owner": (owner or "").strip(),
         "updated_at": datetime.now().strftime("%Y-%m-%d %H:%M"),
-        "data": {k: data.get(k, DEFAULT_REMIX_VALUES[k]) for k in DEFAULT_REMIX_VALUES},
+        "data": {**DEFAULT_REMIX_VALUES, **(data or {})},
     }
     return json.dumps(payload, ensure_ascii=False, indent=2).encode("utf-8")
 
@@ -206,10 +398,7 @@ def import_preset_json(raw_bytes: bytes) -> tuple[str, dict[str, Any], str]:
     if not isinstance(obj, dict):
         raise ValueError("File JSON không đúng định dạng preset.")
     data_part = obj.get("data") if isinstance(obj.get("data"), dict) else obj
-    merged = dict(DEFAULT_REMIX_VALUES)
-    for k in DEFAULT_REMIX_VALUES:
-        if k in data_part:
-            merged[k] = data_part[k]
+    merged = {**DEFAULT_REMIX_VALUES, **data_part}
     name = str(obj.get("name") or f"Imported_{datetime.now().strftime('%H%M')}").strip()[:60]
     owner = str(obj.get("owner") or "").strip()[:40]
     return name, merged, owner
