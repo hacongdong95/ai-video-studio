@@ -71,6 +71,39 @@ def extract_combined_audio_mp3(video_paths: list[Path], out_mp3: Path, max_sec: 
     return None
 
 
+def _list_available_gemini_models(api_key: str) -> list[str]:
+    """Lay danh sach model generateContent thuc te kha dung voi API key."""
+    preferred = [
+        "gemini-2.5-flash",
+        "gemini-2.5-flash-lite",
+        "gemini-2.5-pro",
+        "gemini-3-flash-preview",
+        "gemini-2.0-flash",
+    ]
+    try:
+        r = requests.get(
+            f"https://generativelanguage.googleapis.com/v1beta/models?key={api_key}",
+            timeout=15,
+        )
+        if r.status_code != 200:
+            return preferred
+        avail = []
+        for m in r.json().get("models", []):
+            methods = m.get("supportedGenerationMethods") or []
+            name = str(m.get("name") or "").replace("models/", "").strip()
+            if "generateContent" in methods and "gemini" in name and "image" not in name and "tts" not in name:
+                avail.append(name)
+        if not avail:
+            return preferred
+        ordered = [m for m in preferred if m in avail]
+        for m in avail:
+            if "flash" in m and m not in ordered:
+                ordered.append(m)
+        return ordered[:5] if ordered else avail[:5]
+    except Exception:
+        return preferred
+
+
 def transcribe_and_rewrite_subs(
     audio_mp3: Optional[Path],
     gemini_api_key: str,
@@ -89,12 +122,13 @@ def transcribe_and_rewrite_subs(
 
     key = (gemini_api_key or "").strip()
     if not key:
+        fallback["source"] = "Fallback (Chưa nhập Gemini API Key)"
         return fallback
 
     parts: list[dict] = []
     if audio_mp3 is not None and audio_mp3.exists() and audio_mp3.stat().st_size <= 14 * 1024 * 1024:
         b64_aud = base64.b64encode(audio_mp3.read_bytes()).decode("ascii")
-        parts.append({"inlineData": {"mimeType": "audio/mp3", "data": b64_aud}})
+        parts.append({"inline_data": {"mime_type": "audio/mpeg", "data": b64_aud}})
         source_desc = "Dựa trên âm thanh video gốc đính kèm, hãy chép lại nội dung gốc (original_transcript), sau đó viết lại hoàn toàn mới."
     else:
         source_desc = "Video gốc không có lời thoại rõ ràng. Hãy tạo kịch bản mới dựa trên ghi chú người dùng."
@@ -116,19 +150,27 @@ Không dùng markdown codeblock, chỉ trả về JSON thuần túy.
 """.strip()
     parts.append({"text": prompt})
 
-    last_err = ""
-    for model_name in ("gemini-2.5-flash", "gemini-2.0-flash"):
+    models_to_try = _list_available_gemini_models(key)
+    errors: list[str] = []
+    for model_name in models_to_try:
         try:
             url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent?key={key}"
             r = requests.post(
                 url,
-                json={"contents": [{"role": "user", "parts": parts}], "generationConfig": {"temperature": 0.75}},
-                timeout=60,
+                json={
+                    "contents": [{"role": "user", "parts": parts}],
+                    "generationConfig": {"temperature": 0.75, "responseMimeType": "application/json"},
+                },
+                timeout=90,
             )
             if r.status_code == 200:
+                cands = r.json().get("candidates") or []
+                if not cands:
+                    errors.append(f"{model_name}: không có candidates")
+                    continue
                 raw = "".join(
                     p.get("text", "")
-                    for p in r.json().get("candidates", [{}])[0].get("content", {}).get("parts", [])
+                    for p in (cands[0].get("content") or {}).get("parts", [])
                 ).strip()
                 raw = raw.removeprefix("```json").removeprefix("```").removesuffix("```").strip()
                 i0, i1 = raw.find("{"), raw.rfind("}")
@@ -144,11 +186,18 @@ Không dùng markdown codeblock, chỉ trả về JSON thuần túy.
                             "subs": subs[:n],
                             "source": model_name,
                         }
-            last_err = f"{model_name}: HTTP {r.status_code}"
+                errors.append(f"{model_name}: JSON không hợp lệ")
+            else:
+                msg = ""
+                try:
+                    msg = (r.json().get("error") or {}).get("message", "")[:100]
+                except Exception:
+                    msg = r.text[:100]
+                errors.append(f"{model_name}: HTTP {r.status_code} ({msg})")
         except Exception as e:
-            last_err = str(e)[:120]
+            errors.append(f"{model_name}: {str(e)[:90]}")
 
-    fallback["source"] = f"Fallback ({last_err})" if last_err else "Fallback"
+    fallback["source"] = "Fallback | " + " ; ".join(errors[:3]) if errors else "Fallback"
     return fallback
 
 

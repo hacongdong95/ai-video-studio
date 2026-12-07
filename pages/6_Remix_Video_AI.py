@@ -76,7 +76,11 @@ if st.button("✨ Bước 1: Tự Lấy Sub Cũ & Dùng Gemini Viết Sub + Capt
                     extra_note=extra_note,
                 )
         st.session_state["remix_ai_data"] = result
-        st.success(f"Đã tạo xong sub & caption mới ({result.get('source', '')})!")
+        src_lbl = result.get("source", "")
+        if src_lbl.startswith("Fallback"):
+            st.warning(f"Chưa gọi được Gemini API — đang dùng mẫu dự phòng: {src_lbl}")
+        else:
+            st.success(f"Đã tạo xong sub & caption mới bằng `{src_lbl}`!")
 
 ai_data = st.session_state.get("remix_ai_data")
 if ai_data:
