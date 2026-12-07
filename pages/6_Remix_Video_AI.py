@@ -2,6 +2,7 @@ import sys
 import tempfile
 import time
 from pathlib import Path
+from urllib.parse import quote
 
 import streamlit as st
 
@@ -18,6 +19,19 @@ from studio_all_in_one.bgm_helper import (
     search_freesound_cc0,
 )
 from studio_all_in_one.mc_avatar_aio import get_voice_labels, synth_voice_mp3
+from studio_all_in_one.preset_manager import (
+    DEFAULT_REMIX_VALUES,
+    decode_logo_bytes,
+    delete_preset,
+    encode_logo_bytes,
+    export_preset_json,
+    get_default_preset_name,
+    get_preset_data,
+    import_preset_json,
+    list_presets,
+    save_preset,
+    set_default_preset_name,
+)
 from studio_all_in_one.video_remix_aio import (
     REWRITE_STYLES,
     SUB_POS_PRESETS,
@@ -30,7 +44,165 @@ from studio_all_in_one.video_remix_aio import (
 
 st.set_page_config(page_title="Remix Video AI", page_icon="🔁", layout="wide")
 st.title("🔁 Remix & Biến Đổi Video AI (Sub • Giọng Đọc • Watermark • BGM)")
-st.caption("Tải 1 hoặc nhiều video → AI tự lấy lời thoại cũ viết sub & caption mới → Tùy biến giọng đọc, sub, watermark chạy động & nhạc nền → Xuất video 1 lần bấm.")
+st.caption("Tải 1 hoặc nhiều video → AI tự lấy lời thoại cũ viết sub & caption mới → Lưu/dùng lại mẫu tùy biến cho từng người → Xuất video 1 lần bấm.")
+
+BGM_SOURCES = ["Không dùng", "Thư mục có sẵn (bgm/)", "Tải file nhạc lên", "Tìm CC0 (Freesound API)"]
+SUB_ALIGNS = ["Giữa", "Trái", "Phải"]
+SUB_ANIMS = ["Tĩnh", "Hiện dần (Fade-in)", "Nhún nhẹ (Pop)"]
+WM_TYPES = ["Tắt", "Chữ (Text)", "Ảnh Logo"]
+REFRAME_MODES = ["crop", "blur"]
+
+v_labels = get_voice_labels()
+
+
+def _safe_choice(val, options: list, fallback_idx: int = 0):
+    return val if val in options else options[fallback_idx]
+
+
+def _apply_preset_to_state(data: dict) -> None:
+    d = {**DEFAULT_REMIX_VALUES, **(data or {})}
+    st.session_state["rmx_voice_pick"] = _safe_choice(d["voice_pick"], v_labels)
+    st.session_state["rmx_speed_pct"] = max(-30, min(40, int(d["speed_pct"])))
+    st.session_state["rmx_pitch_hz"] = max(-15, min(15, int(d["pitch_hz"])))
+    st.session_state["rmx_tts_chk"] = bool(d["tts_chk"])
+    st.session_state["rmx_bgm_source"] = _safe_choice(d["bgm_source"], BGM_SOURCES)
+    st.session_state["rmx_bgm_vol"] = max(0.0, min(0.45, float(d["bgm_vol"])))
+    st.session_state["rmx_bgm_local_name"] = str(d.get("bgm_local_name") or "")
+
+    st.session_state["rmx_burn_sub"] = bool(d["burn_sub"])
+    st.session_state["rmx_sub_pos_preset"] = _safe_choice(d["sub_pos_preset"], list(SUB_POS_PRESETS.keys()))
+    st.session_state["rmx_sub_y_pct"] = max(8, min(92, int(d["sub_y_pct"])))
+    st.session_state["rmx_sub_align"] = _safe_choice(d["sub_align"], SUB_ALIGNS)
+    st.session_state["rmx_sub_anim"] = _safe_choice(d["sub_anim"], SUB_ANIMS)
+    st.session_state["rmx_sub_font_size"] = max(20, min(64, int(d["sub_font_size"])))
+    st.session_state["rmx_sub_max_w"] = max(50, min(94, int(d["sub_max_w"])))
+    st.session_state["rmx_sub_line_sp"] = max(1.05, min(1.65, float(d["sub_line_sp"])))
+    st.session_state["rmx_sub_stroke_w"] = max(0, min(6, int(d["sub_stroke_w"])))
+    st.session_state["rmx_sub_text_color"] = str(d["sub_text_color"])
+    st.session_state["rmx_sub_stroke_color"] = str(d["sub_stroke_color"])
+    st.session_state["rmx_sub_bg_color"] = str(d["sub_bg_color"])
+    st.session_state["rmx_sub_bg_op"] = max(0, min(100, int(d["sub_bg_op"])))
+    st.session_state["rmx_sub_bg_on"] = bool(d["sub_bg_on"])
+    st.session_state["rmx_sub_bg_radius"] = max(0, min(36, int(d["sub_bg_radius"])))
+    st.session_state["rmx_sub_bold"] = bool(d["sub_bold"])
+    st.session_state["rmx_sub_upper"] = bool(d["sub_upper"])
+    st.session_state["rmx_sub_shadow"] = bool(d["sub_shadow"])
+
+    st.session_state["rmx_wm_type"] = _safe_choice(d["wm_type"], WM_TYPES)
+    st.session_state["rmx_wm_mode"] = _safe_choice(d["wm_mode"], WM_MODES)
+    st.session_state["rmx_wm_text"] = str(d["wm_text"])
+    st.session_state["rmx_wm_font_sz"] = max(14, min(64, int(d["wm_font_sz"])))
+    st.session_state["rmx_wm_color"] = str(d["wm_color"])
+    st.session_state["rmx_wm_stroke"] = max(0, min(4, int(d["wm_stroke"])))
+    st.session_state["rmx_wm_logo_w"] = max(8, min(55, int(d["wm_logo_w"])))
+    st.session_state["rmx_wm_opacity"] = max(10, min(100, int(d["wm_opacity"])))
+    st.session_state["rmx_wm_speed"] = max(0.3, min(3.0, float(d["wm_speed"])))
+    st.session_state["rmx_wm_angle"] = max(-45, min(45, int(d["wm_angle"])))
+    st.session_state["rmx_wm_margin"] = max(8, min(100, int(d["wm_margin"])))
+    st.session_state["rmx_wm_x_pct"] = max(0, min(100, int(d["wm_x_pct"])))
+    st.session_state["rmx_wm_y_pct"] = max(0, min(100, int(d["wm_y_pct"])))
+    st.session_state["rmx_wm_logo_saved_bytes"] = decode_logo_bytes(str(d.get("wm_logo_b64") or ""))
+
+    st.session_state["rmx_reframe_mode"] = _safe_choice(d["reframe_mode"], REFRAME_MODES)
+    st.session_state["rmx_fade_sec"] = max(0.0, min(0.6, float(d["fade_sec"])))
+    st.session_state["rmx_shuffle"] = bool(d["shuffle"])
+    st.session_state["rmx_mirror"] = bool(d["mirror"])
+    st.session_state["rmx_grade"] = bool(d["grade"])
+    st.session_state["rmx_zoom"] = bool(d["zoom"])
+
+
+def _collect_current_preset(logo_bytes: bytes | None) -> dict:
+    return {
+        "voice_pick": st.session_state.get("rmx_voice_pick", DEFAULT_REMIX_VALUES["voice_pick"]),
+        "speed_pct": int(st.session_state.get("rmx_speed_pct", 0)),
+        "pitch_hz": int(st.session_state.get("rmx_pitch_hz", 0)),
+        "tts_chk": bool(st.session_state.get("rmx_tts_chk", True)),
+        "bgm_source": st.session_state.get("rmx_bgm_source", "Không dùng"),
+        "bgm_vol": float(st.session_state.get("rmx_bgm_vol", 0.14)),
+        "bgm_local_name": str(st.session_state.get("rmx_bgm_local_name") or ""),
+        "burn_sub": bool(st.session_state.get("rmx_burn_sub", True)),
+        "sub_pos_preset": st.session_state.get("rmx_sub_pos_preset", DEFAULT_REMIX_VALUES["sub_pos_preset"]),
+        "sub_y_pct": int(st.session_state.get("rmx_sub_y_pct", 76)),
+        "sub_align": st.session_state.get("rmx_sub_align", "Giữa"),
+        "sub_anim": st.session_state.get("rmx_sub_anim", "Tĩnh"),
+        "sub_font_size": int(st.session_state.get("rmx_sub_font_size", 36)),
+        "sub_max_w": int(st.session_state.get("rmx_sub_max_w", 86)),
+        "sub_line_sp": float(st.session_state.get("rmx_sub_line_sp", 1.28)),
+        "sub_stroke_w": int(st.session_state.get("rmx_sub_stroke_w", 2)),
+        "sub_text_color": str(st.session_state.get("rmx_sub_text_color", "#FFF59B")),
+        "sub_stroke_color": str(st.session_state.get("rmx_sub_stroke_color", "#000000")),
+        "sub_bg_color": str(st.session_state.get("rmx_sub_bg_color", "#0E0E12")),
+        "sub_bg_op": int(st.session_state.get("rmx_sub_bg_op", 72)),
+        "sub_bg_on": bool(st.session_state.get("rmx_sub_bg_on", True)),
+        "sub_bg_radius": int(st.session_state.get("rmx_sub_bg_radius", 16)),
+        "sub_bold": bool(st.session_state.get("rmx_sub_bold", True)),
+        "sub_upper": bool(st.session_state.get("rmx_sub_upper", False)),
+        "sub_shadow": bool(st.session_state.get("rmx_sub_shadow", True)),
+        "wm_type": st.session_state.get("rmx_wm_type", "Tắt"),
+        "wm_mode": st.session_state.get("rmx_wm_mode", "Chạy xung quanh viền"),
+        "wm_text": str(st.session_state.get("rmx_wm_text", "@tenkenh_cua_ban")),
+        "wm_font_sz": int(st.session_state.get("rmx_wm_font_sz", 26)),
+        "wm_color": str(st.session_state.get("rmx_wm_color", "#FFFFFF")),
+        "wm_stroke": int(st.session_state.get("rmx_wm_stroke", 1)),
+        "wm_logo_w": int(st.session_state.get("rmx_wm_logo_w", 22)),
+        "wm_opacity": int(st.session_state.get("rmx_wm_opacity", 55)),
+        "wm_speed": float(st.session_state.get("rmx_wm_speed", 1.0)),
+        "wm_angle": int(st.session_state.get("rmx_wm_angle", 0)),
+        "wm_margin": int(st.session_state.get("rmx_wm_margin", 24)),
+        "wm_x_pct": int(st.session_state.get("rmx_wm_x_pct", 50)),
+        "wm_y_pct": int(st.session_state.get("rmx_wm_y_pct", 12)),
+        "wm_logo_b64": encode_logo_bytes(logo_bytes),
+        "reframe_mode": st.session_state.get("rmx_reframe_mode", "crop"),
+        "fade_sec": float(st.session_state.get("rmx_fade_sec", 0.3)),
+        "shuffle": bool(st.session_state.get("rmx_shuffle", True)),
+        "mirror": bool(st.session_state.get("rmx_mirror", True)),
+        "grade": bool(st.session_state.get("rmx_grade", True)),
+        "zoom": bool(st.session_state.get("rmx_zoom", True)),
+    }
+
+
+def _on_sub_pos_change() -> None:
+    chosen = st.session_state.get("rmx_sub_pos_preset", "")
+    y_val = SUB_POS_PRESETS.get(chosen, -1)
+    if y_val >= 0:
+        st.session_state["rmx_sub_y_pct"] = int(y_val)
+
+
+def _set_url_preset(name: str) -> None:
+    try:
+        if name:
+            st.query_params["preset"] = name
+        elif "preset" in st.query_params:
+            del st.query_params["preset"]
+    except Exception:
+        pass
+
+
+# Khoi tao state 1 lan moi phien: uu tien ?preset= tren URL -> preset mac dinh -> mac dinh goc
+if not st.session_state.get("rmx_state_inited", False):
+    url_preset = ""
+    try:
+        qp = st.query_params.get("preset", "")
+        url_preset = qp[0] if isinstance(qp, list) else str(qp or "")
+    except Exception:
+        url_preset = ""
+
+    boot_name = ""
+    boot_data = None
+    if url_preset:
+        boot_data = get_preset_data(url_preset)
+        if boot_data is not None:
+            boot_name = url_preset
+    if boot_data is None:
+        def_name = get_default_preset_name()
+        if def_name:
+            boot_data = get_preset_data(def_name)
+            if boot_data is not None:
+                boot_name = def_name
+
+    _apply_preset_to_state(boot_data or DEFAULT_REMIX_VALUES)
+    st.session_state["rmx_active_preset"] = boot_name
+    st.session_state["rmx_state_inited"] = True
 
 
 def _sync_subs_to_state(subs: list[str], total: int) -> None:
@@ -79,6 +251,58 @@ extra_note = st.text_input(
 
 st.markdown("---")
 st.subheader("2️⃣ Tùy biến đầy đủ (Giọng đọc • Nhạc nền • Sub • Watermark • Hình ảnh)")
+
+# --- Thanh chon / nap / xoa Preset nhanh ---
+all_presets = list_presets()
+default_p_name = get_default_preset_name()
+active_p_name = st.session_state.get("rmx_active_preset", "")
+
+with st.container(border=True):
+    st.markdown("**🔖 Mẫu tùy biến đã lưu (Preset — mỗi người tự tạo & dùng lại cho các phiên sau)**")
+    p_names = sorted(all_presets.keys(), key=lambda s: s.lower())
+    pc1, pc2, pc3, pc4 = st.columns([3, 1, 1, 1])
+
+    def _fmt_preset(name: str) -> str:
+        meta = all_presets.get(name) or {}
+        star = "⭐ " if name == default_p_name else ""
+        owner = f" • {meta['owner']}" if meta.get("owner") else ""
+        upd = f" ({meta['updated_at']})" if meta.get("updated_at") else ""
+        return f"{star}{name}{owner}{upd}"
+
+    if p_names:
+        init_idx = p_names.index(active_p_name) if active_p_name in p_names else 0
+        picked_preset = pc1.selectbox(
+            "Chọn mẫu có sẵn",
+            p_names,
+            index=init_idx,
+            format_func=_fmt_preset,
+            label_visibility="collapsed",
+        )
+        if pc2.button("📥 Nạp mẫu", use_container_width=True):
+            pdata = get_preset_data(picked_preset)
+            if pdata is not None:
+                _apply_preset_to_state(pdata)
+                st.session_state["rmx_active_preset"] = picked_preset
+                _set_url_preset(picked_preset)
+                st.toast(f"Đã nạp mẫu: {picked_preset}", icon="✅")
+                st.rerun()
+        if pc3.button("⭐ Mặc định", use_container_width=True, help="Tự động nạp mẫu này khi mở trang"):
+            set_default_preset_name(picked_preset)
+            st.toast(f"Đã đặt '{picked_preset}' làm mặc định!", icon="⭐")
+            st.rerun()
+        if pc4.button("🗑️ Xóa", use_container_width=True):
+            if delete_preset(picked_preset):
+                if st.session_state.get("rmx_active_preset") == picked_preset:
+                    st.session_state["rmx_active_preset"] = ""
+                    _set_url_preset("")
+                st.toast(f"Đã xóa mẫu: {picked_preset}", icon="🗑️")
+                st.rerun()
+    else:
+        pc1.info("Chưa có mẫu nào được lưu. Chỉnh thông số bên dưới rồi bấm **💾 Lưu mẫu tùy biến**.")
+
+    if active_p_name and active_p_name in all_presets:
+        st.caption(f"Đang dùng mẫu: **{active_p_name}** — bookmark đường dẫn có đuôi `?preset={quote(active_p_name)}` để lần sau mở ra tự nạp luôn.")
+
 t_voice, t_sub, t_wm, t_vid = st.tabs([
     "🎙️ Giọng đọc & Nhạc nền",
     "💬 Tùy biến Sub",
@@ -87,19 +311,20 @@ t_voice, t_sub, t_wm, t_vid = st.tabs([
 ])
 
 with t_voice:
-    v_labels = get_voice_labels()
     vc1, vc2, vc3 = st.columns([2.2, 1, 1])
-    voice_pick = vc1.selectbox("Chọn giọng đọc (16+ preset)", v_labels)
-    speed_pct = int(vc2.slider("Tốc độ thêm (%)", min_value=-30, max_value=40, value=0, step=5))
-    pitch_hz = int(vc3.slider("Cao độ thêm (Hz)", min_value=-15, max_value=15, value=0, step=1))
+    voice_pick = vc1.selectbox("Chọn giọng đọc (16+ preset)", v_labels, key="rmx_voice_pick")
+    speed_pct = int(vc2.slider("Tốc độ thêm (%)", min_value=-30, max_value=40, step=5, key="rmx_speed_pct"))
+    pitch_hz = int(vc3.slider("Cao độ thêm (Hz)", min_value=-15, max_value=15, step=1, key="rmx_pitch_hz"))
 
-    tts_chk = st.checkbox("Thay bằng giọng đọc TTS theo sub mới", value=True)
+    tts_chk = st.checkbox("Thay bằng giọng đọc TTS theo sub mới", key="rmx_tts_chk")
     pv1, pv2 = st.columns([3, 1])
     preview_txt = pv1.text_input("Câu nghe thử giọng", value="Xin chào các bạn, hôm nay mình chia sẻ mẹo cực hay này nhé!")
     if pv2.button("🔊 Nghe thử", use_container_width=True):
         try:
             with st.spinner("Đang tạo giọng mẫu..."):
-                st.session_state["remix_voice_preview"] = synth_voice_mp3(preview_txt, voice_label=voice_pick, speed_pct=speed_pct, pitch_hz=pitch_hz)
+                st.session_state["remix_voice_preview"] = synth_voice_mp3(
+                    preview_txt, voice_label=voice_pick, speed_pct=speed_pct, pitch_hz=pitch_hz
+                )
         except Exception as e:
             st.error(f"Lỗi nghe thử: {e}")
     if st.session_state.get("remix_voice_preview"):
@@ -108,12 +333,8 @@ with t_voice:
     st.markdown("---")
     st.markdown("**🎵 Nhạc nền BGM (không bản quyền)**")
     bm1, bm2 = st.columns([2, 1])
-    bgm_source = bm1.radio(
-        "Nguồn nhạc nền",
-        ["Không dùng", "Thư mục có sẵn (bgm/)", "Tải file nhạc lên", "Tìm CC0 (Freesound API)"],
-        horizontal=True,
-    )
-    bgm_vol = float(bm2.slider("Âm lượng nhạc nền", min_value=0.0, max_value=0.45, value=0.14, step=0.02))
+    bgm_source = bm1.radio("Nguồn nhạc nền", BGM_SOURCES, horizontal=True, key="rmx_bgm_source")
+    bgm_vol = float(bm2.slider("Âm lượng nhạc nền", min_value=0.0, max_value=0.45, step=0.02, key="rmx_bgm_vol"))
 
     selected_bgm_bytes: bytes | None = None
     selected_bgm_ext = ".mp3"
@@ -123,7 +344,11 @@ with t_voice:
         if not local_files:
             st.info("Chưa có file nào trong `studio_all_in_one/bgm/`. Bạn có thể chép file `.mp3` vào đó hoặc tải qua Freesound bên cạnh.")
         else:
-            pick_local = st.selectbox("Chọn bài nhạc", local_files, format_func=lambda p: p.name)
+            local_names = [p.name for p in local_files]
+            if st.session_state.get("rmx_bgm_local_name") not in local_names:
+                st.session_state["rmx_bgm_local_name"] = local_names[0]
+            pick_name = st.selectbox("Chọn bài nhạc", local_names, key="rmx_bgm_local_name")
+            pick_local = next((p for p in local_files if p.name == pick_name), None)
             if pick_local is not None:
                 selected_bgm_bytes = pick_local.read_bytes()
                 selected_bgm_ext = pick_local.suffix or ".mp3"
@@ -136,6 +361,7 @@ with t_voice:
             st.audio(selected_bgm_bytes)
             if st.button("💾 Lưu bài này vào thư mục bgm/ dùng lần sau"):
                 saved = save_bgm_to_library(selected_bgm_bytes, bgm_up.name)
+                st.session_state["rmx_bgm_local_name"] = saved.name
                 st.success(f"Đã lưu: {saved.name}")
     elif bgm_source == "Tìm CC0 (Freesound API)":
         fc1, fc2, fc3 = st.columns([2, 2, 1])
@@ -167,35 +393,35 @@ with t_voice:
                 st.audio(selected_bgm_bytes, format="audio/mp3")
                 if fa2.button("💾 Lưu vào thư mục bgm/", use_container_width=True):
                     sp = save_bgm_to_library(selected_bgm_bytes, st.session_state.get("fs_picked_name", "freesound"))
+                    st.session_state["rmx_bgm_local_name"] = sp.name
                     st.success(f"Đã lưu vào thư mục bgm/: {sp.name}")
 
 with t_sub:
-    burn_sub_chk = st.checkbox("Chèn sub mới lên video", value=True)
+    burn_sub_chk = st.checkbox("Chèn sub mới lên video", key="rmx_burn_sub")
     sc1, sc2, sc3, sc4 = st.columns(4)
-    pos_preset = sc1.selectbox("Vị trí sub nhanh", list(SUB_POS_PRESETS.keys()))
-    preset_y = SUB_POS_PRESETS[pos_preset]
-    sub_y_pct = int(sc2.slider("Tọa độ dọc Y (%)", 8, 92, 76 if preset_y < 0 else preset_y, 1))
-    sub_align = sc3.selectbox("Căn lề chữ", ["Giữa", "Trái", "Phải"])
-    sub_anim = sc4.selectbox("Hiệu ứng chữ", ["Tĩnh", "Hiện dần (Fade-in)", "Nhún nhẹ (Pop)"])
+    sc1.selectbox("Vị trí sub nhanh", list(SUB_POS_PRESETS.keys()), key="rmx_sub_pos_preset", on_change=_on_sub_pos_change)
+    sub_y_pct = int(sc2.slider("Tọa độ dọc Y (%)", 8, 92, step=1, key="rmx_sub_y_pct"))
+    sub_align = sc3.selectbox("Căn lề chữ", SUB_ALIGNS, key="rmx_sub_align")
+    sub_anim = sc4.selectbox("Hiệu ứng chữ", SUB_ANIMS, key="rmx_sub_anim")
 
     sc5, sc6, sc7, sc8 = st.columns(4)
-    sub_font_size = int(sc5.slider("Cỡ chữ sub", 20, 64, 36, 2))
-    sub_max_w = int(sc6.slider("Độ rộng dòng (%)", 50, 94, 86, 2))
-    sub_line_sp = float(sc7.slider("Giãn dòng", 1.05, 1.65, 1.28, 0.03))
-    sub_stroke_w = int(sc8.slider("Độ dày viền chữ", 0, 6, 2, 1))
+    sub_font_size = int(sc5.slider("Cỡ chữ sub", 20, 64, step=2, key="rmx_sub_font_size"))
+    sub_max_w = int(sc6.slider("Độ rộng dòng (%)", 50, 94, step=2, key="rmx_sub_max_w"))
+    sub_line_sp = float(sc7.slider("Giãn dòng", 1.05, 1.65, step=0.03, key="rmx_sub_line_sp"))
+    sub_stroke_w = int(sc8.slider("Độ dày viền chữ", 0, 6, step=1, key="rmx_sub_stroke_w"))
 
     sc9, sc10, sc11, sc12 = st.columns(4)
-    sub_text_color = sc9.color_picker("Màu chữ", "#FFF59B")
-    sub_stroke_color = sc10.color_picker("Màu viền", "#000000")
-    sub_bg_color = sc11.color_picker("Màu hộp nền", "#0E0E12")
-    sub_bg_op = int(sc12.slider("Độ mờ nền (%)", 0, 100, 72, 4))
+    sub_text_color = sc9.color_picker("Màu chữ", key="rmx_sub_text_color")
+    sub_stroke_color = sc10.color_picker("Màu viền", key="rmx_sub_stroke_color")
+    sub_bg_color = sc11.color_picker("Màu hộp nền", key="rmx_sub_bg_color")
+    sub_bg_op = int(sc12.slider("Độ mờ nền (%)", 0, 100, step=4, key="rmx_sub_bg_op"))
 
     sc13, sc14, sc15, sc16 = st.columns(4)
-    sub_bg_on = sc13.checkbox("Bật hộp nền sau sub", value=True)
-    sub_bg_radius = int(sc14.slider("Bo góc nền", 0, 36, 16, 2))
-    sub_bold = sc15.checkbox("Chữ in đậm", value=True)
-    sub_upper = sc16.checkbox("VIẾT HOA HẾT", value=False)
-    sub_shadow = st.checkbox("Đổ bóng chữ", value=True)
+    sub_bg_on = sc13.checkbox("Bật hộp nền sau sub", key="rmx_sub_bg_on")
+    sub_bg_radius = int(sc14.slider("Bo góc nền", 0, 36, step=2, key="rmx_sub_bg_radius"))
+    sub_bold = sc15.checkbox("Chữ in đậm", key="rmx_sub_bold")
+    sub_upper = sc16.checkbox("VIẾT HOA HẾT", key="rmx_sub_upper")
+    sub_shadow = st.checkbox("Đổ bóng chữ", key="rmx_sub_shadow")
 
     sub_cfg = {
         "y_pct": sub_y_pct, "align": sub_align, "animation": sub_anim,
@@ -207,53 +433,128 @@ with t_sub:
 
 with t_wm:
     wc1, wc2 = st.columns(2)
-    wm_type = wc1.selectbox("Loại Watermark", ["Tắt", "Chữ (Text)", "Ảnh Logo"])
-    wm_mode = wc2.selectbox("Kiểu vị trí / chuyển động", WM_MODES)
+    wm_type = wc1.selectbox("Loại Watermark", WM_TYPES, key="rmx_wm_type")
+    wm_mode = wc2.selectbox("Kiểu vị trí / chuyển động", WM_MODES, key="rmx_wm_mode")
 
-    wm_text, wm_logo_bytes, wm_font_sz, wm_color, wm_stroke, wm_logo_w = "", None, 26, "#FFFFFF", 1, 22
+    wm_logo_bytes: bytes | None = st.session_state.get("rmx_wm_logo_saved_bytes")
     if wm_type == "Chữ (Text)":
         wt1, wt2, wt3, wt4 = st.columns([2, 1, 1, 1])
-        wm_text = wt1.text_input("Nội dung Watermark", value="@tenkenh_cua_ban")
-        wm_font_sz = int(wt2.slider("Cỡ chữ WM", 14, 64, 26, 2))
-        wm_color = wt3.color_picker("Màu WM", "#FFFFFF")
-        wm_stroke = int(wt4.slider("Viền WM", 0, 4, 1, 1))
+        wt1.text_input("Nội dung Watermark", key="rmx_wm_text")
+        wt2.slider("Cỡ chữ WM", 14, 64, step=2, key="rmx_wm_font_sz")
+        wt3.color_picker("Màu WM", key="rmx_wm_color")
+        wt4.slider("Viền WM", 0, 4, step=1, key="rmx_wm_stroke")
     elif wm_type == "Ảnh Logo":
         wl1, wl2 = st.columns([2, 1])
-        wm_logo_up = wl1.file_uploader("Tải ảnh logo (.png nền trong suốt)", type=["png", "jpg", "jpeg", "webp"], key="remix_wm_logo")
-        wm_logo_w = int(wl2.slider("Chiều rộng logo (% khung)", 8, 55, 22, 2))
+        wm_logo_up = wl1.file_uploader("Tải ảnh logo (.png nền trong suốt, <= 2MB để lưu được vào Preset)", type=["png", "jpg", "jpeg", "webp"], key="remix_wm_logo")
+        wl2.slider("Chiều rộng logo (% khung)", 8, 55, step=2, key="rmx_wm_logo_w")
         if wm_logo_up is not None:
             wm_logo_bytes = wm_logo_up.getvalue()
+        elif wm_logo_bytes:
+            lg1, lg2 = st.columns([1, 3])
+            lg1.image(wm_logo_bytes, caption="Logo đã lưu trong mẫu", width=90)
+            if lg2.button("✖️ Gỡ logo đã lưu"):
+                st.session_state["rmx_wm_logo_saved_bytes"] = None
+                st.rerun()
 
     wm1, wm2, wm3, wm4 = st.columns(4)
-    wm_opacity = int(wm1.slider("Độ rõ Watermark (%)", 10, 100, 55, 5))
-    wm_speed = float(wm2.slider("Tốc độ chạy", 0.3, 3.0, 1.0, 0.1))
-    wm_angle = int(wm3.slider("Góc xoay (độ)", -45, 45, 0, 5))
-    wm_margin = int(wm4.slider("Lề an toàn (px)", 8, 100, 24, 4))
+    wm_opacity = int(wm1.slider("Độ rõ Watermark (%)", 10, 100, step=5, key="rmx_wm_opacity"))
+    wm_speed = float(wm2.slider("Tốc độ chạy", 0.3, 3.0, step=0.1, key="rmx_wm_speed"))
+    wm_angle = int(wm3.slider("Góc xoay (độ)", -45, 45, step=5, key="rmx_wm_angle"))
+    wm_margin = int(wm4.slider("Lề an toàn (px)", 8, 100, step=4, key="rmx_wm_margin"))
 
-    wm_x_pct, wm_y_pct = 50, 12
     if wm_mode in ("Tùy chỉnh (X%, Y%)", "Chạy ngang (Marquee)"):
         wx_c, wy_c = st.columns(2)
         if wm_mode == "Tùy chỉnh (X%, Y%)":
-            wm_x_pct = int(wx_c.slider("Vị trí ngang X (%)", 0, 100, 50, 1))
-        wm_y_pct = int(wy_c.slider("Vị trí dọc Y (%)", 0, 100, 12, 1))
+            wx_c.slider("Vị trí ngang X (%)", 0, 100, step=1, key="rmx_wm_x_pct")
+        wy_c.slider("Vị trí dọc Y (%)", 0, 100, step=1, key="rmx_wm_y_pct")
 
     wm_cfg = {
-        "type": wm_type, "mode": wm_mode, "text": wm_text, "logo_bytes": wm_logo_bytes,
-        "font_size": wm_font_sz, "color": wm_color, "stroke_width": wm_stroke,
-        "logo_width_pct": wm_logo_w, "opacity": wm_opacity, "speed": wm_speed,
-        "angle": wm_angle, "margin": wm_margin, "x_pct": wm_x_pct, "y_pct": wm_y_pct,
+        "type": wm_type,
+        "mode": wm_mode,
+        "text": str(st.session_state.get("rmx_wm_text", "")),
+        "logo_bytes": wm_logo_bytes if wm_type == "Ảnh Logo" else None,
+        "font_size": int(st.session_state.get("rmx_wm_font_sz", 26)),
+        "color": str(st.session_state.get("rmx_wm_color", "#FFFFFF")),
+        "stroke_width": int(st.session_state.get("rmx_wm_stroke", 1)),
+        "logo_width_pct": int(st.session_state.get("rmx_wm_logo_w", 22)),
+        "opacity": wm_opacity,
+        "speed": wm_speed,
+        "angle": wm_angle,
+        "margin": wm_margin,
+        "x_pct": int(st.session_state.get("rmx_wm_x_pct", 50)),
+        "y_pct": int(st.session_state.get("rmx_wm_y_pct", 12)),
     }
 
 with t_vid:
     vi1, vi2 = st.columns(2)
-    reframe_mode = vi1.selectbox("Khung hình 9:16", ["crop", "blur"], format_func=lambda x: "Tràn khung (Crop)" if x == "crop" else "Nền mờ (Blur)")
-    fade_sec = float(vi2.slider("Chuyển cảnh mượt (giây)", 0.0, 0.6, 0.3, 0.05))
+    reframe_mode = vi1.selectbox(
+        "Khung hình 9:16",
+        REFRAME_MODES,
+        format_func=lambda x: "Tràn khung (Crop)" if x == "crop" else "Nền mờ (Blur)",
+        key="rmx_reframe_mode",
+    )
+    fade_sec = float(vi2.slider("Chuyển cảnh mượt (giây)", 0.0, 0.6, step=0.05, key="rmx_fade_sec"))
     b1, b2, b3, b4 = st.columns(4)
-    shuffle_chk = b1.checkbox("Đảo thứ tự phân đoạn", value=True)
-    mirror_chk = b2.checkbox("Lật gương nhẹ (Mirror)", value=True)
-    grade_chk = b3.checkbox("Tự chỉnh màu mới", value=True)
-    zoom_chk = b4.checkbox("Zoom chuyển động mượt", value=True)
+    shuffle_chk = b1.checkbox("Đảo thứ tự phân đoạn", key="rmx_shuffle")
+    mirror_chk = b2.checkbox("Lật gương nhẹ (Mirror)", key="rmx_mirror")
+    grade_chk = b3.checkbox("Tự chỉnh màu mới", key="rmx_grade")
+    zoom_chk = b4.checkbox("Zoom chuyển động mượt", key="rmx_zoom")
     st.caption("Mẹo: Nếu chỉ muốn ghép sub/watermark vào video đã dựng sẵn (giữ nguyên hình), bỏ tick cả 4 ô trên và kéo Chuyển cảnh về 0.0.")
+
+# --- Thanh Luu / Xuat / Nhap Preset ---
+with st.container(border=True):
+    sv1, sv2, sv3, sv4 = st.columns([2.2, 1.4, 1.0, 1.3])
+    save_name = sv1.text_input(
+        "Tên mẫu cần lưu / ghi đè",
+        value=active_p_name,
+        placeholder="VD: Kênh Mỹ Phẩm – Hoa",
+    )
+    save_owner = sv2.text_input(
+        "Người tạo (tuỳ chọn)",
+        value=(all_presets.get(active_p_name) or {}).get("owner", ""),
+        placeholder="VD: Hoa / Team A",
+    )
+    save_as_def = sv3.checkbox("Đặt mặc định", value=False)
+    sv4.markdown("<div style='height:28px'></div>", unsafe_allow_html=True)
+    if sv4.button("💾 Lưu mẫu tùy biến", type="primary", use_container_width=True):
+        try:
+            cur_payload = _collect_current_preset(wm_logo_bytes if wm_type == "Ảnh Logo" else None)
+            saved_key = save_preset(save_name, cur_payload, owner=save_owner, set_as_default=save_as_def)
+            st.session_state["rmx_active_preset"] = saved_key
+            st.session_state["rmx_wm_logo_saved_bytes"] = decode_logo_bytes(cur_payload.get("wm_logo_b64", ""))
+            _set_url_preset(saved_key)
+            st.toast(f"Đã lưu mẫu '{saved_key}'!", icon="💾")
+            st.rerun()
+        except Exception as e:
+            st.warning(str(e))
+
+    ex1, ex2, ex3 = st.columns([1.2, 1.2, 2.0])
+    cur_export_bytes = export_preset_json(save_name or active_p_name or "remix_preset", _collect_current_preset(wm_logo_bytes if wm_type == "Ảnh Logo" else None), save_owner)
+    ex1.download_button(
+        "⬇️ Xuất file .json (backup)",
+        data=cur_export_bytes,
+        file_name=f"{(save_name or active_p_name or 'remix_preset').replace(' ', '_')}.json",
+        mime="application/json",
+        use_container_width=True,
+    )
+    if ex2.button("🔄 Khôi phục mặc định gốc", use_container_width=True):
+        _apply_preset_to_state(DEFAULT_REMIX_VALUES)
+        st.session_state["rmx_active_preset"] = ""
+        _set_url_preset("")
+        st.rerun()
+    with ex3.expander("⬆️ Nhập mẫu từ file .json", expanded=False):
+        imp_file = st.file_uploader("Chọn file preset (.json)", type=["json"], key="rmx_imp_json", label_visibility="collapsed")
+        if imp_file is not None and st.button("Áp dụng & lưu file này", use_container_width=True):
+            try:
+                imp_name, imp_data, imp_owner = import_preset_json(imp_file.getvalue())
+                saved_k = save_preset(imp_name, imp_data, owner=imp_owner)
+                _apply_preset_to_state(imp_data)
+                st.session_state["rmx_active_preset"] = saved_k
+                _set_url_preset(saved_k)
+                st.toast(f"Đã nhập mẫu '{saved_k}'!", icon="✅")
+                st.rerun()
+            except Exception as e:
+                st.error(f"Lỗi file JSON: {e}")
 
 with st.expander("👁️ Xem trước bố cục Sub & Watermark (9:16) trước khi render", expanded=False):
     pv_t = st.slider("Kéo thử thời điểm (giây) để xem Watermark di chuyển", 0.0, 15.0, 2.0, 0.5)
