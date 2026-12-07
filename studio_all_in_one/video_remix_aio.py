@@ -178,12 +178,15 @@ def extract_combined_audio_mp3(video_paths: list[Path], out_mp3: Path, max_sec: 
 
 def _list_available_gemini_models(api_key: str) -> list[str]:
     preferred = [
+        "gemini-3-flash-preview",
+        "gemini-3.1-flash-lite-preview",
+        "gemini-3.1-pro-preview",
+        "gemini-flash-latest",
+        "gemini-flash-lite-latest",
         "gemini-2.5-flash",
         "gemini-2.5-flash-lite",
-        "gemini-2.5-pro",
-        "gemini-3-flash-preview",
-        "gemini-2.0-flash",
     ]
+    blocked_prefixes = ("gemini-1.0", "gemini-1.5", "gemini-2.0")
     try:
         r = requests.get(f"https://generativelanguage.googleapis.com/v1beta/models?key={api_key}", timeout=15)
         if r.status_code != 200:
@@ -192,7 +195,12 @@ def _list_available_gemini_models(api_key: str) -> list[str]:
         for m in r.json().get("models", []):
             methods = m.get("supportedGenerationMethods") or []
             name = str(m.get("name") or "").replace("models/", "").strip()
-            if "generateContent" in methods and "gemini" in name and "image" not in name and "tts" not in name:
+            if (
+                "generateContent" in methods
+                and "gemini" in name
+                and not name.startswith(blocked_prefixes)
+                and not any(x in name for x in ("image", "tts", "embedding", "aqa", "robotics", "computer-use", "deep-research"))
+            ):
                 avail.append(name)
         if not avail:
             return preferred
@@ -200,7 +208,10 @@ def _list_available_gemini_models(api_key: str) -> list[str]:
         for m in avail:
             if "flash" in m and m not in ordered:
                 ordered.append(m)
-        return ordered[:5] if ordered else avail[:5]
+        for m in avail:
+            if m not in ordered:
+                ordered.append(m)
+        return ordered[:8]
     except Exception:
         return preferred
 
