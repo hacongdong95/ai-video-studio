@@ -349,67 +349,32 @@ def _load_font(size: int, style: str = "bold") -> ImageFont.FreeTypeFont | Image
     return ImageFont.load_default()
 
 
-def _split_sub_chunks(text: str, words_per_chunk: int = 5) -> list[str]:
-    """Ngat cau thanh cac cum can doi (toi da 2 dong x k tu/dong) va chia deu de khong bi le 1-2 tu."""
+def _measure_text_w(draw: ImageDraw.ImageDraw, text: str, font, stroke_w: int = 0) -> int:
+    bb = draw.textbbox((0, 0), text, font=font, stroke_width=stroke_w)
+    return bb[2] - bb[0]
+
+
+def _wrap_2lines_balanced(draw: ImageDraw.ImageDraw, text: str, font, max_w: int, stroke_w: int = 0) -> list[str]:
+    """Chia cum chu thanh TOI DA 2 dong can doi (VD: 5 tu tren - 4/5 tu duoi). Tra ve >2 dong neu vuot qua suc chua 2 dong."""
     words = (text or "").strip().split()
     if not words:
         return []
-    k = max(3, min(10, int(words_per_chunk)))
-    # Moi lan hien thi toi da 2 dong (2 * k tu) de chia 2 dong can doi (VD: k=5 -> 5 tren / 4-5 duoi)
-    cap = k * 2
-    if len(words) <= cap:
-        return [" ".join(words)]
-
-    # Tim so cum sao cho do dai cac cum deu nhau nhat
-    n_chunks = math.ceil(len(words) / cap)
-    base_sz = len(words) // n_chunks
-    rem = len(words) % n_chunks
-
-    chunks: list[str] = []
-    idx = 0
-    for c_i in range(n_chunks):
-        target = base_sz + (1 if c_i < rem else 0)
-        # Uu tien ngat tai dau cau neu nam sat vi tri target (+/- 1 tu)
-        cut = idx + target
-        for off in (0, -1, 1):
-            cand = idx + target + off
-            if idx + 3 <= cand < len(words) and words[cand - 1].endswith((",", ".", "!", "?", ";", ":", "…")):
-                cut = cand
-                break
-        chunks.append(" ".join(words[idx:cut]))
-        idx = cut
-    if idx < len(words):
-        if len(words) - idx <= 2 and chunks:
-            chunks[-1] = chunks[-1] + " " + " ".join(words[idx:])
-        else:
-            chunks.append(" ".join(words[idx:]))
-    return [c for c in chunks if c.strip()]
-
-
-def _wrap_lines(draw: ImageDraw.ImageDraw, text: str, font, max_w: int, stroke_w: int = 0) -> list[str]:
-    """Ngat dong thong minh: neu chia 2 dong thi can bang do dai 2 dong (VD: 5 tren - 4 duoi), tranh rot 1-2 tu."""
-    words = text.split()
-    if not words:
-        return []
-
-    def _tw(s: str) -> int:
-        bb = draw.textbbox((0, 0), s, font=font, stroke_width=stroke_w)
-        return bb[2] - bb[0]
-
     full = " ".join(words)
-    if _tw(full) <= max_w or len(words) == 1:
+    if _measure_text_w(draw, full, font, stroke_w) <= max_w or len(words) == 1:
         return [full]
 
-    # Thu tim diem ngat 2 dong can doi nhat (ca 2 dong deu <= max_w)
     best_split = -1
     best_score = float("inf")
     for i in range(1, len(words)):
         l1 = " ".join(words[:i])
         l2 = " ".join(words[i:])
-        w1, w2 = _tw(l1), _tw(l2)
+        w1 = _measure_text_w(draw, l1, font, stroke_w)
+        w2 = _measure_text_w(draw, l2, font, stroke_w)
         if w1 <= max_w and w2 <= max_w:
-            # Uu tien do rong 2 dong sat nhau va so tu can bang (VD 5-4 hoac 5-5)
-            score = abs(w1 - w2) + abs(len(words[:i]) - len(words[i:])) * 18
+            # Uu tien do rong 2 dong sat nhau va so tu can bang (5-4 hoac 5-5), tranh le 1-2 tu
+            word_diff = abs(len(words[:i]) - len(words[i:]))
+            orphan_pen = 60 if (len(words[:i]) <= 2 or len(words[i:]) <= 2) and len(words) >= 6 else 0
+            score = abs(w1 - w2) + word_diff * 20 + orphan_pen
             if score < best_score:
                 best_score = score
                 best_split = i
@@ -417,30 +382,116 @@ def _wrap_lines(draw: ImageDraw.ImageDraw, text: str, font, max_w: int, stroke_w
     if best_split != -1:
         return [" ".join(words[:best_split]), " ".join(words[best_split:])]
 
-    # Neu dai hon 2 dong -> ngat tham lam roi can lai 2 dong cuoi neu dong cuoi bi le <= 2 tu
+    # Vuot qua suc chua 2 dong -> tra ve danh sach >2 dong de bo tach cum cat sang nhip tiep theo
     lines: list[str] = []
     cur = words[0]
     for w in words[1:]:
         trial = f"{cur} {w}"
-        if _tw(trial) <= max_w:
+        if _measure_text_w(draw, trial, font, stroke_w) <= max_w:
             cur = trial
         else:
             lines.append(cur)
             cur = w
     lines.append(cur)
-
-    if len(lines) >= 2:
-        last_words = lines[-1].split()
-        prev_words = lines[-2].split()
-        if len(last_words) <= 2 and len(prev_words) >= 4:
-            combined = prev_words + last_words
-            for i in range(2, len(combined) - 1):
-                l1 = " ".join(combined[:i])
-                l2 = " ".join(combined[i:])
-                if _tw(l1) <= max_w and _tw(l2) <= max_w and abs(len(combined[:i]) - len(combined[i:])) <= 2:
-                    lines[-2], lines[-1] = l1, l2
-                    break
     return lines
+
+
+def _split_sub_chunks_for_cfg(
+    text: str,
+    sub_cfg: dict[str, Any],
+    out_size: tuple[int, int] = (720, 1280),
+    force_2lines: bool = True,
+) -> list[str]:
+    """Tach cau dai thanh nhieu nhip sub, CAM KET moi nhip hien thi TOI DA 2 DONG can doi."""
+    raw = (text or "").strip()
+    if not raw:
+        return []
+    if sub_cfg.get("uppercase", False):
+        raw = raw.upper()
+    words = raw.split()
+    if not words:
+        return []
+
+    ow, _ = out_size
+    res_scale = ow / 720.0
+    font_size = max(14, int(round(int(sub_cfg.get("font_size", 36)) * res_scale)))
+    font_style = "bold" if sub_cfg.get("bold", True) else "regular"
+    font = _load_font(font_size, style=font_style)
+    raw_stroke = int(sub_cfg.get("stroke_width", 2))
+    stroke_w = max(0, int(round(raw_stroke * res_scale))) if raw_stroke > 0 else 0
+    max_w = int(ow * max(45, min(95, int(sub_cfg.get("max_width_pct", 86)))) / 100.0)
+
+    draw = ImageDraw.Draw(Image.new("RGBA", (16, 16), (0, 0, 0, 0)))
+
+    def _fits_2lines(w_slice: list[str]) -> bool:
+        if len(w_slice) <= 1:
+            return True
+        return len(_wrap_2lines_balanced(draw, " ".join(w_slice), font, max_w, stroke_w)) <= 2
+
+    if not force_2lines:
+        return [" ".join(words)]
+
+    k = max(3, min(10, int(sub_cfg.get("words_per_chunk", 5))))
+    # Tim gioi han tu toi da ma van nam gon trong 2 dong (khong bao gio vuot 2 * k tu)
+    cap = min(len(words), k * 2)
+    while cap > 2 and not _fits_2lines(words[:cap]):
+        cap -= 1
+    if _fits_2lines(words) and len(words) <= k * 2:
+        return [" ".join(words)]
+
+    # Chia thanh N cum deu nhau sao cho tung cum deu vua khit <= 2 dong
+    est_chunks = max(2, math.ceil(len(words) / max(3, cap)))
+    for n_c in range(est_chunks, len(words) + 1):
+        base_sz = len(words) // n_c
+        rem = len(words) % n_c
+        cand_chunks: list[list[str]] = []
+        idx = 0
+        ok = True
+        for c_i in range(n_c):
+            sz = base_sz + (1 if c_i < rem else 0)
+            cut = idx + sz
+            # Uu tien ngat tai dau ngat nhip (, . ! ?) neu khong lam tran 2 dong
+            for off in (0, -1, 1):
+                c_try = idx + sz + off
+                if idx + 2 <= c_try < len(words) and words[c_try - 1].endswith((",", ".", "!", "?", ";", ":", "…")):
+                    if _fits_2lines(words[idx:c_try]) and (c_i < n_c - 1 or _fits_2lines(words[c_try:])):
+                        cut = c_try
+                        break
+            part = words[idx:cut]
+            if not part or not _fits_2lines(part):
+                ok = False
+                break
+            cand_chunks.append(part)
+            idx = cut
+        if ok and idx == len(words):
+            return [" ".join(p) for p in cand_chunks]
+
+    # Fallback tham lam: gom toi da tu vua 2 dong cho moi nhip
+    out: list[str] = []
+    i = 0
+    while i < len(words):
+        j = min(len(words), i + k * 2)
+        while j > i + 1 and not _fits_2lines(words[i:j]):
+            j -= 1
+        out.append(" ".join(words[i:j]))
+        i = j
+    return out
+
+
+def _split_sub_chunks(text: str, words_per_chunk: int = 5) -> list[str]:
+    return _split_sub_chunks_for_cfg(text, {"words_per_chunk": words_per_chunk}, out_size=(720, 1280), force_2lines=True)
+
+
+def _wrap_lines(draw: ImageDraw.ImageDraw, text: str, font, max_w: int, stroke_w: int = 0) -> list[str]:
+    lines = _wrap_2lines_balanced(draw, text, font, max_w, stroke_w)
+    if len(lines) <= 2:
+        return lines
+    # Chot chan cung: toi da 2 dong
+    l1 = lines[0]
+    l2 = " ".join(lines[1:])
+    while len(l2.split()) > 1 and _measure_text_w(draw, l2, font, stroke_w) > max_w:
+        l2 = " ".join(l2.split()[:-1])
+    return [l1, l2]
 
 
 def _draw_sub_styled(base_rgba: Image.Image, text: str, sub_cfg: dict[str, Any], t_local: float = 1.0) -> None:
@@ -832,7 +883,7 @@ def render_style_preview_png(
     d.rectangle([(12, int(oh * 0.88)), (ow - 12, oh - 12)], outline=(255, 255, 255, 70), width=2)
 
     if burn_sub and (sample_sub or "").strip():
-        disp = _split_sub_chunks(sample_sub, int(sub_cfg.get("words_per_chunk", 5)))[0] if sub_cfg.get("chunk_sub", True) else sample_sub
+        disp = _split_sub_chunks_for_cfg(sample_sub, sub_cfg, out_size=out_size, force_2lines=True)[0]
         _draw_sub_styled(base, disp, sub_cfg, t_local=1.0)
     wm_patch = _prepare_watermark_patch(wm_cfg, out_size)
     if wm_patch is not None:
@@ -1040,7 +1091,7 @@ def remix_videos_auto(
                 span = max(0.15, en - st)
                 max_t = max(0.05, float(src.duration) - 0.05)
                 sb = subs_clean[idx]
-                chunks = _split_sub_chunks(sb, words_per_chunk) if (chunk_sub and sb) else ([sb] if sb else [])
+                chunks = _split_sub_chunks_for_cfg(sb, s_cfg, out_size=out_size, force_2lines=True) if sb else []
                 chunk_sched = _build_weighted_chunk_schedule(chunks, sp_d) if chunks else []
                 mot = motions[idx]
 
