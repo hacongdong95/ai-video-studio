@@ -33,8 +33,11 @@ from studio_all_in_one.preset_manager import (
     set_default_preset_name,
 )
 from studio_all_in_one.video_remix_aio import (
+    COLOR_PRESETS,
     REWRITE_STYLES,
+    SHUFFLE_MODES,
     SUB_POS_PRESETS,
+    TRANSITION_MODES,
     WM_MODES,
     extract_combined_audio_mp3,
     remix_videos_auto,
@@ -44,13 +47,13 @@ from studio_all_in_one.video_remix_aio import (
 
 st.set_page_config(page_title="Remix Video AI", page_icon="🔁", layout="wide")
 st.title("🔁 Remix & Biến Đổi Video AI (Sub • Giọng Đọc • Watermark • BGM)")
-st.caption("Tải 1 hoặc nhiều video → AI tự lấy lời thoại cũ viết sub & caption mới → Lưu/dùng lại mẫu tùy biến cho từng người → Xuất video 1 lần bấm.")
+st.caption("Tải 1 hoặc nhiều video → AI tự lấy lời thoại cũ viết sub & caption mới → Đồng bộ 1–1 giọng TTS, sub & cảnh quay → Lưu/dùng lại mẫu tùy biến.")
 
 BGM_SOURCES = ["Không dùng", "Thư mục có sẵn (bgm/)", "Tải file nhạc lên", "Tìm CC0 (Freesound API)"]
 SUB_ALIGNS = ["Giữa", "Trái", "Phải"]
 SUB_ANIMS = ["Tĩnh", "Hiện dần (Fade-in)", "Nhún nhẹ (Pop)"]
 WM_TYPES = ["Tắt", "Chữ (Text)", "Ảnh Logo"]
-REFRAME_MODES = ["crop", "blur"]
+REFRAME_MODES = ["crop", "blur", "card"]
 
 v_labels = get_voice_labels()
 
@@ -87,6 +90,8 @@ def _apply_preset_to_state(data: dict) -> None:
     st.session_state["rmx_sub_bold"] = bool(d["sub_bold"])
     st.session_state["rmx_sub_upper"] = bool(d["sub_upper"])
     st.session_state["rmx_sub_shadow"] = bool(d["sub_shadow"])
+    st.session_state["rmx_chunk_sub"] = bool(d.get("chunk_sub", True))
+    st.session_state["rmx_words_per_chunk"] = max(3, min(9, int(d.get("words_per_chunk", 5))))
 
     st.session_state["rmx_wm_type"] = _safe_choice(d["wm_type"], WM_TYPES)
     st.session_state["rmx_wm_mode"] = _safe_choice(d["wm_mode"], WM_MODES)
@@ -104,11 +109,19 @@ def _apply_preset_to_state(data: dict) -> None:
     st.session_state["rmx_wm_logo_saved_bytes"] = decode_logo_bytes(str(d.get("wm_logo_b64") or ""))
 
     st.session_state["rmx_reframe_mode"] = _safe_choice(d["reframe_mode"], REFRAME_MODES)
-    st.session_state["rmx_fade_sec"] = max(0.0, min(0.6, float(d["fade_sec"])))
-    st.session_state["rmx_shuffle"] = bool(d["shuffle"])
-    st.session_state["rmx_mirror"] = bool(d["mirror"])
-    st.session_state["rmx_grade"] = bool(d["grade"])
-    st.session_state["rmx_zoom"] = bool(d["zoom"])
+    st.session_state["rmx_fade_sec"] = max(0.0, min(0.5, float(d["fade_sec"])))
+    st.session_state["rmx_shuffle"] = bool(d.get("shuffle", True))
+    st.session_state["rmx_mirror"] = bool(d.get("mirror", False))
+    st.session_state["rmx_grade"] = bool(d.get("grade", True))
+    st.session_state["rmx_zoom"] = bool(d.get("zoom", True))
+    st.session_state["rmx_shuffle_mode"] = _safe_choice(d.get("shuffle_mode"), SHUFFLE_MODES)
+    st.session_state["rmx_use_scene_detect"] = bool(d.get("use_scene_detect", True))
+    st.session_state["rmx_color_preset"] = _safe_choice(d.get("color_preset"), COLOR_PRESETS)
+    st.session_state["rmx_transition_mode"] = _safe_choice(d.get("transition_mode"), TRANSITION_MODES)
+    st.session_state["rmx_cover_old_sub"] = bool(d.get("cover_old_sub", False))
+    st.session_state["rmx_old_sub_y_start"] = max(50, min(92, int(d.get("old_sub_y_start", 72))))
+    st.session_state["rmx_old_sub_y_end"] = max(55, min(98, int(d.get("old_sub_y_end", 88))))
+    st.session_state["rmx_hook_title"] = str(d.get("hook_title") or "")
 
 
 def _collect_current_preset(logo_bytes: bytes | None) -> dict:
@@ -138,6 +151,8 @@ def _collect_current_preset(logo_bytes: bytes | None) -> dict:
         "sub_bold": bool(st.session_state.get("rmx_sub_bold", True)),
         "sub_upper": bool(st.session_state.get("rmx_sub_upper", False)),
         "sub_shadow": bool(st.session_state.get("rmx_sub_shadow", True)),
+        "chunk_sub": bool(st.session_state.get("rmx_chunk_sub", True)),
+        "words_per_chunk": int(st.session_state.get("rmx_words_per_chunk", 5)),
         "wm_type": st.session_state.get("rmx_wm_type", "Tắt"),
         "wm_mode": st.session_state.get("rmx_wm_mode", "Chạy xung quanh viền"),
         "wm_text": str(st.session_state.get("rmx_wm_text", "@tenkenh_cua_ban")),
@@ -153,11 +168,19 @@ def _collect_current_preset(logo_bytes: bytes | None) -> dict:
         "wm_y_pct": int(st.session_state.get("rmx_wm_y_pct", 12)),
         "wm_logo_b64": encode_logo_bytes(logo_bytes),
         "reframe_mode": st.session_state.get("rmx_reframe_mode", "crop"),
-        "fade_sec": float(st.session_state.get("rmx_fade_sec", 0.3)),
-        "shuffle": bool(st.session_state.get("rmx_shuffle", True)),
-        "mirror": bool(st.session_state.get("rmx_mirror", True)),
-        "grade": bool(st.session_state.get("rmx_grade", True)),
+        "fade_sec": float(st.session_state.get("rmx_fade_sec", 0.25)),
+        "shuffle": st.session_state.get("rmx_shuffle_mode", SHUFFLE_MODES[0]) != "Giữ nguyên thứ tự",
+        "mirror": bool(st.session_state.get("rmx_mirror", False)),
+        "grade": st.session_state.get("rmx_color_preset", COLOR_PRESETS[0]) != "Giữ màu gốc",
         "zoom": bool(st.session_state.get("rmx_zoom", True)),
+        "shuffle_mode": st.session_state.get("rmx_shuffle_mode", SHUFFLE_MODES[0]),
+        "use_scene_detect": bool(st.session_state.get("rmx_use_scene_detect", True)),
+        "color_preset": st.session_state.get("rmx_color_preset", COLOR_PRESETS[0]),
+        "transition_mode": st.session_state.get("rmx_transition_mode", TRANSITION_MODES[0]),
+        "cover_old_sub": bool(st.session_state.get("rmx_cover_old_sub", False)),
+        "old_sub_y_start": int(st.session_state.get("rmx_old_sub_y_start", 72)),
+        "old_sub_y_end": int(st.session_state.get("rmx_old_sub_y_end", 88)),
+        "hook_title": str(st.session_state.get("rmx_hook_title") or ""),
     }
 
 
@@ -176,6 +199,36 @@ def _set_url_preset(name: str) -> None:
             del st.query_params["preset"]
     except Exception:
         pass
+
+
+def _sync_subs_to_state(subs: list[str], total: int) -> None:
+    for i in range(total):
+        st.session_state[f"remix_sub_{i}"] = subs[i].strip() if i < len(subs) else ""
+
+
+def _save_uploaded_videos(uploaded_list, work_dir: Path, prefix: str = "in") -> list[Path]:
+    paths: list[Path] = []
+    for idx, uv in enumerate(uploaded_list):
+        vp = work_dir / f"{prefix}_{idx}{Path(uv.name).suffix or '.mp4'}"
+        vp.write_bytes(uv.getvalue())
+        paths.append(vp)
+    return paths
+
+
+def _run_gemini_rewrite(aud_mp3: Path | None, api_key: str, style: str, n_seg: int, note: str, sim_pct: int) -> dict:
+    prev_hist = st.session_state.get("remix_sub_history", [])
+    res = transcribe_and_rewrite_subs(
+        audio_mp3=aud_mp3,
+        gemini_api_key=api_key,
+        rewrite_style=style,
+        num_segments=n_seg,
+        extra_note=note,
+        similarity_pct=sim_pct,
+        previous_subs=prev_hist,
+    )
+    if not str(res.get("source", "")).startswith("Fallback") and res.get("subs"):
+        st.session_state["remix_sub_history"] = (prev_hist + [res["subs"]])[-3:]
+    return res
 
 
 # Khoi tao state 1 lan moi phien: uu tien ?preset= tren URL -> preset mac dinh -> mac dinh goc
@@ -205,20 +258,6 @@ if not st.session_state.get("rmx_state_inited", False):
     st.session_state["rmx_state_inited"] = True
 
 
-def _sync_subs_to_state(subs: list[str], total: int) -> None:
-    for i in range(total):
-        st.session_state[f"remix_sub_{i}"] = subs[i].strip() if i < len(subs) else ""
-
-
-def _save_uploaded_videos(uploaded_list, work_dir: Path, prefix: str = "in") -> list[Path]:
-    paths: list[Path] = []
-    for idx, uv in enumerate(uploaded_list):
-        vp = work_dir / f"{prefix}_{idx}{Path(uv.name).suffix or '.mp4'}"
-        vp.write_bytes(uv.getvalue())
-        paths.append(vp)
-    return paths
-
-
 with st.sidebar:
     st.subheader("⚙️ Trạng thái hệ thống")
     _srv_gem = get_secret("GEMINI_API_KEY")
@@ -232,6 +271,7 @@ with st.sidebar:
     gem_key = _user_gem or _srv_gem
     fs_key = _user_fs or _srv_fs
 
+
 st.subheader("1️⃣ Tải 1 hoặc nhiều video gốc")
 uploaded_videos = st.file_uploader(
     "Chọn 1 hoặc nhiều file video (.mp4, .mov, .webm)",
@@ -240,10 +280,20 @@ uploaded_videos = st.file_uploader(
     key="remix_upload_vids",
 )
 
-c1, c2, c3 = st.columns(3)
+c1, c2, c3, c4 = st.columns([1.1, 0.9, 1.5, 1.1])
 num_segs = int(c1.slider("Số phân đoạn cắt ghép", min_value=2, max_value=8, value=4, step=1))
-target_sec = int(c2.number_input("Thời lượng video mới (giây)", min_value=6, max_value=90, value=18, step=1))
+target_sec = int(c2.number_input("Thời lượng khi tắt TTS (s)", min_value=6, max_value=90, value=18, step=1))
 style_pick = c3.selectbox("Phong cách viết lại sub", REWRITE_STYLES)
+similarity_pct = int(
+    c4.slider(
+        "Độ giống sub gốc (%)",
+        min_value=30,
+        max_value=90,
+        value=60,
+        step=5,
+        help="60% = giữ ~60% ý chính, biến đổi ~40% cách diễn đạt và né các bản đã tạo trước đó.",
+    )
+)
 extra_note = st.text_input(
     "Ghi chú thêm cho AI khi viết lại sub (tuỳ chọn)",
     placeholder="Ví dụ: Nhấn mạnh ưu đãi freeship, xưng hô 'mình - các bạn'...",
@@ -252,7 +302,6 @@ extra_note = st.text_input(
 st.markdown("---")
 st.subheader("2️⃣ Tùy biến đầy đủ (Giọng đọc • Nhạc nền • Sub • Watermark • Hình ảnh)")
 
-# --- Thanh chon / nap / xoa Preset nhanh ---
 all_presets = list_presets()
 default_p_name = get_default_preset_name()
 active_p_name = st.session_state.get("rmx_active_preset", "")
@@ -316,7 +365,7 @@ with t_voice:
     speed_pct = int(vc2.slider("Tốc độ thêm (%)", min_value=-30, max_value=40, step=5, key="rmx_speed_pct"))
     pitch_hz = int(vc3.slider("Cao độ thêm (Hz)", min_value=-15, max_value=15, step=1, key="rmx_pitch_hz"))
 
-    tts_chk = st.checkbox("Thay bằng giọng đọc TTS theo sub mới", key="rmx_tts_chk")
+    tts_chk = st.checkbox("Thay bằng giọng đọc TTS theo sub mới (tự khớp 1–1 độ dài cảnh)", key="rmx_tts_chk")
     pv1, pv2 = st.columns([3, 1])
     preview_txt = pv1.text_input("Câu nghe thử giọng", value="Xin chào các bạn, hôm nay mình chia sẻ mẹo cực hay này nhé!")
     if pv2.button("🔊 Nghe thử", use_container_width=True):
@@ -421,14 +470,31 @@ with t_sub:
     sub_bg_radius = int(sc14.slider("Bo góc nền", 0, 36, step=2, key="rmx_sub_bg_radius"))
     sub_bold = sc15.checkbox("Chữ in đậm", key="rmx_sub_bold")
     sub_upper = sc16.checkbox("VIẾT HOA HẾT", key="rmx_sub_upper")
-    sub_shadow = st.checkbox("Đổ bóng chữ", key="rmx_sub_shadow")
+
+    cs1, cs2, cs3 = st.columns([1.1, 1.6, 1.3])
+    sub_shadow = cs1.checkbox("Đổ bóng chữ", key="rmx_sub_shadow")
+    chunk_sub_chk = cs2.checkbox("Ngắt sub ngắn kiểu TikTok (đồng bộ giọng)", key="rmx_chunk_sub")
+    words_per_chunk = int(cs3.slider("Số từ mỗi nhịp sub", 3, 9, step=1, key="rmx_words_per_chunk"))
 
     sub_cfg = {
-        "y_pct": sub_y_pct, "align": sub_align, "animation": sub_anim,
-        "font_size": sub_font_size, "max_width_pct": sub_max_w, "line_spacing": sub_line_sp,
-        "stroke_width": sub_stroke_w, "text_color": sub_text_color, "stroke_color": sub_stroke_color,
-        "bg_enabled": sub_bg_on, "bg_color": sub_bg_color, "bg_opacity": sub_bg_op,
-        "bg_radius": sub_bg_radius, "bold": sub_bold, "uppercase": sub_upper, "shadow": sub_shadow,
+        "y_pct": sub_y_pct,
+        "align": sub_align,
+        "animation": sub_anim,
+        "font_size": sub_font_size,
+        "max_width_pct": sub_max_w,
+        "line_spacing": sub_line_sp,
+        "stroke_width": sub_stroke_w,
+        "text_color": sub_text_color,
+        "stroke_color": sub_stroke_color,
+        "bg_enabled": sub_bg_on,
+        "bg_color": sub_bg_color,
+        "bg_opacity": sub_bg_op,
+        "bg_radius": sub_bg_radius,
+        "bold": sub_bold,
+        "uppercase": sub_upper,
+        "shadow": sub_shadow,
+        "chunk_sub": chunk_sub_chk,
+        "words_per_chunk": words_per_chunk,
     }
 
 with t_wm:
@@ -445,7 +511,11 @@ with t_wm:
         wt4.slider("Viền WM", 0, 4, step=1, key="rmx_wm_stroke")
     elif wm_type == "Ảnh Logo":
         wl1, wl2 = st.columns([2, 1])
-        wm_logo_up = wl1.file_uploader("Tải ảnh logo (.png nền trong suốt, <= 2MB để lưu được vào Preset)", type=["png", "jpg", "jpeg", "webp"], key="remix_wm_logo")
+        wm_logo_up = wl1.file_uploader(
+            "Tải ảnh logo (.png nền trong suốt, <= 2MB để lưu được vào Preset)",
+            type=["png", "jpg", "jpeg", "webp"],
+            key="remix_wm_logo",
+        )
         wl2.slider("Chiều rộng logo (% khung)", 8, 55, step=2, key="rmx_wm_logo_w")
         if wm_logo_up is not None:
             wm_logo_bytes = wm_logo_up.getvalue()
@@ -486,20 +556,41 @@ with t_wm:
     }
 
 with t_vid:
-    vi1, vi2 = st.columns(2)
-    reframe_mode = vi1.selectbox(
-        "Khung hình 9:16",
-        REFRAME_MODES,
-        format_func=lambda x: "Tràn khung (Crop)" if x == "crop" else "Nền mờ (Blur)",
-        key="rmx_reframe_mode",
-    )
-    fade_sec = float(vi2.slider("Chuyển cảnh mượt (giây)", 0.0, 0.6, step=0.05, key="rmx_fade_sec"))
+    _layout_labels = {
+        "crop": "Tràn khung (Crop)",
+        "blur": "Nền mờ (Blur)",
+        "card": "Khung thẻ bo góc (Mới)",
+    }
+    vi1, vi2, vi3 = st.columns(3)
+    reframe_mode = vi1.selectbox("Bố cục khung 9:16", REFRAME_MODES, format_func=lambda x: _layout_labels.get(x, x), key="rmx_reframe_mode")
+    shuffle_mode = vi2.selectbox("Cách sắp xếp phân cảnh", SHUFFLE_MODES, key="rmx_shuffle_mode")
+    transition_mode = vi3.selectbox("Kiểu chuyển cảnh", TRANSITION_MODES, key="rmx_transition_mode")
+
+    vi4, vi5 = st.columns(2)
+    color_preset = vi4.selectbox("Tông màu (dao động nhẹ ±3%)", COLOR_PRESETS, key="rmx_color_preset")
+    fade_sec = float(vi5.slider("Độ dài Crossfade (khi dùng mờ dần)", 0.0, 0.5, step=0.05, key="rmx_fade_sec"))
+
     b1, b2, b3, b4 = st.columns(4)
-    shuffle_chk = b1.checkbox("Đảo thứ tự phân đoạn", key="rmx_shuffle")
-    mirror_chk = b2.checkbox("Lật gương nhẹ (Mirror)", key="rmx_mirror")
-    grade_chk = b3.checkbox("Tự chỉnh màu mới", key="rmx_grade")
-    zoom_chk = b4.checkbox("Zoom chuyển động mượt", key="rmx_zoom")
-    st.caption("Mẹo: Nếu chỉ muốn ghép sub/watermark vào video đã dựng sẵn (giữ nguyên hình), bỏ tick cả 4 ô trên và kéo Chuyển cảnh về 0.0.")
+    scene_detect_chk = b1.checkbox("Cắt theo cảnh thật (FFmpeg)", key="rmx_use_scene_detect")
+    zoom_chk = b2.checkbox("Camera Motion đa dạng", key="rmx_zoom")
+    mirror_chk = b3.checkbox("Lật gương (chú ý chữ/nhãn)", key="rmx_mirror")
+    cover_old_sub_chk = b4.checkbox("Làm mờ che sub cứng cũ", key="rmx_cover_old_sub")
+
+    shuffle_chk = shuffle_mode != "Giữ nguyên thứ tự"
+    grade_chk = color_preset != "Giữ màu gốc"
+
+    hook_title = st.text_input(
+        "Tiêu đề Hook cố định phía trên (tuỳ chọn, đẹp nhất với Khung thẻ bo góc)",
+        placeholder="VD: Mẹo dùng cực bền ít ai biết!",
+        key="rmx_hook_title",
+    )
+    old_sub_band = (72, 88)
+    if cover_old_sub_chk:
+        ob1, ob2 = st.columns(2)
+        y_st = int(ob1.slider("Vùng mờ sub cũ – Từ Y (%)", 50, 92, step=1, key="rmx_old_sub_y_start"))
+        y_en = int(ob2.slider("Vùng mờ sub cũ – Đến Y (%)", 55, 98, step=1, key="rmx_old_sub_y_end"))
+        old_sub_band = (y_st, y_en)
+    st.caption("Khi bật TTS, thời lượng từng cảnh tự khớp 1–1 theo độ dài thật của câu đọc và tự xóa sạch metadata gốc.")
 
 # --- Thanh Luu / Xuat / Nhap Preset ---
 with st.container(border=True):
@@ -529,7 +620,11 @@ with st.container(border=True):
             st.warning(str(e))
 
     ex1, ex2, ex3 = st.columns([1.2, 1.2, 2.0])
-    cur_export_bytes = export_preset_json(save_name or active_p_name or "remix_preset", _collect_current_preset(wm_logo_bytes if wm_type == "Ảnh Logo" else None), save_owner)
+    cur_export_bytes = export_preset_json(
+        save_name or active_p_name or "remix_preset",
+        _collect_current_preset(wm_logo_bytes if wm_type == "Ảnh Logo" else None),
+        save_owner,
+    )
     ex1.download_button(
         "⬇️ Xuất file .json (backup)",
         data=cur_export_bytes,
@@ -559,12 +654,31 @@ with st.container(border=True):
 with st.expander("👁️ Xem trước bố cục Sub & Watermark (9:16) trước khi render", expanded=False):
     pv_t = st.slider("Kéo thử thời điểm (giây) để xem Watermark di chuyển", 0.0, 15.0, 2.0, 0.5)
     sample_sub = st.session_state.get("remix_sub_0") or "Ví dụ phụ đề mới hiển thị cực rõ trên khung dọc 9:16!"
-    st.image(render_style_preview_png(sample_sub, sub_cfg=sub_cfg, wm_cfg=wm_cfg, burn_sub=burn_sub_chk, t_preview=pv_t), caption="Khung nét đứt mô phỏng vị trí nút TikTok/Reels", width=300)
+    prev_bytes = render_style_preview_png(
+        sample_sub,
+        sub_cfg=sub_cfg,
+        wm_cfg=wm_cfg,
+        burn_sub=burn_sub_chk,
+        t_preview=pv_t,
+        reframe_mode=reframe_mode,
+        hook_title=hook_title,
+        cover_old_sub=cover_old_sub_chk,
+        old_sub_band=old_sub_band,
+    )
+    st.image(prev_bytes, caption="Khung nét đứt mô phỏng vị trí nút TikTok/Reels", width=300)
 
 st.markdown("---")
 btn_col1, btn_col2 = st.columns([2, 1])
-run_auto_all = btn_col1.button("🚀 Auto Remix Từ A→Z (Tự lấy sub → Chia phân cảnh → Xuất video luôn)", type="primary", use_container_width=True)
-run_sub_only = btn_col2.button("✨ Chỉ tạo & xem trước Sub", type="secondary", use_container_width=True)
+run_auto_all = btn_col1.button(
+    "🚀 Auto Remix Từ A→Z (Tự lấy sub mới → Đồng bộ cảnh → Xuất video)",
+    type="primary",
+    use_container_width=True,
+)
+run_sub_only = btn_col2.button(
+    "✨ Chỉ tạo & xem trước Sub mới",
+    type="secondary",
+    use_container_width=True,
+)
 
 
 def _write_bgm_temp(work_dir: Path) -> Path | None:
@@ -573,6 +687,40 @@ def _write_bgm_temp(work_dir: Path) -> Path | None:
     bp = work_dir / f"bgm{selected_bgm_ext}"
     bp.write_bytes(selected_bgm_bytes)
     return bp
+
+
+def _render_remix(v_paths: list[Path], subs_list: list[str], work_dir: Path) -> Path:
+    out_file = ROOT_DIR / "studio_all_in_one" / "output" / f"remix_ai_{int(time.time())}.mp4"
+    return remix_videos_auto(
+        video_paths=v_paths,
+        new_subs=subs_list,
+        out_mp4=out_file,
+        target_duration_sec=float(target_sec),
+        num_segments=num_segs,
+        shuffle_segments=shuffle_chk,
+        shuffle_mode=shuffle_mode,
+        use_scene_detect=scene_detect_chk,
+        mirror_flip=mirror_chk,
+        auto_grade=grade_chk,
+        color_preset=color_preset,
+        zoom_effect=zoom_chk,
+        reframe_mode=reframe_mode,
+        transition_mode=transition_mode,
+        fade_sec=fade_sec,
+        cover_old_sub=cover_old_sub_chk,
+        old_sub_band=old_sub_band,
+        hook_title=hook_title,
+        burn_sub=burn_sub_chk,
+        enable_tts=tts_chk,
+        voice_label=voice_pick,
+        speed_pct=speed_pct,
+        pitch_hz=pitch_hz,
+        sub_cfg=sub_cfg,
+        wm_cfg=wm_cfg,
+        bgm_path=_write_bgm_temp(work_dir),
+        bgm_volume=bgm_vol,
+        out_size=(720, 1280),
+    )
 
 
 if run_auto_all:
@@ -585,25 +733,16 @@ if run_auto_all:
                 v_paths = _save_uploaded_videos(uploaded_videos, w, prefix="auto")
                 with st.spinner("1/2 Đang tách tiếng gốc & nhờ Gemini tạo sub + caption mới..."):
                     aud_mp3 = extract_combined_audio_mp3(v_paths, w / "combined.mp3", max_sec=90)
-                    result = transcribe_and_rewrite_subs(aud_mp3, gem_key, style_pick, num_segs, extra_note)
+                    result = _run_gemini_rewrite(aud_mp3, gem_key, style_pick, num_segs, extra_note, similarity_pct)
                 st.session_state["remix_ai_data"] = result
                 subs_gen = result.get("subs") or []
                 _sync_subs_to_state(subs_gen, num_segs)
-                src_lbl = result.get("source", "")
+                src_lbl = str(result.get("source", ""))
                 if src_lbl.startswith("Fallback"):
                     st.warning(f"Chưa gọi được Gemini API nên tạm dừng dựng video: {src_lbl}")
                 else:
-                    with st.spinner(f"2/2 Đã tạo sub bằng `{src_lbl}` — đang dựng video với sub, giọng đọc, BGM & watermark..."):
-                        out_file = ROOT_DIR / "studio_all_in_one" / "output" / f"remix_ai_{int(time.time())}.mp4"
-                        remix_videos_auto(
-                            video_paths=v_paths, new_subs=subs_gen[:num_segs], out_mp4=out_file,
-                            target_duration_sec=float(target_sec), num_segments=num_segs,
-                            shuffle_segments=shuffle_chk, mirror_flip=mirror_chk, auto_grade=grade_chk,
-                            zoom_effect=zoom_chk, reframe_mode=reframe_mode, fade_sec=fade_sec,
-                            burn_sub=burn_sub_chk, enable_tts=tts_chk, voice_label=voice_pick,
-                            speed_pct=speed_pct, pitch_hz=pitch_hz, sub_cfg=sub_cfg, wm_cfg=wm_cfg,
-                            bgm_path=_write_bgm_temp(w), bgm_volume=bgm_vol, out_size=(720, 1280),
-                        )
+                    with st.spinner(f"2/2 Đã tạo sub bằng `{src_lbl}` — đang đồng bộ TTS 1–1, cắt cảnh & xuất video..."):
+                        out_file = _render_remix(v_paths, subs_gen[:num_segs], w)
                     st.session_state["remix_last_mp4"] = str(out_file)
                     st.success(f"Hoàn tất! Đã tạo sub bằng `{src_lbl}` và tự động xuất video mới.")
         except Exception as e:
@@ -618,10 +757,10 @@ if run_sub_only:
                 w = Path(td)
                 v_paths = _save_uploaded_videos(uploaded_videos, w, prefix="scan")
                 aud_mp3 = extract_combined_audio_mp3(v_paths, w / "combined.mp3", max_sec=90)
-                result = transcribe_and_rewrite_subs(aud_mp3, gem_key, style_pick, num_segs, extra_note)
+                result = _run_gemini_rewrite(aud_mp3, gem_key, style_pick, num_segs, extra_note, similarity_pct)
         st.session_state["remix_ai_data"] = result
         _sync_subs_to_state(result.get("subs") or [], num_segs)
-        src_lbl = result.get("source", "")
+        src_lbl = str(result.get("source", ""))
         if src_lbl.startswith("Fallback"):
             st.warning(f"Chưa gọi được Gemini API — đang dùng mẫu dự phòng: {src_lbl}")
         else:
@@ -644,26 +783,20 @@ with st.expander("✏️ Xem / Sửa sub từng phân cảnh (đã tự điền 
             st.session_state[k] = default_subs[i].strip() if i < len(default_subs) else ""
         edited_subs.append(cols_sub[i % 2].text_input(f"Sub phân đoạn {i + 1}", key=k))
 
-    if st.button("🎬 Dựng lại video theo sub & tùy biến hiện tại", use_container_width=True):
+    if st.button("🎬 Dựng lại video (giữ nguyên sub đang hiện — không gọi AI viết lại)", use_container_width=True):
         if not uploaded_videos:
             st.error("Vui lòng tải lên ít nhất 1 video gốc ở trên.")
         else:
             try:
-                final_subs = [(edited_subs[i].strip() or (default_subs[i].strip() if i < len(default_subs) else "")) for i in range(num_segs)]
-                with st.spinner("Đang dựng lại video với sub, giọng đọc, BGM & watermark đã chỉnh..."):
+                final_subs = [
+                    (edited_subs[i].strip() or (default_subs[i].strip() if i < len(default_subs) else ""))
+                    for i in range(num_segs)
+                ]
+                with st.spinner("Đang dựng lại video theo sub & tùy biến hiện tại..."):
                     with tempfile.TemporaryDirectory(prefix="remix_build_") as td:
                         w = Path(td)
                         v_paths = _save_uploaded_videos(uploaded_videos, w, prefix="src")
-                        out_file = ROOT_DIR / "studio_all_in_one" / "output" / f"remix_ai_{int(time.time())}.mp4"
-                        remix_videos_auto(
-                            video_paths=v_paths, new_subs=final_subs, out_mp4=out_file,
-                            target_duration_sec=float(target_sec), num_segments=num_segs,
-                            shuffle_segments=shuffle_chk, mirror_flip=mirror_chk, auto_grade=grade_chk,
-                            zoom_effect=zoom_chk, reframe_mode=reframe_mode, fade_sec=fade_sec,
-                            burn_sub=burn_sub_chk, enable_tts=tts_chk, voice_label=voice_pick,
-                            speed_pct=speed_pct, pitch_hz=pitch_hz, sub_cfg=sub_cfg, wm_cfg=wm_cfg,
-                            bgm_path=_write_bgm_temp(w), bgm_volume=bgm_vol, out_size=(720, 1280),
-                        )
+                        out_file = _render_remix(v_paths, final_subs, w)
                 st.session_state["remix_last_mp4"] = str(out_file)
                 st.success("Đã dựng lại video thành công!")
             except Exception as e:
@@ -675,4 +808,10 @@ if last_mp4 and Path(last_mp4).exists():
     st.subheader("🎥 Video mới đã xuất")
     data_b = Path(last_mp4).read_bytes()
     st.video(data_b)
-    st.download_button("⬇️ Tải video mới (.mp4)", data=data_b, file_name=Path(last_mp4).name, mime="video/mp4", use_container_width=True)
+    st.download_button(
+        "⬇️ Tải video mới (.mp4)",
+        data=data_b,
+        file_name=Path(last_mp4).name,
+        mime="video/mp4",
+        use_container_width=True,
+    )

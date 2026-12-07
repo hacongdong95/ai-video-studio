@@ -2,15 +2,17 @@ import base64
 import json
 import math
 import random
+import re
 import subprocess
 import tempfile
+import wave
 from io import BytesIO
 from pathlib import Path
 from typing import Any, Optional
 
 import numpy as np
 import requests
-from moviepy import AudioFileClip, VideoClip, VideoFileClip, concatenate_videoclips, vfx
+from moviepy import AudioFileClip, CompositeVideoClip, VideoClip, VideoFileClip, vfx
 from PIL import Image, ImageDraw, ImageEnhance, ImageFilter, ImageFont, ImageOps
 
 from core.config import FFMPEG
@@ -22,6 +24,15 @@ REWRITE_STYLES = [
     "Ngắn gọn, đánh thẳng Hook & Chốt đơn",
     "Kể chuyện tự nhiên, cuốn hút",
     "Chuyên nghiệp, súc tích rõ ràng",
+]
+
+VARIATION_ANGLES = [
+    "Mở đầu bằng một câu hỏi gợi tò mò, giọng văn đời thường như nói chuyện với bạn bè",
+    "Mở đầu bằng trải nghiệm thực tế ('dùng thử mới thấy...'), nhấn điểm bất ngờ",
+    "Mở đầu đánh thẳng vào vấn đề/nỗi đau người xem hay gặp rồi đưa giải pháp",
+    "Mở đầu kiểu bật mí mẹo nhỏ ít người để ý, nhịp câu nhanh gọn",
+    "Mở đầu so sánh nhẹ giữa cách cũ và cách mới, chốt câu tự nhiên không quá quảng cáo",
+    "Mở đầu bằng cảm xúc hào hứng ngắn gọn, tập trung vào 1–2 chi tiết đắt giá nhất",
 ]
 
 SUB_POS_PRESETS = {
@@ -46,6 +57,30 @@ WM_MODES = [
     "Tùy chỉnh (X%, Y%)",
 ]
 
+SHUFFLE_MODES = [
+    "Khóa Đầu & Cuối (Smart)",
+    "Giữ nguyên thứ tự",
+    "Đảo toàn bộ (Ngẫu nhiên)",
+]
+
+COLOR_PRESETS = [
+    "Ngẫu nhiên tự nhiên",
+    "Ấm nắng sáng",
+    "Trong trẻo Hàn Quốc",
+    "Tương phản sắc nét",
+    "Film nhẹ",
+    "Giữ màu gốc",
+]
+
+TRANSITION_MODES = [
+    "Tự động xen kẽ",
+    "Cut cứng (Nhanh)",
+    "Flash trắng nhẹ",
+    "Mờ dần (Crossfade)",
+]
+
+MOTION_TYPES = ["zoom_in", "zoom_out", "pan_lr", "pan_rl", "tilt_zoom"]
+
 
 def _hex_to_rgba(hex_color: str, alpha: int = 255) -> tuple[int, int, int, int]:
     h = (hex_color or "#FFFFFF").strip().lstrip("#")
@@ -67,8 +102,44 @@ def _paste_rgba_clipped(base_rgba: Image.Image, patch_rgba: Image.Image, x: int,
     h = min(ph - src_y0, bh - dst_y0)
     if w <= 0 or h <= 0:
         return
-    sub = patch_rgba.crop((src_x0, src_y0, src_x0 + w, src_y0 + h))
-    base_rgba.alpha_composite(sub, dest=(dst_x0, dst_y0))
+    base_rgba.alpha_composite(patch_rgba.crop((src_x0, src_y0, src_x0 + w, src_y0 + h)), dest=(dst_x0, dst_y0))
+
+
+def _probe_wav_duration(wav_path: Path) -> float:
+    try:
+        with wave.open(str(wav_path), "rb") as wf:
+            rate = wf.getframerate()
+            if rate > 0:
+                return wf.getnframes() / float(rate)
+    except Exception:
+        pass
+    return 0.0
+
+
+def _detect_scene_cuts(video_path: Path, total_dur: float, threshold: float = 0.28) -> list[tuple[float, float]]:
+    """Dung FFmpeg phat hien diem chuyen canh that de khong cat ngang dong tac."""
+    if total_dur < 1.5:
+        return [(0.0, total_dur)]
+    try:
+        res = subprocess.run(
+            [
+                FFMPEG, "-hide_banner", "-i", str(video_path),
+                "-vf", f"select='gt(scene,{threshold})',showinfo",
+                "-f", "null", "-",
+            ],
+            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=25,
+        )
+        pts = sorted({float(m) for m in re.findall(r"pts_time:(\d+(?:\.\d+)?)", res.stderr or "")})
+        cuts = [0.0]
+        for t in pts:
+            if t - cuts[-1] >= 1.1 and total_dur - t >= 0.8:
+                cuts.append(t)
+        cuts.append(total_dur)
+        if len(cuts) >= 3:
+            return [(cuts[i], cuts[i + 1]) for i in range(len(cuts) - 1)]
+    except Exception:
+        pass
+    return []
 
 
 def extract_combined_audio_mp3(video_paths: list[Path], out_mp3: Path, max_sec: int = 90) -> Optional[Path]:
@@ -136,8 +207,13 @@ def transcribe_and_rewrite_subs(
     rewrite_style: str = "Trẻ trung, bắt trend TikTok/Reels",
     num_segments: int = 4,
     extra_note: str = "",
+    similarity_pct: int = 60,
+    previous_subs: Optional[list[list[str]]] = None,
 ) -> dict:
+    """Nghe am thanh video goc bang Gemini, viet lai sub moi (mac dinh giu ~60% y goc) va ne cac ban da tao."""
     n = max(2, min(10, int(num_segments)))
+    sim = max(30, min(90, int(similarity_pct)))
+    diff = 100 - sim
     fallback = {
         "original_transcript": "(Chưa tách được lời thoại gốc hoặc chưa nhập Gemini API Key.)",
         "caption": "Video phiên bản mới cực cuốn, xem hết để không bỏ lỡ nhé! ✨ #reels #tiktok #xuhuong",
@@ -154,27 +230,50 @@ def transcribe_and_rewrite_subs(
     if audio_mp3 is not None and audio_mp3.exists() and audio_mp3.stat().st_size <= 14 * 1024 * 1024:
         b64_aud = base64.b64encode(audio_mp3.read_bytes()).decode("ascii")
         parts.append({"inline_data": {"mime_type": "audio/mpeg", "data": b64_aud}})
-        source_desc = "Dựa trên âm thanh video gốc đính kèm, hãy chép lại nội dung gốc (original_transcript), sau đó viết lại hoàn toàn mới."
+        source_desc = "Dựa trên âm thanh video gốc đính kèm, hãy chép lại lời thoại gốc (original_transcript), sau đó viết lại bản mới."
     else:
         source_desc = "Video gốc không có lời thoại rõ ràng. Hãy tạo kịch bản mới dựa trên ghi chú người dùng."
 
+    angle = random.choice(VARIATION_ANGLES)
+    seed_tag = random.randint(1000, 9999)
+
+    avoid_block = ""
+    if previous_subs:
+        recent = [s for s in previous_subs[-3:] if s]
+        if recent:
+            lines = [
+                f"  - Bản cũ #{idx_r}: " + " | ".join(str(x).strip() for x in sub_set if str(x).strip())
+                for idx_r, sub_set in enumerate(recent, 1)
+                if any(str(x).strip() for x in sub_set)
+            ]
+            if lines:
+                avoid_block = (
+                    "\nQUAN TRỌNG — Các bản sub đã tạo ở những lần bấm trước (BẮT BUỘC viết khác đi, "
+                    "không dùng lại cùng câu mở đầu, không lặp nguyên văn):\n" + "\n".join(lines)
+                )
+
     prompt = f"""
-Bạn là biên tập viên video ngắn (TikTok/Reels).
+Bạn là biên tập viên video ngắn (TikTok/Reels). Mã biến thể: #{seed_tag}.
 {source_desc}
 Phong cách viết lại: "{rewrite_style}".
-Ghi chú thêm của người dùng: "{extra_note or 'Giữ đúng ý chính nhưng đổi cách diễn đạt tự nhiên, mới mẻ, không trùng câu chữ cũ'}".
-Số phân đoạn phụ đề (sub) cần chia: đúng {n} câu ngắn gọn, khớp nhịp đọc nhanh.
+Hướng biến tấu cho lần này: {angle}.
+Mức độ giống bản gốc: khoảng {sim}% (giữ đúng ~{sim}% ý chính, thông tin cốt lõi và tên sản phẩm; BIẾN ĐỔI khoảng {diff}% cách diễn đạt, từ ngữ, cấu trúc câu, câu hook mở đầu và câu chốt).
+KHÔNG chép nguyên văn câu cũ, KHÔNG dùng văn mẫu sáo rỗng lặp đi lặp lại.
+Bố cục {n} phân đoạn: Câu 1 là Hook mở đầu ngắn gọn, các câu giữa là trải nghiệm/lợi ích, câu cuối là chốt gọn tự nhiên.
+Ghi chú thêm của người dùng: "{extra_note or 'Tự nhiên, dễ nghe khi đọc TTS'}".
+Số phân đoạn phụ đề (sub) cần chia: đúng {n} câu ngắn gọn, khớp nhịp đọc nhanh.{avoid_block}
 
 Trả về duy nhất JSON hợp lệ theo cấu trúc:
 {{
   "original_transcript": "Nội dung lời thoại gốc nghe được từ video",
-  "caption": "1 caption tiếng Việt mới mẻ kèm 4-6 hashtag để đăng ngay",
+  "caption": "1 caption tiếng Việt mới mẻ kèm 4-6 hashtag để đăng ngay (khác các lần trước)",
   "subs": ["Câu sub mới 1", "Câu sub mới 2", "... đúng {n} phần tử"]
 }}
 Không dùng markdown codeblock, chỉ trả về JSON thuần túy.
 """.strip()
     parts.append({"text": prompt})
 
+    temp = round(min(1.15, max(0.55, 1.45 - sim / 120.0)), 2)
     errors: list[str] = []
     for model_name in _list_available_gemini_models(key):
         try:
@@ -183,7 +282,7 @@ Không dùng markdown codeblock, chỉ trả về JSON thuần túy.
                 url,
                 json={
                     "contents": [{"role": "user", "parts": parts}],
-                    "generationConfig": {"temperature": 0.75, "responseMimeType": "application/json"},
+                    "generationConfig": {"temperature": temp, "topP": 0.95, "responseMimeType": "application/json"},
                 },
                 timeout=90,
             )
@@ -205,7 +304,7 @@ Không dùng markdown codeblock, chỉ trả về JSON thuần túy.
                             "original_transcript": str(data.get("original_transcript") or "").strip(),
                             "caption": str(data.get("caption") or fallback["caption"]).strip(),
                             "subs": subs[:n],
-                            "source": model_name,
+                            "source": f"{model_name} (giống ~{sim}% | #{seed_tag})",
                         }
                 errors.append(f"{model_name}: JSON không hợp lệ")
             else:
@@ -247,6 +346,30 @@ def _load_font(size: int, style: str = "bold") -> ImageFont.FreeTypeFont | Image
     return ImageFont.load_default()
 
 
+def _split_sub_chunks(text: str, words_per_chunk: int = 5) -> list[str]:
+    """Ngat cau dai thanh cum ngan 4-6 tu kieu TikTok/Reels de khop nhip doc."""
+    words = (text or "").strip().split()
+    if not words:
+        return []
+    k = max(3, min(10, int(words_per_chunk)))
+    if len(words) <= k + 1:
+        return [" ".join(words)]
+    chunks: list[str] = []
+    cur: list[str] = []
+    for w in words:
+        cur.append(w)
+        ends_pause = w.endswith((",", ".", "!", "?", ";", ":"))
+        if len(cur) >= k or (ends_pause and len(cur) >= 3):
+            chunks.append(" ".join(cur))
+            cur = []
+    if cur:
+        if len(cur) <= 2 and chunks:
+            chunks[-1] = chunks[-1] + " " + " ".join(cur)
+        else:
+            chunks.append(" ".join(cur))
+    return chunks
+
+
 def _wrap_lines(draw: ImageDraw.ImageDraw, text: str, font, max_w: int, stroke_w: int = 0) -> list[str]:
     words = text.split()
     if not words:
@@ -278,10 +401,10 @@ def _draw_sub_styled(base_rgba: Image.Image, text: str, sub_cfg: dict[str, Any],
     anim = str(sub_cfg.get("animation", "Tĩnh"))
 
     alpha_mul, scale_mul = 1.0, 1.0
-    if "Fade" in anim and t_local < 0.30:
-        alpha_mul = max(0.05, t_local / 0.30)
-    elif "Pop" in anim and t_local < 0.22:
-        scale_mul = 0.85 + 0.15 * math.sin((t_local / 0.22) * math.pi * 0.5)
+    if "Fade" in anim and t_local < 0.24:
+        alpha_mul = max(0.08, t_local / 0.24)
+    elif "Pop" in anim and t_local < 0.18:
+        scale_mul = 0.86 + 0.14 * math.sin((t_local / 0.18) * math.pi * 0.5)
 
     eff_size = max(14, int(font_size * scale_mul))
     font = _load_font(eff_size, style=font_style)
@@ -295,27 +418,27 @@ def _draw_sub_styled(base_rgba: Image.Image, text: str, sub_cfg: dict[str, Any],
         return
 
     lh = max(eff_size + 4, int(eff_size * float(sub_cfg.get("line_spacing", 1.28))))
-    widths = [draw.textbbox((0, 0), ln, font=font, stroke_width=stroke_w)[2] - draw.textbbox((0, 0), ln, font=font, stroke_width=stroke_w)[0] for ln in lines]
+    widths = [
+        draw.textbbox((0, 0), ln, font=font, stroke_width=stroke_w)[2]
+        - draw.textbbox((0, 0), ln, font=font, stroke_width=stroke_w)[0]
+        for ln in lines
+    ]
     pad_x, pad_y = 22, 14
     box_w = min(ow - 24, max(widths) + pad_x * 2)
     box_h = lh * len(lines) + pad_y * 2
 
     align = str(sub_cfg.get("align", "Giữa"))
-    if align == "Trái":
-        bx0 = 28
-    elif align == "Phải":
-        bx0 = max(28, ow - 28 - box_w)
-    else:
-        bx0 = (ow - box_w) // 2
-
+    bx0 = 28 if align == "Trái" else (max(28, ow - 28 - box_w) if align == "Phải" else (ow - box_w) // 2)
     y_pct = max(6, min(94, int(sub_cfg.get("y_pct", 76))))
     by0 = max(12, min(oh - box_h - 12, int(oh * y_pct / 100.0) - box_h // 2))
 
     if sub_cfg.get("bg_enabled", True):
         bg_alpha = int(255 * (max(0, min(100, int(sub_cfg.get("bg_opacity", 72)))) / 100.0) * alpha_mul)
-        bg_rgba = _hex_to_rgba(str(sub_cfg.get("bg_color", "#0E0E12")), bg_alpha)
-        radius = max(0, min(40, int(sub_cfg.get("bg_radius", 16))))
-        draw.rounded_rectangle([(bx0, by0), (bx0 + box_w, by0 + box_h)], radius=radius, fill=bg_rgba)
+        draw.rounded_rectangle(
+            [(bx0, by0), (bx0 + box_w, by0 + box_h)],
+            radius=max(0, min(40, int(sub_cfg.get("bg_radius", 16)))),
+            fill=_hex_to_rgba(str(sub_cfg.get("bg_color", "#0E0E12")), bg_alpha),
+        )
 
     text_alpha = int(255 * alpha_mul)
     txt_rgba = _hex_to_rgba(str(sub_cfg.get("text_color", "#FFF59B")), text_alpha)
@@ -332,6 +455,65 @@ def _draw_sub_styled(base_rgba: Image.Image, text: str, sub_cfg: dict[str, Any],
         y_cur += lh
 
     base_rgba.alpha_composite(ov)
+
+
+def _draw_hook_banner(base_rgba: Image.Image, title: str) -> None:
+    txt = (title or "").strip()
+    if not txt:
+        return
+    ow, oh = base_rgba.size
+    font = _load_font(30, style="bold")
+    ov = Image.new("RGBA", (ow, oh), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(ov)
+    lines = _wrap_lines(draw, txt.upper(), font, int(ow * 0.84), stroke_w=1)[:2]
+    if not lines:
+        return
+    lh = 38
+    bh = lh * len(lines) + 22
+    bw = min(ow - 44, max(draw.textbbox((0, 0), ln, font=font)[2] - draw.textbbox((0, 0), ln, font=font)[0] for ln in lines) + 44)
+    bx0, by0 = (ow - bw) // 2, int(oh * 0.055)
+    draw.rounded_rectangle([(bx0, by0), (bx0 + bw, by0 + bh)], radius=18, fill=(255, 224, 92, 238))
+    y = by0 + 11
+    for ln in lines:
+        bb = draw.textbbox((0, 0), ln, font=font)
+        draw.text(((ow - (bb[2] - bb[0])) // 2, y), ln, font=font, fill=(18, 18, 22, 255))
+        y += lh
+    base_rgba.alpha_composite(ov)
+
+
+def _blur_old_sub_band(img_rgb: Image.Image, y_start_pct: int = 72, y_end_pct: int = 88) -> Image.Image:
+    ow, oh = img_rgb.size
+    y0 = max(0, min(oh - 8, int(oh * min(y_start_pct, y_end_pct) / 100.0)))
+    y1 = max(y0 + 8, min(oh, int(oh * max(y_start_pct, y_end_pct) / 100.0)))
+    band = img_rgb.crop((0, y0, ow, y1)).filter(ImageFilter.GaussianBlur(18))
+    band = Image.eval(band, lambda v: int(v * 0.72))
+    out = img_rgb.copy()
+    out.paste(band, (0, y0))
+    return out
+
+
+def _apply_color_grade(img: Image.Image, preset: str, factors: tuple[float, float, float]) -> Image.Image:
+    if preset == "Giữ màu gốc":
+        return img
+    c_f, s_f, b_f = factors
+    img = ImageEnhance.Contrast(img).enhance(c_f)
+    img = ImageEnhance.Color(img).enhance(s_f)
+    img = ImageEnhance.Brightness(img).enhance(b_f)
+    return img
+
+
+def _pick_grade_factors(preset: str, rng: random.Random) -> tuple[float, float, float]:
+    table = {
+        "Ấm nắng sáng": (1.05, 1.12, 1.04),
+        "Trong trẻo Hàn Quốc": (1.02, 0.96, 1.06),
+        "Tương phản sắc nét": (1.12, 1.08, 1.00),
+        "Film nhẹ": (1.06, 0.90, 0.98),
+    }
+    if preset == "Ngẫu nhiên tự nhiên":
+        base = rng.choice(list(table.values()))
+    else:
+        base = table.get(preset, (1.0, 1.0, 1.0))
+    return tuple(round(v * rng.uniform(0.97, 1.03), 3) for v in base)  # type: ignore[return-value]
 
 
 def _prepare_watermark_patch(wm_cfg: dict[str, Any], out_size: tuple[int, int]) -> Optional[Image.Image]:
@@ -369,8 +551,7 @@ def _prepare_watermark_patch(wm_cfg: dict[str, Any], out_size: tuple[int, int]) 
         a_val = int(255 * alpha_scale)
         dp.text(
             (8 - bb[0], 7 - bb[1]),
-            wm_text,
-            font=font,
+            wm_text, font=font,
             fill=_hex_to_rgba(str(wm_cfg.get("color", "#FFFFFF")), a_val),
             stroke_width=stroke_w,
             stroke_fill=_hex_to_rgba("#000000", int(a_val * 0.85)) if stroke_w > 0 else None,
@@ -429,38 +610,76 @@ def _compute_wm_xy(mode: str, t_global: float, seg_idx: int, out_size: tuple[int
     return m, int(max_y - (dist - span_x))
 
 
-def render_style_preview_png(sample_sub: str, sub_cfg: dict[str, Any], wm_cfg: dict[str, Any], burn_sub: bool = True, t_preview: float = 2.0, out_size: tuple[int, int] = (720, 1280)) -> bytes:
-    ow, oh = out_size
-    base = Image.new("RGBA", (ow, oh), (28, 34, 46, 255))
-    d = ImageDraw.Draw(base)
-    for y in range(0, oh, 4):
-        d.rectangle([(0, y), (ow, y + 4)], fill=(int(28 + 38 * y / oh), int(34 + 32 * y / oh), int(52 + 44 * y / oh), 255))
-    d.rectangle([(ow - 105, int(oh * 0.45)), (ow - 12, int(oh * 0.85))], outline=(255, 255, 255, 70), width=2)
-    d.rectangle([(12, int(oh * 0.88)), (ow - 12, oh - 12)], outline=(255, 255, 255, 70), width=2)
-
-    if burn_sub and (sample_sub or "").strip():
-        _draw_sub_styled(base, sample_sub, sub_cfg, t_local=1.0)
-    wm_patch = _prepare_watermark_patch(wm_cfg, out_size)
-    if wm_patch is not None:
-        wx, wy = _compute_wm_xy(str(wm_cfg.get("mode", "Chạy xung quanh viền")), t_preview, 0, out_size, wm_patch.size, wm_cfg)
-        _paste_rgba_clipped(base, wm_patch, wx, wy)
-
-    buf = BytesIO()
-    base.convert("RGB").resize((360, 640), Image.Resampling.LANCZOS).save(buf, format="PNG")
-    return buf.getvalue()
+def _rounded_mask(size: tuple[int, int], radius: int = 28) -> Image.Image:
+    mask = Image.new("L", size, 0)
+    ImageDraw.Draw(mask).rounded_rectangle([(0, 0), (size[0], size[1])], radius=radius, fill=255)
+    return mask
 
 
-def _transform_frame(frame: np.ndarray, out_size: tuple[int, int], reframe_mode: str = "crop", zoom: float = 1.05, mirror: bool = False, auto_grade: bool = True) -> Image.Image:
+def _transform_frame_natural(
+    frame: np.ndarray,
+    out_size: tuple[int, int],
+    prog: float,
+    reframe_mode: str = "crop",
+    motion_type: str = "zoom_in",
+    mirror: bool = False,
+    color_preset: str = "Ngẫu nhiên tự nhiên",
+    grade_factors: tuple[float, float, float] = (1.0, 1.0, 1.0),
+    cover_old_sub: bool = False,
+    old_sub_band: tuple[int, int] = (72, 88),
+    hook_title: str = "",
+) -> Image.Image:
     if frame.ndim == 3 and frame.shape[2] == 4:
         frame = frame[:, :, :3]
     img = Image.fromarray(frame).convert("RGB")
     if mirror:
         img = ImageOps.mirror(img)
-    if auto_grade:
-        img = ImageEnhance.Brightness(ImageEnhance.Color(ImageEnhance.Contrast(img).enhance(1.07)).enhance(1.10)).enhance(1.02)
+    img = _apply_color_grade(img, color_preset, grade_factors)
+
+    # Tinh zoom & pan tu nhien theo motion_type
+    p = min(max(prog, 0.0), 1.0)
+    pan_x, pan_y, zoom = 0.0, 0.0, 1.0
+    if motion_type == "zoom_in":
+        zoom = 1.03 + 0.08 * p
+    elif motion_type == "zoom_out":
+        zoom = 1.11 - 0.08 * p
+    elif motion_type == "pan_lr":
+        zoom = 1.10
+        pan_x = -0.5 + p
+    elif motion_type == "pan_rl":
+        zoom = 1.10
+        pan_x = 0.5 - p
+    elif motion_type == "tilt_zoom":
+        zoom = 1.08 + 0.04 * p
+        img = img.rotate(-1.0 + 2.0 * p, resample=Image.Resampling.BILINEAR)
 
     ow, oh = out_size
     iw, ih = img.size
+
+    if reframe_mode == "card":
+        bg_s = max(ow / iw, oh / ih) * 1.08
+        bg = img.resize((max(1, int(iw * bg_s)), max(1, int(ih * bg_s))), Image.Resampling.BILINEAR)
+        bl, bt = max(0, (bg.width - ow) // 2), max(0, (bg.height - oh) // 2)
+        bg = Image.eval(bg.crop((bl, bt, bl + ow, bt + oh)).filter(ImageFilter.GaussianBlur(22)), lambda v: int(v * 0.48))
+
+        cw, ch = int(ow * 0.86), int(oh * 0.66)
+        cs = max(cw / iw, ch / ih) * zoom
+        fg = img.resize((max(1, int(iw * cs)), max(1, int(ih * cs))), Image.Resampling.BILINEAR)
+        ex, ey = max(0, fg.width - cw), max(0, fg.height - ch)
+        fl = int(ex * (0.5 + 0.45 * pan_x))
+        ft = int(ey * (0.5 + 0.45 * pan_y))
+        card = fg.crop((fl, ft, fl + cw, ft + ch))
+        if cover_old_sub:
+            card = _blur_old_sub_band(card, old_sub_band[0], old_sub_band[1])
+        mask = _rounded_mask((cw, ch), radius=30)
+        bg_rgba = bg.convert("RGBA")
+        cx, cy = (ow - cw) // 2, int(oh * 0.17)
+        ImageDraw.Draw(bg_rgba).rounded_rectangle([(cx - 4, cy - 4), (cx + cw + 4, cy + ch + 4)], radius=33, outline=(255, 255, 255, 115), width=3)
+        bg_rgba.paste(card.convert("RGBA"), (cx, cy), mask)
+        if hook_title:
+            _draw_hook_banner(bg_rgba, hook_title)
+        return bg_rgba
+
     if reframe_mode == "blur":
         bg_s = max(ow / iw, oh / ih)
         bg = img.resize((max(1, int(iw * bg_s)), max(1, int(ih * bg_s))), Image.Resampling.BILINEAR)
@@ -472,16 +691,133 @@ def _transform_frame(frame: np.ndarray, out_size: tuple[int, int], reframe_mode:
             fl, ft = max(0, (fg.width - ow) // 2), max(0, (fg.height - oh) // 2)
             fg = fg.crop((fl, ft, min(fg.width, fl + ow), min(fg.height, ft + oh)))
         bg.paste(fg, ((ow - fg.width) // 2, (oh - fg.height) // 2))
-        return bg.convert("RGBA")
+        if cover_old_sub:
+            bg = _blur_old_sub_band(bg, old_sub_band[0], old_sub_band[1])
+        out_rgba = bg.convert("RGBA")
+        if hook_title:
+            _draw_hook_banner(out_rgba, hook_title)
+        return out_rgba
 
     sc = max(ow / iw, oh / ih) * zoom
     rz = img.resize((max(1, int(iw * sc)), max(1, int(ih * sc))), Image.Resampling.BILINEAR)
     if rz.width >= ow and rz.height >= oh:
-        l, t = max(0, (rz.width - ow) // 2), max(0, (rz.height - oh) // 2)
-        return rz.crop((l, t, l + ow, t + oh)).convert("RGBA")
-    out = Image.new("RGB", (ow, oh), (0, 0, 0))
-    out.paste(rz, ((ow - rz.width) // 2, (oh - rz.height) // 2))
-    return out.convert("RGBA")
+        ex, ey = rz.width - ow, rz.height - oh
+        l = max(0, min(ex, int(ex * (0.5 + 0.45 * pan_x))))
+        t = max(0, min(ey, int(ey * (0.5 + 0.45 * pan_y))))
+        out_rgb = rz.crop((l, t, l + ow, t + oh))
+    else:
+        out_rgb = Image.new("RGB", (ow, oh), (0, 0, 0))
+        out_rgb.paste(rz, ((ow - rz.width) // 2, (oh - rz.height) // 2))
+    if cover_old_sub:
+        out_rgb = _blur_old_sub_band(out_rgb, old_sub_band[0], old_sub_band[1])
+    out_rgba = out_rgb.convert("RGBA")
+    if hook_title:
+        _draw_hook_banner(out_rgba, hook_title)
+    return out_rgba
+
+
+def render_style_preview_png(
+    sample_sub: str,
+    sub_cfg: dict[str, Any],
+    wm_cfg: dict[str, Any],
+    burn_sub: bool = True,
+    t_preview: float = 2.0,
+    reframe_mode: str = "crop",
+    hook_title: str = "",
+    cover_old_sub: bool = False,
+    old_sub_band: tuple[int, int] = (72, 88),
+    out_size: tuple[int, int] = (720, 1280),
+) -> bytes:
+    ow, oh = out_size
+    base = Image.new("RGBA", (ow, oh), (28, 34, 46, 255))
+    d = ImageDraw.Draw(base)
+    for y in range(0, oh, 4):
+        d.rectangle([(0, y), (ow, y + 4)], fill=(int(28 + 38 * y / oh), int(34 + 32 * y / oh), int(52 + 44 * y / oh), 255))
+    if reframe_mode == "card":
+        cw, ch = int(ow * 0.86), int(oh * 0.66)
+        cx, cy = (ow - cw) // 2, int(oh * 0.17)
+        d.rounded_rectangle([(cx, cy), (cx + cw, cy + ch)], radius=30, fill=(58, 70, 92, 255), outline=(255, 255, 255, 130), width=3)
+    if cover_old_sub:
+        y0, y1 = int(oh * min(old_sub_band) / 100.0), int(oh * max(old_sub_band) / 100.0)
+        d.rectangle([(0, y0), (ow, y1)], fill=(0, 0, 0, 95))
+    if hook_title:
+        _draw_hook_banner(base, hook_title)
+
+    d.rectangle([(ow - 105, int(oh * 0.45)), (ow - 12, int(oh * 0.85))], outline=(255, 255, 255, 70), width=2)
+    d.rectangle([(12, int(oh * 0.88)), (ow - 12, oh - 12)], outline=(255, 255, 255, 70), width=2)
+
+    if burn_sub and (sample_sub or "").strip():
+        disp = _split_sub_chunks(sample_sub, int(sub_cfg.get("words_per_chunk", 5)))[0] if sub_cfg.get("chunk_sub", True) else sample_sub
+        _draw_sub_styled(base, disp, sub_cfg, t_local=1.0)
+    wm_patch = _prepare_watermark_patch(wm_cfg, out_size)
+    if wm_patch is not None:
+        wx, wy = _compute_wm_xy(str(wm_cfg.get("mode", "Chạy xung quanh viền")), t_preview, 0, out_size, wm_patch.size, wm_cfg)
+        _paste_rgba_clipped(base, wm_patch, wx, wy)
+
+    buf = BytesIO()
+    base.convert("RGB").resize((360, 640), Image.Resampling.LANCZOS).save(buf, format="PNG")
+    return buf.getvalue()
+
+
+def _build_smart_segments(
+    loaded: list[tuple[Path, VideoFileClip]],
+    n_seg: int,
+    use_scene_detect: bool,
+    shuffle_mode: str,
+    rng: random.Random,
+) -> list[tuple[VideoFileClip, float, float]]:
+    raw_pool: list[tuple[VideoFileClip, float, float]] = []
+    for vp, src in loaded:
+        d = float(src.duration or 0.0)
+        detected = _detect_scene_cuts(vp, d, threshold=0.28) if use_scene_detect else []
+        if len(detected) >= 2:
+            for st, en in detected:
+                raw_pool.append((src, st, en))
+        else:
+            per_vid = n_seg if len(loaded) == 1 else max(1, int(np.ceil(n_seg / len(loaded))))
+            step = d / per_vid
+            for i in range(per_vid):
+                raw_pool.append((src, i * step, min(d, (i + 1) * step)))
+
+    if not raw_pool:
+        raise RuntimeError("Không trích xuất được phân đoạn hợp lệ.")
+
+    # Cat tia nhe 5-12% dau/duoi moi canh dai de doi nhip tu nhien
+    trimmed: list[tuple[VideoFileClip, float, float]] = []
+    for src, st, en in raw_pool:
+        span = en - st
+        if span >= 2.2:
+            cut_in = span * rng.uniform(0.04, 0.10)
+            cut_out = span * rng.uniform(0.03, 0.09)
+            trimmed.append((src, st + cut_in, max(st + cut_in + 0.8, en - cut_out)))
+        else:
+            trimmed.append((src, st, en))
+
+    if shuffle_mode == "Đảo toàn bộ (Ngẫu nhiên)" and len(trimmed) > 1:
+        rng.shuffle(trimmed)
+    elif shuffle_mode == "Khóa Đầu & Cuối (Smart)" and len(trimmed) >= 4:
+        head = trimmed[0]
+        tail = trimmed[-1]
+        middle = trimmed[1:-1]
+        rng.shuffle(middle)
+        trimmed = [head] + middle + [tail]
+
+    if len(trimmed) == n_seg:
+        return trimmed
+    if len(trimmed) > n_seg:
+        if shuffle_mode == "Khóa Đầu & Cuối (Smart)" and n_seg >= 2:
+            mid = trimmed[1:-1]
+            need = n_seg - 2
+            idxs = np.linspace(0, len(mid) - 1, need, dtype=int).tolist() if need > 0 else []
+            return [trimmed[0]] + [mid[i] for i in idxs] + [trimmed[-1]]
+        idxs = np.linspace(0, len(trimmed) - 1, n_seg, dtype=int).tolist()
+        return [trimmed[i] for i in idxs]
+
+    # Neu it canh hon n_seg, bo sung tu cac canh giua
+    out = list(trimmed)
+    while len(out) < n_seg:
+        out.insert(max(1, len(out) - 1), trimmed[len(out) % len(trimmed)])
+    return out[:n_seg]
 
 
 def remix_videos_auto(
@@ -491,11 +827,18 @@ def remix_videos_auto(
     target_duration_sec: float = 18.0,
     num_segments: int = 4,
     shuffle_segments: bool = True,
-    mirror_flip: bool = True,
+    shuffle_mode: Optional[str] = None,
+    use_scene_detect: bool = True,
+    mirror_flip: bool = False,
     auto_grade: bool = True,
+    color_preset: str = "Ngẫu nhiên tự nhiên",
     zoom_effect: bool = True,
     reframe_mode: str = "crop",
-    fade_sec: float = 0.30,
+    transition_mode: str = "Tự động xen kẽ",
+    fade_sec: float = 0.25,
+    cover_old_sub: bool = False,
+    old_sub_band: tuple[int, int] = (72, 88),
+    hook_title: str = "",
     burn_sub: bool = True,
     enable_tts: bool = True,
     voice_label: str = "🇻🇳 Hoài My – Nữ miền Nam (Tự nhiên)",
@@ -507,18 +850,28 @@ def remix_videos_auto(
     bgm_volume: float = 0.14,
     out_size: tuple[int, int] = (720, 1280),
 ) -> Path:
+    """Remix dong bo 1-1 giua giong TTS, sub (chia cum 4-6 tu) va canh quay (scene detect + smart shuffle)."""
     valid = [Path(p) for p in video_paths if p and Path(p).exists()]
     if not valid:
         raise ValueError("Vui lòng tải lên ít nhất 1 video gốc.")
 
+    rng = random.Random()
     s_cfg = sub_cfg or {}
     w_cfg = wm_cfg or {"type": "Tắt"}
     wm_patch = _prepare_watermark_patch(w_cfg, out_size)
     wm_mode = str(w_cfg.get("mode", "Chạy xung quanh viền"))
+    chunk_sub = bool(s_cfg.get("chunk_sub", True))
+    words_per_chunk = int(s_cfg.get("words_per_chunk", 5))
+
+    eff_shuffle = shuffle_mode or ("Khóa Đầu & Cuối (Smart)" if shuffle_segments else "Giữ nguyên thứ tự")
+    eff_color = color_preset if auto_grade else "Giữ màu gốc"
+    grade_factors = _pick_grade_factors(eff_color, rng)
+
     n_seg = max(2, min(10, int(num_segments)))
     target_dur = max(6.0, float(target_duration_sec))
+    subs_clean = [(new_subs[i] if i < len(new_subs) else "").strip() for i in range(n_seg)]
 
-    loaded: list[VideoFileClip] = []
+    loaded: list[tuple[Path, VideoFileClip]] = []
     audio_clip: Optional[AudioFileClip] = None
     final_clip = None
 
@@ -528,70 +881,140 @@ def remix_videos_auto(
             for p in valid:
                 vc = VideoFileClip(str(p))
                 if (vc.duration or 0.0) >= 0.5:
-                    loaded.append(vc)
+                    loaded.append((p, vc))
                 else:
                     vc.close()
             if not loaded:
                 raise RuntimeError("Không đọc được video hợp lệ.")
 
-            pool: list[tuple[VideoFileClip, float, float]] = []
-            per_vid = n_seg if len(loaded) == 1 else max(1, int(np.ceil(n_seg / len(loaded))))
-            for src in loaded:
-                d = float(src.duration)
-                step = d / per_vid
-                for i in range(per_vid):
-                    pool.append((src, i * step, min(d, (i + 1) * step)))
+            chosen = _build_smart_segments(loaded, n_seg, use_scene_detect, eff_shuffle, rng)
 
-            if shuffle_segments and len(pool) > 1:
-                random.Random().shuffle(pool)
-
-            chosen = [pool[i % len(pool)] for i in range(n_seg)]
-            subs_clean = [(new_subs[i] if i < len(new_subs) else "").strip() for i in range(n_seg)]
-            eff_fade = max(0.0, min(float(fade_sec), (target_dur / n_seg) * 0.25)) if n_seg > 1 else 0.0
-            per_seg_dur = (target_dur + eff_fade * (n_seg - 1)) / n_seg
-
+            # 1. Tao TTS truoc & do do dai that tung cau de dong bo 1-1
             seg_wavs: list[Path] = []
-            if enable_tts and any(subs_clean):
+            seg_durs: list[float] = []
+            has_tts = enable_tts and any(subs_clean)
+
+            if has_tts:
+                fallback_d = max(1.6, target_dur / n_seg)
                 for i, s_txt in enumerate(subs_clean):
                     w_p = tmp / f"tts_{i}.wav"
                     if s_txt:
                         m_p = tmp / f"tts_{i}.mp3"
                         m_p.write_bytes(synth_voice_mp3(s_txt, voice_label=voice_label, speed_pct=speed_pct, pitch_hz=pitch_hz, out_mp3=m_p))
-                        subprocess.run([FFMPEG, "-y", "-v", "error", "-i", str(m_p), "-ar", "24000", "-ac", "1", "-c:a", "pcm_s16le", str(w_p)], check=True)
+                        # Them 0.12s khoang nghi tu nhien cuoi moi cau
+                        subprocess.run(
+                            [FFMPEG, "-y", "-v", "error", "-i", str(m_p), "-af", "apad=pad_dur=0.12", "-ar", "24000", "-ac", "1", "-c:a", "pcm_s16le", str(w_p)],
+                            check=True,
+                        )
+                        dur_i = _probe_wav_duration(w_p)
+                        seg_durs.append(dur_i if dur_i >= 0.5 else fallback_d)
                     else:
-                        subprocess.run([FFMPEG, "-y", "-v", "error", "-f", "lavfi", "-i", "anullsrc=r=24000:cl=mono", "-t", f"{per_seg_dur:.2f}", "-c:a", "pcm_s16le", str(w_p)], check=True)
+                        subprocess.run(
+                            [FFMPEG, "-y", "-v", "error", "-f", "lavfi", "-i", "anullsrc=r=24000:cl=mono", "-t", f"{fallback_d:.2f}", "-c:a", "pcm_s16le", str(w_p)],
+                            check=True,
+                        )
+                        seg_durs.append(fallback_d)
                     seg_wavs.append(w_p)
+            else:
+                # Khong co TTS -> nhip cat dong (Hook nhanh, Body vua, CTA gon)
+                weights = [0.78 if i == 0 else (0.85 if i == n_seg - 1 else 1.12) for i in range(n_seg)]
+                w_sum = sum(weights)
+                seg_durs = [max(1.2, target_dur * (w / w_sum)) for w in weights]
 
-            built: list[VideoClip] = []
+            total_vid_dur = sum(seg_durs)
+
+            # 2. Chon chuyen canh & camera motion da dang cho tung canh
+            motions = []
+            for i in range(n_seg):
+                if not zoom_effect:
+                    motions.append("static")
+                else:
+                    cand = [m for m in MOTION_TYPES if not motions or m != motions[-1]]
+                    motions.append(rng.choice(cand))
+
+            # 3. Dung tung canh theo dung moc starts[i] khop 100% TTS
+            layers: list[VideoClip] = []
+            cur_start = 0.0
             for idx, (src, st, en) in enumerate(chosen):
-                span = max(0.1, en - st)
+                d_i = seg_durs[idx]
+                span = max(0.15, en - st)
                 max_t = max(0.05, float(src.duration) - 0.05)
                 sb = subs_clean[idx]
-                do_mirror = mirror_flip and (idx % 2 == 0 or len(loaded) == 1)
-                g_start = idx * max(0.0, per_seg_dur - eff_fade)
+                chunks = _split_sub_chunks(sb, words_per_chunk) if (chunk_sub and sb) else ([sb] if sb else [])
+                mot = motions[idx]
 
-                def _make_fn(s=src, t0=st, sp=span, sd=per_seg_dur, mt=max_t, sub_t=sb, mir=do_mirror, gs=g_start, s_idx=idx):
+                tr_kind = "hard"
+                if idx > 0:
+                    if transition_mode == "Mờ dần (Crossfade)":
+                        tr_kind = "fade"
+                    elif transition_mode == "Flash trắng nhẹ":
+                        tr_kind = "flash"
+                    elif transition_mode == "Tự động xen kẽ":
+                        tr_kind = rng.choice(["hard", "hard", "fade", "flash"])
+
+                ov_fade = min(float(fade_sec), d_i * 0.25, seg_durs[idx - 1] * 0.25) if (tr_kind == "fade" and fade_sec > 0.02) else 0.0
+                clip_start = max(0.0, cur_start - ov_fade)
+                clip_dur = d_i + ov_fade
+                do_flash = tr_kind == "flash"
+
+                def _make_fn(
+                    s=src, t0=st, sp=span, cd=clip_dur, ov=ov_fade, core_d=d_i,
+                    mt=max_t, ch_list=chunks, m_type=mot, gs=clip_start, s_idx=idx, flash_on=do_flash,
+                ):
                     def _fn(t: float) -> np.ndarray:
-                        prog = min(max(t / max(sd, 0.1), 0.0), 1.0)
-                        zm = (1.04 + 0.06 * prog) if zoom_effect else 1.0
-                        rgba = _transform_frame(s.get_frame(min(t0 + prog * sp, mt)), out_size=out_size, reframe_mode=reframe_mode, zoom=zm, mirror=mir, auto_grade=auto_grade)
-                        if burn_sub and sub_t:
-                            _draw_sub_styled(rgba, sub_t, s_cfg, t_local=t)
+                        prog = min(max(t / max(cd, 0.1), 0.0), 1.0)
+                        # Neu canh goc ngan hon cau TTS, tu ping-pong nhe thay vi dung hinh
+                        rel = prog * cd
+                        if rel <= sp:
+                            src_t = t0 + rel
+                        else:
+                            cycle = sp * 2.0
+                            pos = rel % max(0.1, cycle)
+                            src_t = t0 + (pos if pos <= sp else cycle - pos)
+                        src_t = min(max(0.0, src_t), mt)
+
+                        rgba = _transform_frame_natural(
+                            s.get_frame(src_t),
+                            out_size=out_size,
+                            prog=prog,
+                            reframe_mode=reframe_mode,
+                            motion_type=m_type,
+                            mirror=mirror_flip,
+                            color_preset=eff_color,
+                            grade_factors=grade_factors,
+                            cover_old_sub=cover_old_sub,
+                            old_sub_band=old_sub_band,
+                            hook_title=hook_title,
+                        )
+                        if flash_on and t < 0.13:
+                            a_fl = int(145 * (1.0 - t / 0.13))
+                            fl = Image.new("RGBA", out_size, (255, 255, 255, a_fl))
+                            rgba.alpha_composite(fl)
+
+                        # Hien sub dung moc bat dau cau TTS (t >= ov)
+                        t_speech = t - ov
+                        if burn_sub and ch_list and t_speech >= -0.02:
+                            n_ch = len(ch_list)
+                            c_len = max(0.15, core_d / n_ch)
+                            c_idx = min(n_ch - 1, max(0, int(max(0.0, t_speech) / c_len)))
+                            t_in_chunk = max(0.0, t_speech - c_idx * c_len)
+                            _draw_sub_styled(rgba, ch_list[c_idx], s_cfg, t_local=t_in_chunk)
+
                         if wm_patch is not None:
                             wx, wy = _compute_wm_xy(wm_mode, gs + t, s_idx, out_size, wm_patch.size, w_cfg)
                             _paste_rgba_clipped(rgba, wm_patch, wx, wy)
                         return np.asarray(rgba.convert("RGB"), dtype=np.uint8)
                     return _fn
 
-                vc = VideoClip(frame_function=_make_fn(), duration=per_seg_dur)
-                if idx > 0 and eff_fade > 0:
-                    vc = vc.with_effects([vfx.CrossFadeIn(eff_fade)])
-                built.append(vc)
+                vc = VideoClip(frame_function=_make_fn(), duration=clip_dur).with_start(clip_start)
+                if ov_fade > 0.02:
+                    vc = vc.with_effects([vfx.CrossFadeIn(ov_fade)])
+                layers.append(vc)
+                cur_start += d_i
 
-            merged = concatenate_videoclips(built, method="compose", padding=-eff_fade if eff_fade > 0 else 0.0)
-            if merged.duration > target_dur:
-                merged = merged.subclipped(0, target_dur)
+            merged = CompositeVideoClip(layers, size=out_size).with_duration(total_vid_dur)
 
+            # 4. Tron am thanh TTS + BGM
             final_audio_wav: Optional[Path] = None
             if seg_wavs:
                 list_txt = tmp / "concat_tts.txt"
@@ -615,21 +1038,15 @@ def remix_videos_auto(
             elif bgm_path is not None and bgm_path.exists() and bgm_volume > 0.005:
                 bgm_only = tmp / "bgm_only.wav"
                 subprocess.run(
-                    [FFMPEG, "-y", "-v", "error", "-stream_loop", "-1", "-i", str(bgm_path), "-t", f"{merged.duration:.2f}", "-af", f"volume={float(bgm_volume):.3f}", "-ar", "24000", "-ac", "1", "-c:a", "pcm_s16le", str(bgm_only)],
+                    [FFMPEG, "-y", "-v", "error", "-stream_loop", "-1", "-i", str(bgm_path), "-t", f"{total_vid_dur:.2f}", "-af", f"volume={float(bgm_volume):.3f}", "-ar", "24000", "-ac", "1", "-c:a", "pcm_s16le", str(bgm_only)],
                     check=True,
                 )
                 final_audio_wav = bgm_only
 
             if final_audio_wav is not None and final_audio_wav.exists():
                 audio_clip = AudioFileClip(str(final_audio_wav))
-                a_dur = float(audio_clip.duration or merged.duration)
-                if a_dur > 0:
-                    if seg_wavs and abs(a_dur - merged.duration) > 0.25 and a_dur <= target_dur * 1.45:
-                        merged = merged.with_effects([vfx.MultiplySpeed(merged.duration / a_dur)])
-                    f_dur = min(merged.duration, a_dur)
-                    final_clip = merged.subclipped(0, f_dur).with_audio(audio_clip.subclipped(0, f_dur))
-                else:
-                    final_clip = merged
+                f_dur = min(total_vid_dur, float(audio_clip.duration or total_vid_dur))
+                final_clip = merged.subclipped(0, f_dur).with_audio(audio_clip.subclipped(0, f_dur))
             else:
                 final_clip = merged
 
@@ -643,11 +1060,11 @@ def remix_videos_auto(
                 preset="veryfast",
                 threads=4,
                 logger=None,
-                ffmpeg_params=["-pix_fmt", "yuv420p", "-movflags", "+faststart"],
+                ffmpeg_params=["-pix_fmt", "yuv420p", "-movflags", "+faststart", "-map_metadata", "-1"],
             )
             return out_mp4
         finally:
-            for obj in (final_clip, audio_clip, *loaded):
+            for obj in (final_clip, audio_clip, *(vc for _, vc in loaded)):
                 if obj is not None:
                     try:
                         obj.close()
