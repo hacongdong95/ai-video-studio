@@ -79,6 +79,11 @@ TRANSITION_MODES = [
     "Mờ dần (Crossfade)",
 ]
 
+RESOLUTION_PRESETS = {
+    "720p HD (720×1280 — Nhanh)": (720, 1280),
+    "1080p Full HD (1080×1920 — Nét cao)": (1080, 1920),
+}
+
 MOTION_TYPES = ["zoom_in", "zoom_out", "pan_lr", "pan_rl", "tilt_zoom"]
 
 
@@ -117,7 +122,6 @@ def _probe_wav_duration(wav_path: Path) -> float:
 
 
 def _detect_scene_cuts(video_path: Path, total_dur: float, threshold: float = 0.28) -> list[tuple[float, float]]:
-    """Dung FFmpeg phat hien diem chuyen canh that de khong cat ngang dong tac."""
     if total_dur < 1.5:
         return [(0.0, total_dur)]
     try:
@@ -210,7 +214,6 @@ def transcribe_and_rewrite_subs(
     similarity_pct: int = 60,
     previous_subs: Optional[list[list[str]]] = None,
 ) -> dict:
-    """Nghe am thanh video goc bang Gemini, viet lai sub moi (mac dinh giu ~60% y goc) va ne cac ban da tao."""
     n = max(2, min(10, int(num_segments)))
     sim = max(30, min(90, int(similarity_pct)))
     diff = 100 - sim
@@ -347,7 +350,7 @@ def _load_font(size: int, style: str = "bold") -> ImageFont.FreeTypeFont | Image
 
 
 def _split_sub_chunks(text: str, words_per_chunk: int = 5) -> list[str]:
-    """Ngat cau dai thanh cum ngan 4-6 tu kieu TikTok/Reels de khop nhip doc."""
+    """Ngat cau dai theo dau ngat nhip tu nhien + so tu de khop nhip thoai Edge-TTS."""
     words = (text or "").strip().split()
     if not words:
         return []
@@ -358,8 +361,8 @@ def _split_sub_chunks(text: str, words_per_chunk: int = 5) -> list[str]:
     cur: list[str] = []
     for w in words:
         cur.append(w)
-        ends_pause = w.endswith((",", ".", "!", "?", ";", ":"))
-        if len(cur) >= k or (ends_pause and len(cur) >= 3):
+        ends_pause = w.endswith((",", ".", "!", "?", ";", ":", "…"))
+        if len(cur) >= k or (ends_pause and len(cur) >= 2):
             chunks.append(" ".join(cur))
             cur = []
     if cur:
@@ -368,6 +371,35 @@ def _split_sub_chunks(text: str, words_per_chunk: int = 5) -> list[str]:
         else:
             chunks.append(" ".join(cur))
     return chunks
+
+
+def _build_weighted_chunk_schedule(chunks: list[str], speech_dur: float) -> list[tuple[float, float, str]]:
+    """Phan bo thoi luong tung cum sub theo trong so ky tu + khoang nghi dau cau thay vi chia deu."""
+    if not chunks:
+        return []
+    total_d = max(0.2, float(speech_dur))
+    if len(chunks) == 1:
+        return [(0.0, total_d, chunks[0])]
+
+    weights: list[float] = []
+    for idx, ch in enumerate(chunks):
+        letters = sum(1 for c in ch if c.isalnum())
+        w = max(2.0, float(letters))
+        if idx < len(chunks) - 1:
+            if ch.endswith((".", "!", "?", "…")):
+                w += 4.5
+            elif ch.endswith((",", ";", ":")):
+                w += 2.8
+        weights.append(w)
+
+    w_sum = sum(weights)
+    schedule: list[tuple[float, float, str]] = []
+    cur_t = 0.0
+    for idx, (ch, w) in enumerate(zip(chunks, weights)):
+        dur_c = (total_d - cur_t) if idx == len(chunks) - 1 else (total_d * (w / w_sum))
+        schedule.append((cur_t, cur_t + max(0.08, dur_c), ch))
+        cur_t += dur_c
+    return schedule
 
 
 def _wrap_lines(draw: ImageDraw.ImageDraw, text: str, font, max_w: int, stroke_w: int = 0) -> list[str]:
@@ -396,19 +428,21 @@ def _draw_sub_styled(base_rgba: Image.Image, text: str, sub_cfg: dict[str, Any],
         txt = txt.upper()
 
     ow, oh = base_rgba.size
-    font_size = int(sub_cfg.get("font_size", 36))
+    res_scale = ow / 720.0
+    font_size = int(round(int(sub_cfg.get("font_size", 36)) * res_scale))
     font_style = "bold" if sub_cfg.get("bold", True) else "regular"
     anim = str(sub_cfg.get("animation", "Tĩnh"))
 
     alpha_mul, scale_mul = 1.0, 1.0
-    if "Fade" in anim and t_local < 0.24:
-        alpha_mul = max(0.08, t_local / 0.24)
-    elif "Pop" in anim and t_local < 0.18:
-        scale_mul = 0.86 + 0.14 * math.sin((t_local / 0.18) * math.pi * 0.5)
+    if "Fade" in anim and t_local < 0.22:
+        alpha_mul = max(0.10, t_local / 0.22)
+    elif "Pop" in anim and t_local < 0.16:
+        scale_mul = 0.88 + 0.12 * math.sin((t_local / 0.16) * math.pi * 0.5)
 
     eff_size = max(14, int(font_size * scale_mul))
     font = _load_font(eff_size, style=font_style)
-    stroke_w = max(0, int(sub_cfg.get("stroke_width", 2)))
+    raw_stroke = int(sub_cfg.get("stroke_width", 2))
+    stroke_w = max(0, int(round(raw_stroke * res_scale))) if raw_stroke > 0 else 0
     max_w = int(ow * max(45, min(95, int(sub_cfg.get("max_width_pct", 86)))) / 100.0)
 
     ov = Image.new("RGBA", (ow, oh), (0, 0, 0, 0))
@@ -417,26 +451,28 @@ def _draw_sub_styled(base_rgba: Image.Image, text: str, sub_cfg: dict[str, Any],
     if not lines:
         return
 
-    lh = max(eff_size + 4, int(eff_size * float(sub_cfg.get("line_spacing", 1.28))))
+    lh = max(eff_size + int(4 * res_scale), int(eff_size * float(sub_cfg.get("line_spacing", 1.28))))
     widths = [
         draw.textbbox((0, 0), ln, font=font, stroke_width=stroke_w)[2]
         - draw.textbbox((0, 0), ln, font=font, stroke_width=stroke_w)[0]
         for ln in lines
     ]
-    pad_x, pad_y = 22, 14
-    box_w = min(ow - 24, max(widths) + pad_x * 2)
+    pad_x, pad_y = int(round(22 * res_scale)), int(round(14 * res_scale))
+    margin_side = int(round(24 * res_scale))
+    box_w = min(ow - margin_side, max(widths) + pad_x * 2)
     box_h = lh * len(lines) + pad_y * 2
 
     align = str(sub_cfg.get("align", "Giữa"))
-    bx0 = 28 if align == "Trái" else (max(28, ow - 28 - box_w) if align == "Phải" else (ow - box_w) // 2)
+    edge_pad = int(round(28 * res_scale))
+    bx0 = edge_pad if align == "Trái" else (max(edge_pad, ow - edge_pad - box_w) if align == "Phải" else (ow - box_w) // 2)
     y_pct = max(6, min(94, int(sub_cfg.get("y_pct", 76))))
-    by0 = max(12, min(oh - box_h - 12, int(oh * y_pct / 100.0) - box_h // 2))
+    by0 = max(int(12 * res_scale), min(oh - box_h - int(12 * res_scale), int(oh * y_pct / 100.0) - box_h // 2))
 
     if sub_cfg.get("bg_enabled", True):
         bg_alpha = int(255 * (max(0, min(100, int(sub_cfg.get("bg_opacity", 72)))) / 100.0) * alpha_mul)
         draw.rounded_rectangle(
             [(bx0, by0), (bx0 + box_w, by0 + box_h)],
-            radius=max(0, min(40, int(sub_cfg.get("bg_radius", 16)))),
+            radius=max(0, int(round(min(40, int(sub_cfg.get("bg_radius", 16))) * res_scale))),
             fill=_hex_to_rgba(str(sub_cfg.get("bg_color", "#0E0E12")), bg_alpha),
         )
 
@@ -445,12 +481,13 @@ def _draw_sub_styled(base_rgba: Image.Image, text: str, sub_cfg: dict[str, Any],
     stroke_rgba = _hex_to_rgba(str(sub_cfg.get("stroke_color", "#000000")), text_alpha)
     shadow_on = bool(sub_cfg.get("shadow", True))
     shadow_rgba = (0, 0, 0, int(200 * alpha_mul))
+    sh_off = max(2, int(round(3 * res_scale)))
 
     y_cur = by0 + pad_y
     for ln, lw in zip(lines, widths):
         lx = bx0 + pad_x if align == "Trái" else (bx0 + box_w - pad_x - lw if align == "Phải" else bx0 + (box_w - lw) // 2)
         if shadow_on:
-            draw.text((lx + 3, y_cur + 3), ln, font=font, fill=shadow_rgba)
+            draw.text((lx + sh_off, y_cur + sh_off), ln, font=font, fill=shadow_rgba)
         draw.text((lx, y_cur), ln, font=font, fill=txt_rgba, stroke_width=stroke_w, stroke_fill=stroke_rgba if stroke_w > 0 else None)
         y_cur += lh
 
@@ -462,18 +499,21 @@ def _draw_hook_banner(base_rgba: Image.Image, title: str) -> None:
     if not txt:
         return
     ow, oh = base_rgba.size
-    font = _load_font(30, style="bold")
+    res_scale = ow / 720.0
+    font = _load_font(int(round(30 * res_scale)), style="bold")
     ov = Image.new("RGBA", (ow, oh), (0, 0, 0, 0))
     draw = ImageDraw.Draw(ov)
     lines = _wrap_lines(draw, txt.upper(), font, int(ow * 0.84), stroke_w=1)[:2]
     if not lines:
         return
-    lh = 38
-    bh = lh * len(lines) + 22
-    bw = min(ow - 44, max(draw.textbbox((0, 0), ln, font=font)[2] - draw.textbbox((0, 0), ln, font=font)[0] for ln in lines) + 44)
+    lh = int(round(38 * res_scale))
+    pad_v = int(round(11 * res_scale))
+    pad_h = int(round(22 * res_scale))
+    bh = lh * len(lines) + pad_v * 2
+    bw = min(ow - pad_h * 2, max(draw.textbbox((0, 0), ln, font=font)[2] - draw.textbbox((0, 0), ln, font=font)[0] for ln in lines) + pad_h * 2)
     bx0, by0 = (ow - bw) // 2, int(oh * 0.055)
-    draw.rounded_rectangle([(bx0, by0), (bx0 + bw, by0 + bh)], radius=18, fill=(255, 224, 92, 238))
-    y = by0 + 11
+    draw.rounded_rectangle([(bx0, by0), (bx0 + bw, by0 + bh)], radius=int(round(18 * res_scale)), fill=(255, 224, 92, 238))
+    y = by0 + pad_v
     for ln in lines:
         bb = draw.textbbox((0, 0), ln, font=font)
         draw.text(((ow - (bb[2] - bb[0])) // 2, y), ln, font=font, fill=(18, 18, 22, 255))
@@ -483,9 +523,10 @@ def _draw_hook_banner(base_rgba: Image.Image, title: str) -> None:
 
 def _blur_old_sub_band(img_rgb: Image.Image, y_start_pct: int = 72, y_end_pct: int = 88) -> Image.Image:
     ow, oh = img_rgb.size
+    res_scale = ow / 720.0
     y0 = max(0, min(oh - 8, int(oh * min(y_start_pct, y_end_pct) / 100.0)))
     y1 = max(y0 + 8, min(oh, int(oh * max(y_start_pct, y_end_pct) / 100.0)))
-    band = img_rgb.crop((0, y0, ow, y1)).filter(ImageFilter.GaussianBlur(18))
+    band = img_rgb.crop((0, y0, ow, y1)).filter(ImageFilter.GaussianBlur(int(round(18 * res_scale))))
     band = Image.eval(band, lambda v: int(v * 0.72))
     out = img_rgb.copy()
     out.paste(band, (0, y0))
@@ -523,6 +564,7 @@ def _prepare_watermark_patch(wm_cfg: dict[str, Any], out_size: tuple[int, int]) 
     alpha_scale = max(5, min(100, int(wm_cfg.get("opacity", 55)))) / 100.0
     angle = float(wm_cfg.get("angle", 0))
     ow, _ = out_size
+    res_scale = ow / 720.0
     patch: Optional[Image.Image] = None
 
     if wm_type == "Ảnh Logo":
@@ -542,15 +584,19 @@ def _prepare_watermark_patch(wm_cfg: dict[str, Any], out_size: tuple[int, int]) 
         wm_text = str(wm_cfg.get("text", "")).strip()
         if not wm_text:
             return None
-        font = _load_font(max(14, min(72, int(wm_cfg.get("font_size", 26)))), style="bold")
-        stroke_w = max(0, min(4, int(wm_cfg.get("stroke_width", 1))))
+        base_fs = max(14, min(72, int(wm_cfg.get("font_size", 26))))
+        font = _load_font(int(round(base_fs * res_scale)), style="bold")
+        raw_sw = max(0, min(4, int(wm_cfg.get("stroke_width", 1))))
+        stroke_w = int(round(raw_sw * res_scale)) if raw_sw > 0 else 0
         dd = ImageDraw.Draw(Image.new("RGBA", (10, 10), (0, 0, 0, 0)))
         bb = dd.textbbox((0, 0), wm_text, font=font, stroke_width=stroke_w)
-        patch = Image.new("RGBA", (max(1, (bb[2] - bb[0]) + 16), max(1, (bb[3] - bb[1]) + 14)), (0, 0, 0, 0))
+        px = int(round(8 * res_scale))
+        py = int(round(7 * res_scale))
+        patch = Image.new("RGBA", (max(1, (bb[2] - bb[0]) + px * 2), max(1, (bb[3] - bb[1]) + py * 2)), (0, 0, 0, 0))
         dp = ImageDraw.Draw(patch)
         a_val = int(255 * alpha_scale)
         dp.text(
-            (8 - bb[0], 7 - bb[1]),
+            (px - bb[0], py - bb[1]),
             wm_text, font=font,
             fill=_hex_to_rgba(str(wm_cfg.get("color", "#FFFFFF")), a_val),
             stroke_width=stroke_w,
@@ -565,7 +611,8 @@ def _prepare_watermark_patch(wm_cfg: dict[str, Any], out_size: tuple[int, int]) 
 def _compute_wm_xy(mode: str, t_global: float, seg_idx: int, out_size: tuple[int, int], patch_size: tuple[int, int], wm_cfg: dict[str, Any]) -> tuple[int, int]:
     ow, oh = out_size
     pw, ph = patch_size
-    m = max(8, min(120, int(wm_cfg.get("margin", 24))))
+    res_scale = ow / 720.0
+    m = max(8, int(round(max(8, min(120, int(wm_cfg.get("margin", 24)))) * res_scale)))
     max_x, max_y = max(m, ow - pw - m), max(m, oh - ph - m)
     span_x, span_y = max(1, max_x - m), max(1, max_y - m)
     speed = max(0.2, min(4.0, float(wm_cfg.get("speed", 1.0))))
@@ -588,17 +635,17 @@ def _compute_wm_xy(mode: str, t_global: float, seg_idx: int, out_size: tuple[int
         return [(m, m), (max_x, m), (max_x, max_y), (m, max_y)][seg_idx % 4]
     if mode == "Chạy ngang (Marquee)":
         yp = max(0, min(100, int(wm_cfg.get("y_pct", 12))))
-        return int(ow - ((t_global * 140.0 * speed) % max(1, ow + pw))), int(m + span_y * yp / 100.0)
+        return int(ow - ((t_global * 140.0 * res_scale * speed) % max(1, ow + pw))), int(m + span_y * yp / 100.0)
     if mode == "Quỹ đạo elip":
         om = 0.65 * speed
         return int((ow - pw) / 2 + (span_x * 0.44) * math.cos(t_global * om)), int((oh - ph) / 2 + (span_y * 0.40) * math.sin(t_global * om))
     if mode == "Nảy DVD tự do":
-        px = (t_global * 155.0 * speed) % (2 * span_x)
-        py = (t_global * 118.0 * speed) % (2 * span_y)
+        px = (t_global * 155.0 * res_scale * speed) % (2 * span_x)
+        py = (t_global * 118.0 * res_scale * speed) % (2 * span_y)
         return int(m + (px if px <= span_x else 2 * span_x - px)), int(m + (py if py <= span_y else 2 * span_y - py))
 
     perim = 2 * (span_x + span_y)
-    dist = (t_global * 240.0 * speed) % max(1, perim)
+    dist = (t_global * 240.0 * res_scale * speed) % max(1, perim)
     if dist < span_x:
         return int(m + dist), m
     dist -= span_x
@@ -628,6 +675,7 @@ def _transform_frame_natural(
     cover_old_sub: bool = False,
     old_sub_band: tuple[int, int] = (72, 88),
     hook_title: str = "",
+    sharpen: bool = True,
 ) -> Image.Image:
     if frame.ndim == 3 and frame.shape[2] == 4:
         frame = frame[:, :, :3]
@@ -636,7 +684,6 @@ def _transform_frame_natural(
         img = ImageOps.mirror(img)
     img = _apply_color_grade(img, color_preset, grade_factors)
 
-    # Tinh zoom & pan tu nhien theo motion_type
     p = min(max(prog, 0.0), 1.0)
     pan_x, pan_y, zoom = 0.0, 0.0, 1.0
     if motion_type == "zoom_in":
@@ -655,26 +702,37 @@ def _transform_frame_natural(
 
     ow, oh = out_size
     iw, ih = img.size
+    res_scale = ow / 720.0
+    fg_resample = Image.Resampling.BICUBIC if (sharpen or ow >= 1080) else Image.Resampling.BILINEAR
 
     if reframe_mode == "card":
         bg_s = max(ow / iw, oh / ih) * 1.08
         bg = img.resize((max(1, int(iw * bg_s)), max(1, int(ih * bg_s))), Image.Resampling.BILINEAR)
         bl, bt = max(0, (bg.width - ow) // 2), max(0, (bg.height - oh) // 2)
-        bg = Image.eval(bg.crop((bl, bt, bl + ow, bt + oh)).filter(ImageFilter.GaussianBlur(22)), lambda v: int(v * 0.48))
+        bg = Image.eval(bg.crop((bl, bt, bl + ow, bt + oh)).filter(ImageFilter.GaussianBlur(int(round(22 * res_scale)))), lambda v: int(v * 0.48))
 
         cw, ch = int(ow * 0.86), int(oh * 0.66)
         cs = max(cw / iw, ch / ih) * zoom
-        fg = img.resize((max(1, int(iw * cs)), max(1, int(ih * cs))), Image.Resampling.BILINEAR)
+        fg = img.resize((max(1, int(iw * cs)), max(1, int(ih * cs))), fg_resample)
         ex, ey = max(0, fg.width - cw), max(0, fg.height - ch)
         fl = int(ex * (0.5 + 0.45 * pan_x))
         ft = int(ey * (0.5 + 0.45 * pan_y))
         card = fg.crop((fl, ft, fl + cw, ft + ch))
+        if sharpen:
+            card = card.filter(ImageFilter.UnsharpMask(radius=1.1, percent=115, threshold=3))
         if cover_old_sub:
             card = _blur_old_sub_band(card, old_sub_band[0], old_sub_band[1])
-        mask = _rounded_mask((cw, ch), radius=30)
+        rad = int(round(30 * res_scale))
+        mask = _rounded_mask((cw, ch), radius=rad)
         bg_rgba = bg.convert("RGBA")
         cx, cy = (ow - cw) // 2, int(oh * 0.17)
-        ImageDraw.Draw(bg_rgba).rounded_rectangle([(cx - 4, cy - 4), (cx + cw + 4, cy + ch + 4)], radius=33, outline=(255, 255, 255, 115), width=3)
+        bd = max(2, int(round(4 * res_scale)))
+        ImageDraw.Draw(bg_rgba).rounded_rectangle(
+            [(cx - bd, cy - bd), (cx + cw + bd, cy + ch + bd)],
+            radius=rad + bd,
+            outline=(255, 255, 255, 115),
+            width=max(2, int(round(3 * res_scale))),
+        )
         bg_rgba.paste(card.convert("RGBA"), (cx, cy), mask)
         if hook_title:
             _draw_hook_banner(bg_rgba, hook_title)
@@ -684,12 +742,14 @@ def _transform_frame_natural(
         bg_s = max(ow / iw, oh / ih)
         bg = img.resize((max(1, int(iw * bg_s)), max(1, int(ih * bg_s))), Image.Resampling.BILINEAR)
         bl, bt = max(0, (bg.width - ow) // 2), max(0, (bg.height - oh) // 2)
-        bg = Image.eval(bg.crop((bl, bt, bl + ow, bt + oh)).filter(ImageFilter.GaussianBlur(16)), lambda v: int(v * 0.55))
+        bg = Image.eval(bg.crop((bl, bt, bl + ow, bt + oh)).filter(ImageFilter.GaussianBlur(int(round(16 * res_scale)))), lambda v: int(v * 0.55))
         fg_s = min(ow / iw, oh / ih) * zoom
         fg = img.resize((max(1, int(iw * fg_s)), max(1, int(ih * fg_s))), Image.Resampling.LANCZOS)
         if fg.width > ow or fg.height > oh:
             fl, ft = max(0, (fg.width - ow) // 2), max(0, (fg.height - oh) // 2)
             fg = fg.crop((fl, ft, min(fg.width, fl + ow), min(fg.height, ft + oh)))
+        if sharpen:
+            fg = fg.filter(ImageFilter.UnsharpMask(radius=1.1, percent=115, threshold=3))
         bg.paste(fg, ((ow - fg.width) // 2, (oh - fg.height) // 2))
         if cover_old_sub:
             bg = _blur_old_sub_band(bg, old_sub_band[0], old_sub_band[1])
@@ -699,7 +759,7 @@ def _transform_frame_natural(
         return out_rgba
 
     sc = max(ow / iw, oh / ih) * zoom
-    rz = img.resize((max(1, int(iw * sc)), max(1, int(ih * sc))), Image.Resampling.BILINEAR)
+    rz = img.resize((max(1, int(iw * sc)), max(1, int(ih * sc))), fg_resample)
     if rz.width >= ow and rz.height >= oh:
         ex, ey = rz.width - ow, rz.height - oh
         l = max(0, min(ex, int(ex * (0.5 + 0.45 * pan_x))))
@@ -708,6 +768,8 @@ def _transform_frame_natural(
     else:
         out_rgb = Image.new("RGB", (ow, oh), (0, 0, 0))
         out_rgb.paste(rz, ((ow - rz.width) // 2, (oh - rz.height) // 2))
+    if sharpen:
+        out_rgb = out_rgb.filter(ImageFilter.UnsharpMask(radius=1.1, percent=115, threshold=3))
     if cover_old_sub:
         out_rgb = _blur_old_sub_band(out_rgb, old_sub_band[0], old_sub_band[1])
     out_rgba = out_rgb.convert("RGBA")
@@ -782,7 +844,6 @@ def _build_smart_segments(
     if not raw_pool:
         raise RuntimeError("Không trích xuất được phân đoạn hợp lệ.")
 
-    # Cat tia nhe 5-12% dau/duoi moi canh dai de doi nhip tu nhien
     trimmed: list[tuple[VideoFileClip, float, float]] = []
     for src, st, en in raw_pool:
         span = en - st
@@ -813,7 +874,6 @@ def _build_smart_segments(
         idxs = np.linspace(0, len(trimmed) - 1, n_seg, dtype=int).tolist()
         return [trimmed[i] for i in idxs]
 
-    # Neu it canh hon n_seg, bo sung tu cac canh giua
     out = list(trimmed)
     while len(out) < n_seg:
         out.insert(max(1, len(out) - 1), trimmed[len(out) % len(trimmed)])
@@ -849,8 +909,9 @@ def remix_videos_auto(
     bgm_path: Optional[Path] = None,
     bgm_volume: float = 0.14,
     out_size: tuple[int, int] = (720, 1280),
+    sharpen: bool = True,
 ) -> Path:
-    """Remix dong bo 1-1 giua giong TTS, sub (chia cum 4-6 tu) va canh quay (scene detect + smart shuffle)."""
+    """Remix dong bo chinh xac sub theo trong so am thanh TTS + xuat 720p/1080p sac net."""
     valid = [Path(p) for p in video_paths if p and Path(p).exists()]
     if not valid:
         raise ValueError("Vui lòng tải lên ít nhất 1 video gốc.")
@@ -889,10 +950,12 @@ def remix_videos_auto(
 
             chosen = _build_smart_segments(loaded, n_seg, use_scene_detect, eff_shuffle, rng)
 
-            # 1. Tao TTS truoc & do do dai that tung cau de dong bo 1-1
+            # 1. Tao TTS truoc: tach rieng thoi luong loi noi that (speech_durs) va khoang nghi (seg_durs)
             seg_wavs: list[Path] = []
             seg_durs: list[float] = []
+            speech_durs: list[float] = []
             has_tts = enable_tts and any(subs_clean)
+            pause_pad = 0.12
 
             if has_tts:
                 fallback_d = max(1.6, target_dur / n_seg)
@@ -901,29 +964,40 @@ def remix_videos_auto(
                     if s_txt:
                         m_p = tmp / f"tts_{i}.mp3"
                         m_p.write_bytes(synth_voice_mp3(s_txt, voice_label=voice_label, speed_pct=speed_pct, pitch_hz=pitch_hz, out_mp3=m_p))
-                        # Them 0.12s khoang nghi tu nhien cuoi moi cau
+                        raw_p = tmp / f"tts_raw_{i}.wav"
                         subprocess.run(
-                            [FFMPEG, "-y", "-v", "error", "-i", str(m_p), "-af", "apad=pad_dur=0.12", "-ar", "24000", "-ac", "1", "-c:a", "pcm_s16le", str(w_p)],
+                            [FFMPEG, "-y", "-v", "error", "-i", str(m_p), "-ar", "24000", "-ac", "1", "-c:a", "pcm_s16le", str(raw_p)],
                             check=True,
                         )
-                        dur_i = _probe_wav_duration(w_p)
-                        seg_durs.append(dur_i if dur_i >= 0.5 else fallback_d)
+                        sp_d = _probe_wav_duration(raw_p)
+                        if sp_d < 0.35:
+                            sp_d = fallback_d
+                        subprocess.run(
+                            [FFMPEG, "-y", "-v", "error", "-i", str(raw_p), "-af", f"apad=pad_dur={pause_pad:.2f}", "-c:a", "pcm_s16le", str(w_p)],
+                            check=True,
+                        )
+                        tot_d = _probe_wav_duration(w_p)
+                        if tot_d < sp_d:
+                            tot_d = sp_d + pause_pad
+                        speech_durs.append(sp_d)
+                        seg_durs.append(tot_d)
                     else:
                         subprocess.run(
                             [FFMPEG, "-y", "-v", "error", "-f", "lavfi", "-i", "anullsrc=r=24000:cl=mono", "-t", f"{fallback_d:.2f}", "-c:a", "pcm_s16le", str(w_p)],
                             check=True,
                         )
+                        speech_durs.append(0.0)
                         seg_durs.append(fallback_d)
                     seg_wavs.append(w_p)
             else:
-                # Khong co TTS -> nhip cat dong (Hook nhanh, Body vua, CTA gon)
                 weights = [0.78 if i == 0 else (0.85 if i == n_seg - 1 else 1.12) for i in range(n_seg)]
                 w_sum = sum(weights)
                 seg_durs = [max(1.2, target_dur * (w / w_sum)) for w in weights]
+                speech_durs = list(seg_durs)
 
             total_vid_dur = sum(seg_durs)
 
-            # 2. Chon chuyen canh & camera motion da dang cho tung canh
+            # 2. Chon chuyen canh & camera motion
             motions = []
             for i in range(n_seg):
                 if not zoom_effect:
@@ -932,15 +1006,19 @@ def remix_videos_auto(
                     cand = [m for m in MOTION_TYPES if not motions or m != motions[-1]]
                     motions.append(rng.choice(cand))
 
-            # 3. Dung tung canh theo dung moc starts[i] khop 100% TTS
+            # 3. Dung tung canh & lich hien sub khop 100% nhip am thanh
             layers: list[VideoClip] = []
             cur_start = 0.0
+            sub_lead_sec = 0.06  # Hien sub som 60ms so voi tieng doc de mat bat nhip tu nhien
+
             for idx, (src, st, en) in enumerate(chosen):
                 d_i = seg_durs[idx]
+                sp_d = speech_durs[idx]
                 span = max(0.15, en - st)
                 max_t = max(0.05, float(src.duration) - 0.05)
                 sb = subs_clean[idx]
                 chunks = _split_sub_chunks(sb, words_per_chunk) if (chunk_sub and sb) else ([sb] if sb else [])
+                chunk_sched = _build_weighted_chunk_schedule(chunks, sp_d) if chunks else []
                 mot = motions[idx]
 
                 tr_kind = "hard"
@@ -952,18 +1030,17 @@ def remix_videos_auto(
                     elif transition_mode == "Tự động xen kẽ":
                         tr_kind = rng.choice(["hard", "hard", "fade", "flash"])
 
-                ov_fade = min(float(fade_sec), d_i * 0.25, seg_durs[idx - 1] * 0.25) if (tr_kind == "fade" and fade_sec > 0.02) else 0.0
+                ov_fade = min(float(fade_sec), d_i * 0.22, seg_durs[idx - 1] * 0.22) if (tr_kind == "fade" and fade_sec > 0.02) else 0.0
                 clip_start = max(0.0, cur_start - ov_fade)
                 clip_dur = d_i + ov_fade
                 do_flash = tr_kind == "flash"
 
                 def _make_fn(
-                    s=src, t0=st, sp=span, cd=clip_dur, ov=ov_fade, core_d=d_i,
-                    mt=max_t, ch_list=chunks, m_type=mot, gs=clip_start, s_idx=idx, flash_on=do_flash,
+                    s=src, t0=st, sp=span, cd=clip_dur, ov=ov_fade,
+                    mt=max_t, sched=chunk_sched, m_type=mot, gs=clip_start, s_idx=idx, flash_on=do_flash,
                 ):
                     def _fn(t: float) -> np.ndarray:
                         prog = min(max(t / max(cd, 0.1), 0.0), 1.0)
-                        # Neu canh goc ngan hon cau TTS, tu ping-pong nhe thay vi dung hinh
                         rel = prog * cd
                         if rel <= sp:
                             src_t = t0 + rel
@@ -985,20 +1062,25 @@ def remix_videos_auto(
                             cover_old_sub=cover_old_sub,
                             old_sub_band=old_sub_band,
                             hook_title=hook_title,
+                            sharpen=sharpen,
                         )
                         if flash_on and t < 0.13:
                             a_fl = int(145 * (1.0 - t / 0.13))
                             fl = Image.new("RGBA", out_size, (255, 255, 255, a_fl))
                             rgba.alpha_composite(fl)
 
-                        # Hien sub dung moc bat dau cau TTS (t >= ov)
-                        t_speech = t - ov
-                        if burn_sub and ch_list and t_speech >= -0.02:
-                            n_ch = len(ch_list)
-                            c_len = max(0.15, core_d / n_ch)
-                            c_idx = min(n_ch - 1, max(0, int(max(0.0, t_speech) / c_len)))
-                            t_in_chunk = max(0.0, t_speech - c_idx * c_len)
-                            _draw_sub_styled(rgba, ch_list[c_idx], s_cfg, t_local=t_in_chunk)
+                        # Dong bo sub chinh xac theo lich trong so am thanh (tat sub ngay khi het loi thoai)
+                        t_speech = (t - ov) + sub_lead_sec
+                        if burn_sub and sched and t_speech >= 0.0:
+                            active_txt = ""
+                            t_in_c = 0.0
+                            for c_st, c_en, c_txt in sched:
+                                if c_st <= t_speech < c_en:
+                                    active_txt = c_txt
+                                    t_in_c = max(0.0, t_speech - c_st)
+                                    break
+                            if active_txt:
+                                _draw_sub_styled(rgba, active_txt, s_cfg, t_local=t_in_c)
 
                         if wm_patch is not None:
                             wx, wy = _compute_wm_xy(wm_mode, gs + t, s_idx, out_size, wm_patch.size, w_cfg)
@@ -1050,6 +1132,10 @@ def remix_videos_auto(
             else:
                 final_clip = merged
 
+            is_1080p = out_size[0] >= 1080
+            crf_val = "20" if is_1080p else "22"
+            enc_preset = "faster" if is_1080p else "veryfast"
+
             out_mp4.parent.mkdir(parents=True, exist_ok=True)
             final_clip.write_videofile(
                 str(out_mp4),
@@ -1057,10 +1143,10 @@ def remix_videos_auto(
                 codec="libx264",
                 audio_codec="aac" if final_clip.audio is not None else None,
                 audio_bitrate="192k" if final_clip.audio is not None else None,
-                preset="veryfast",
+                preset=enc_preset,
                 threads=4,
                 logger=None,
-                ffmpeg_params=["-pix_fmt", "yuv420p", "-movflags", "+faststart", "-map_metadata", "-1"],
+                ffmpeg_params=["-crf", crf_val, "-pix_fmt", "yuv420p", "-movflags", "+faststart", "-map_metadata", "-1"],
             )
             return out_mp4
         finally:

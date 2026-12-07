@@ -84,6 +84,8 @@ DEFAULT_REMIX_VALUES: dict[str, Any] = {
     "old_sub_y_start": 72,
     "old_sub_y_end": 88,
     "hook_title": "",
+    "out_res_label": "720p HD (720×1280 — Nhanh)",
+    "sharpen": True,
 }
 
 

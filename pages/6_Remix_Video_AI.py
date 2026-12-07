@@ -37,6 +37,7 @@ from studio_all_in_one.preset_manager import (
 )
 from studio_all_in_one.video_remix_aio import (
     COLOR_PRESETS,
+    RESOLUTION_PRESETS,
     REWRITE_STYLES,
     SHUFFLE_MODES,
     SUB_POS_PRESETS,
@@ -125,6 +126,8 @@ def _apply_preset_to_state(data: dict) -> None:
     st.session_state["rmx_old_sub_y_start"] = max(50, min(92, int(d.get("old_sub_y_start", 72))))
     st.session_state["rmx_old_sub_y_end"] = max(55, min(98, int(d.get("old_sub_y_end", 88))))
     st.session_state["rmx_hook_title"] = str(d.get("hook_title") or "")
+    st.session_state["rmx_out_res"] = _safe_choice(d.get("out_res_label"), list(RESOLUTION_PRESETS.keys()))
+    st.session_state["rmx_sharpen"] = bool(d.get("sharpen", True))
 
 
 def _collect_current_preset(logo_bytes: bytes | None) -> dict:
@@ -184,6 +187,8 @@ def _collect_current_preset(logo_bytes: bytes | None) -> dict:
         "old_sub_y_start": int(st.session_state.get("rmx_old_sub_y_start", 72)),
         "old_sub_y_end": int(st.session_state.get("rmx_old_sub_y_end", 88)),
         "hook_title": str(st.session_state.get("rmx_hook_title") or ""),
+        "out_res_label": st.session_state.get("rmx_out_res", "720p HD (720×1280 — Nhanh)"),
+        "sharpen": bool(st.session_state.get("rmx_sharpen", True)),
     }
 
 
@@ -585,15 +590,17 @@ with t_vid:
     shuffle_mode = vi2.selectbox("Cách sắp xếp phân cảnh", SHUFFLE_MODES, key="rmx_shuffle_mode")
     transition_mode = vi3.selectbox("Kiểu chuyển cảnh", TRANSITION_MODES, key="rmx_transition_mode")
 
-    vi4, vi5 = st.columns(2)
-    color_preset = vi4.selectbox("Tông màu (dao động nhẹ ±3%)", COLOR_PRESETS, key="rmx_color_preset")
-    fade_sec = float(vi5.slider("Độ dài Crossfade (khi dùng mờ dần)", 0.0, 0.5, step=0.05, key="rmx_fade_sec"))
+    vi4, vi5, vi6 = st.columns([1.2, 1.2, 1.0])
+    out_res_label = vi4.selectbox("Chất lượng xuất video (720p / 1080p)", list(RESOLUTION_PRESETS.keys()), key="rmx_out_res")
+    color_preset = vi5.selectbox("Tông màu (dao động nhẹ ±3%)", COLOR_PRESETS, key="rmx_color_preset")
+    fade_sec = float(vi6.slider("Độ dài Crossfade", 0.0, 0.5, step=0.05, key="rmx_fade_sec"))
 
-    b1, b2, b3, b4 = st.columns(4)
-    scene_detect_chk = b1.checkbox("Cắt theo cảnh thật (FFmpeg)", key="rmx_use_scene_detect")
-    zoom_chk = b2.checkbox("Camera Motion đa dạng", key="rmx_zoom")
-    mirror_chk = b3.checkbox("Lật gương (chú ý chữ/nhãn)", key="rmx_mirror")
-    cover_old_sub_chk = b4.checkbox("Làm mờ che sub cứng cũ", key="rmx_cover_old_sub")
+    b1, b2, b3, b4, b5 = st.columns(5)
+    sharpen_chk = b1.checkbox("Tăng nét (Sharpen HD)", key="rmx_sharpen")
+    scene_detect_chk = b2.checkbox("Cắt cảnh thật (FFmpeg)", key="rmx_use_scene_detect")
+    zoom_chk = b3.checkbox("Camera Motion", key="rmx_zoom")
+    mirror_chk = b4.checkbox("Lật gương", key="rmx_mirror")
+    cover_old_sub_chk = b5.checkbox("Che sub cứng cũ", key="rmx_cover_old_sub")
 
     shuffle_chk = shuffle_mode != "Giữ nguyên thứ tự"
     grade_chk = color_preset != "Giữ màu gốc"
@@ -738,7 +745,8 @@ def _render_remix(v_paths: list[Path], subs_list: list[str], work_dir: Path) -> 
         wm_cfg=wm_cfg,
         bgm_path=_write_bgm_temp(work_dir),
         bgm_volume=bgm_vol,
-        out_size=(720, 1280),
+        out_size=RESOLUTION_PRESETS.get(out_res_label, (720, 1280)),
+        sharpen=sharpen_chk,
     )
 
 
