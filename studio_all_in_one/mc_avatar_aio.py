@@ -11,17 +11,56 @@ import edge_tts
 import requests
 from PIL import Image
 
-from core.config import EDGE_VOICE_PRESETS, FFMPEG, TMP_DIR
-from core.script_gen import clean_text
+from core.config import FFMPEG, TMP_DIR
+
+try:
+    from core.config import EDGE_VOICE_PRESETS
+except Exception:
+    EDGE_VOICE_PRESETS = {}
+
+try:
+    from core.script_gen import clean_text
+except Exception:
+    def clean_text(text: str) -> str:
+        return " ".join((text or "").split()).strip()
 
 HTTP_HEADERS = {"User-Agent": "StudioAllInOne/1.0"}
 
-ALL_IN_ONE_VOICES = {
+VOICE_PRESETS_AIO: dict[str, dict] = {
+    "🇻🇳 Hoài My – Nữ miền Nam (Tự nhiên)": {"voice": "vi-VN-HoaiMyNeural", "rate_offset": 0, "pitch": 0},
+    "🇻🇳 Hoài My – Review TikTok (Năng lượng)": {"voice": "vi-VN-HoaiMyNeural", "rate_offset": 10, "pitch": 4},
+    "🇻🇳 Hoài My – Chốt đơn nhanh (Sôi nổi)": {"voice": "vi-VN-HoaiMyNeural", "rate_offset": 16, "pitch": 6},
+    "🇻🇳 Hoài My – Kể chuyện (Nhẹ nhàng)": {"voice": "vi-VN-HoaiMyNeural", "rate_offset": -8, "pitch": -3},
+    "🇻🇳 Hoài My – Dễ thương (Tông sáng)": {"voice": "vi-VN-HoaiMyNeural", "rate_offset": 6, "pitch": 10},
+    "🇻🇳 Nam Minh – Nam miền Bắc (Chuẩn rõ)": {"voice": "vi-VN-NamMinhNeural", "rate_offset": 0, "pitch": 0},
+    "🇻🇳 Nam Minh – Reviewer (Nhanh gọn)": {"voice": "vi-VN-NamMinhNeural", "rate_offset": 10, "pitch": 2},
+    "🇻🇳 Nam Minh – Podcast (Trầm ấm)": {"voice": "vi-VN-NamMinhNeural", "rate_offset": -8, "pitch": -8},
+    "🇻🇳 Nam Minh – Tin tức / Thuyết minh": {"voice": "vi-VN-NamMinhNeural", "rate_offset": 4, "pitch": -2},
+    "🇻🇳 Nam Minh – Kịch tính / Hook mạnh": {"voice": "vi-VN-NamMinhNeural", "rate_offset": 14, "pitch": -5},
+    "🇺🇸 Jenny – Nữ tiếng Anh (Tự nhiên)": {"voice": "en-US-JennyNeural", "rate_offset": 0, "pitch": 0},
+    "🇺🇸 Aria – Nữ tiếng Anh (Review trẻ)": {"voice": "en-US-AriaNeural", "rate_offset": 5, "pitch": 2},
+    "🇺🇸 Guy – Nam tiếng Anh (Rõ ràng)": {"voice": "en-US-GuyNeural", "rate_offset": 0, "pitch": 0},
+    "🇰🇷 SunHi – Nữ tiếng Hàn": {"voice": "ko-KR-SunHiNeural", "rate_offset": 0, "pitch": 0},
+    "🇯🇵 Nanami – Nữ tiếng Nhật": {"voice": "ja-JP-NanamiNeural", "rate_offset": 0, "pitch": 0},
+    "🇨🇳 Xiaoxiao – Nữ tiếng Trung": {"voice": "zh-CN-XiaoxiaoNeural", "rate_offset": 0, "pitch": 0},
+}
+
+ALL_IN_ONE_VOICES: dict[str, str] = {k: v["voice"] for k, v in VOICE_PRESETS_AIO.items()}
+ALL_IN_ONE_VOICES.update({
     "Hoài My – Nữ miền Nam (Tự nhiên)": "vi-VN-HoaiMyNeural",
     "Nam Minh – Nam miền Bắc (Rõ ràng)": "vi-VN-NamMinhNeural",
     "Jenny – Nữ tiếng Anh (Tự nhiên)": "en-US-JennyNeural",
     "Guy – Nam tiếng Anh (Rõ ràng)": "en-US-GuyNeural",
-}
+})
+
+
+def get_voice_labels() -> list[str]:
+    labels = list(VOICE_PRESETS_AIO.keys())
+    if isinstance(EDGE_VOICE_PRESETS, dict):
+        for k in EDGE_VOICE_PRESETS.keys():
+            if k not in labels:
+                labels.append(k)
+    return labels
 
 
 def _probe_media_duration(media_path: Path) -> float:
@@ -40,7 +79,7 @@ async def _edge_to_mp3_async(text: str, voice_id: str, rate_str: str, pitch_str:
 
 def synth_voice_mp3(
     text: str,
-    voice_label: str = "Hoài My – Nữ miền Nam (Tự nhiên)",
+    voice_label: str = "🇻🇳 Hoài My – Nữ miền Nam (Tự nhiên)",
     speed_pct: int = 0,
     pitch_hz: int = 0,
     out_mp3: Optional[Path] = None,
@@ -49,7 +88,12 @@ def synth_voice_mp3(
     if not cleaned:
         raise ValueError("Vui lòng nhập lời thoại trước khi tạo giọng đọc.")
 
-    if voice_label in EDGE_VOICE_PRESETS:
+    if voice_label in VOICE_PRESETS_AIO:
+        preset = VOICE_PRESETS_AIO[voice_label]
+        voice_id = preset["voice"]
+        eff_rate = int(speed_pct) + int(preset.get("rate_offset", 0))
+        eff_pitch = int(pitch_hz) + int(preset.get("pitch", 0))
+    elif isinstance(EDGE_VOICE_PRESETS, dict) and voice_label in EDGE_VOICE_PRESETS:
         preset = EDGE_VOICE_PRESETS[voice_label]
         voice_id = preset["voice"]
         eff_rate = int(speed_pct) + int(preset.get("rate_offset", 0))
@@ -59,6 +103,8 @@ def synth_voice_mp3(
         eff_rate = int(speed_pct)
         eff_pitch = int(pitch_hz)
 
+    eff_rate = max(-50, min(80, eff_rate))
+    eff_pitch = max(-30, min(30, eff_pitch))
     rate_str = f"{eff_rate:+d}%"
     pitch_str = f"{eff_pitch:+d}Hz"
     target = out_mp3 or (TMP_DIR / "aio_mc_voice.mp3")
@@ -158,7 +204,6 @@ def run_colab_avatar_job(
         mp3_p = work / "voice.mp3"
         _prep_portrait_jpg(image_path, jpg_p, max_side=768)
         eff_dur = _slice_audio_mp3(audio_path, mp3_p, max_duration=max_duration)
-
         form_data = {"pose_style": pose_style, "steps": str(steps), "width": "512", "height": "512"}
 
         if not supports_async:

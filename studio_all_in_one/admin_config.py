@@ -12,6 +12,7 @@ _LOCK = threading.Lock()
 MANAGED_KEYS = [
     ("GEMINI_API_KEY", "Gemini API Key", "Dùng tạo ảnh mẫu, viết prompt Flow, sinh sub & caption"),
     ("COLAB_URL", "Link Colab GPU", "Đường hầm https://xxxx.trycloudflare.com cho MC Ảo"),
+    ("FREESOUND_API_KEY", "Freesound API Key (tuỳ chọn)", "Tìm & tải nhạc nền CC0 không bản quyền trực tiếp"),
     ("FAL_KEY", "fal.ai API Key (tuỳ chọn)", "Dùng nếu bật render MC Ảo qua fal.ai"),
     ("ELEVENLABS_API_KEY", "ElevenLabs API Key (tuỳ chọn)", "Dùng nếu bật giọng đọc ElevenLabs"),
     ("PRODUCT_TO_PERSON_API_KEY", "Product Inserter API Key (tuỳ chọn)", "Dùng nếu bật API ghép sản phẩm bên thứ 3"),
@@ -74,17 +75,12 @@ def _read_base_secret(key_name: str) -> str:
 
 
 def get_secret(key_name: str) -> str:
-    """
-    Lay gia tri key CHI DUNG O SERVER.
-    Tuyet doi KHONG truyen ket qua ham nay vao tham so value= cua st.text_input cong khai.
-    """
+    """Lay key CHI DUNG O SERVER. Khong truyen vao value= cua st.text_input cong khai."""
     overrides = _read_runtime_overrides()
     if key_name in overrides and overrides[key_name]:
         return overrides[key_name]
     val = _read_base_secret(key_name)
-    if key_name == "COLAB_URL":
-        return val.rstrip("/")
-    return val
+    return val.rstrip("/") if key_name == "COLAB_URL" else val
 
 
 def get_secret_source(key_name: str) -> str:
@@ -124,12 +120,9 @@ def verify_admin_password(entered: str) -> bool:
 
 
 def build_secrets_toml_snippet() -> str:
-    lines = ['# Copy dan vao Streamlit Cloud -> Manage app -> Settings -> Secrets']
+    lines = ["# Copy dan vao Streamlit Cloud -> Manage app -> Settings -> Secrets"]
     admin_pw = _read_base_secret("ADMIN_PASSWORD")
-    if admin_pw:
-        lines.append(f'ADMIN_PASSWORD = "{admin_pw}"')
-    else:
-        lines.append('ADMIN_PASSWORD = "doi_mat_khau_manh_cua_ban"')
+    lines.append(f'ADMIN_PASSWORD = "{admin_pw}"' if admin_pw else 'ADMIN_PASSWORD = "doi_mat_khau_manh_cua_ban"')
     for key_name, _, _ in MANAGED_KEYS:
         val = get_secret(key_name)
         if val:

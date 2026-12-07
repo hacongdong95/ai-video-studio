@@ -59,7 +59,7 @@ with st.sidebar:
     if _srv_colab and st.button("🔍 Kiểm tra GPU", use_container_width=True):
         ok, msg = check_colab_gpu(_srv_colab)
         (st.success if ok else st.error)(msg)
-    st.caption("Quản trị viên cập nhật key tại trang **9 Admin Cau Hinh**.")
+    st.caption("Admin cập nhật key tại **9 Admin Cau Hinh**.")
     with st.expander("Dùng key cá nhân (tuỳ chọn)", expanded=False):
         _user_gem = st.text_input("Gemini API Key riêng", value="", type="password", key="p5_user_gem").strip()
         _user_colab = st.text_input("Link Colab riêng", value="", key="p5_user_colab").strip().rstrip("/")
