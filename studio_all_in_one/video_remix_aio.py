@@ -356,7 +356,6 @@ def remix_videos_auto(
             if not loaded:
                 raise RuntimeError("Không đọc được video hợp lệ.")
 
-            # Chia pool cac doan (src_clip, start_t, end_t) tu tat ca video dau vao
             pool: list[tuple[VideoFileClip, float, float]] = []
             if len(loaded) == 1:
                 src = loaded[0]
@@ -382,7 +381,6 @@ def remix_videos_auto(
             eff_fade = max(0.0, min(float(fade_sec), (target_dur / n_seg) * 0.25)) if n_seg > 1 else 0.0
             per_seg_dur = (target_dur + eff_fade * (n_seg - 1)) / n_seg
 
-            # Tao giong doc TTS cho tung doan sub neu bat
             seg_wavs: list[Path] = []
             seg_durs: list[float] = [per_seg_dur] * n_seg
 
