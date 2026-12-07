@@ -494,6 +494,35 @@ def _wrap_lines(draw: ImageDraw.ImageDraw, text: str, font, max_w: int, stroke_w
     return [l1, l2]
 
 
+def _build_weighted_chunk_schedule(chunks: list[str], speech_dur: float) -> list[tuple[float, float, str]]:
+    """Phan bo thoi luong tung cum sub theo trong so ky tu + khoang nghi dau cau thay vi chia deu."""
+    if not chunks:
+        return []
+    total_d = max(0.2, float(speech_dur))
+    if len(chunks) == 1:
+        return [(0.0, total_d, chunks[0])]
+
+    weights: list[float] = []
+    for idx, ch in enumerate(chunks):
+        letters = sum(1 for c in ch if c.isalnum())
+        w = max(2.0, float(letters))
+        if idx < len(chunks) - 1:
+            if ch.endswith((".", "!", "?", "…")):
+                w += 4.5
+            elif ch.endswith((",", ";", ":")):
+                w += 2.8
+        weights.append(w)
+
+    w_sum = sum(weights)
+    schedule: list[tuple[float, float, str]] = []
+    cur_t = 0.0
+    for idx, (ch, w) in enumerate(zip(chunks, weights)):
+        dur_c = (total_d - cur_t) if idx == len(chunks) - 1 else (total_d * (w / w_sum))
+        schedule.append((cur_t, cur_t + max(0.08, dur_c), ch))
+        cur_t += dur_c
+    return schedule
+
+
 def _draw_sub_styled(base_rgba: Image.Image, text: str, sub_cfg: dict[str, Any], t_local: float = 1.0) -> None:
     txt = (text or "").strip()
     if not txt:
