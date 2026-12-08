@@ -857,7 +857,7 @@ if st.button("🚀 Bắt đầu Dựng Video & Đẩy Facebook Reels (Chạy ng�
                     "speed_pct": int(st.session_state.get("fb7_speed_pct", 4)),
                     "pitch_hz": int(st.session_state.get("fb7_pitch_hz", 0)),
                     "enable_tts": bool(st.session_state.get("fb7_enable_tts", True)),
-                    "bgm_choice": bgm_choice,
+                    "bgm_choice": locals().get("bgm_choice") or st.session_state.get("fb7_bgm_choice") or "Tắt nhạc nền",
                     "bgm_volume": float(st.session_state.get("fb7_bgm_volume", 0.14)),
                     "shuffle_mode": st.session_state.get("fb7_shuffle_mode", 'Giữ nguyên thứ tự cảnh'),
                     "reframe_mode": st.session_state.get("fb7_reframe_mode", 'crop'),
