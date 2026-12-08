@@ -57,25 +57,26 @@ from studio_all_in_one.video_remix_aio import (
 )
 
 # Import module dang Facebook Reels
-from studio_all_in_one.fb_reels_publisher import (
-    _slugify_key,
-    add_protected_page,
-    check_and_flush_published_drafts,
-    delete_fb_job,
-    ensure_draft_watcher_running,
-    get_fb_credentials,
-    list_fb_jobs,
-    load_link_rules,
-    load_pages_vault,
-    load_pending_draft_comments,
-    load_post_history,
-    remove_protected_page,
-    resolve_product_link,
-    save_link_rules,
-    submit_fb_reels_job,
-    upload_rule_image_to_github,
-    verify_and_get_page,
-)
+import studio_all_in_one.fb_reels_publisher as _fb_pub
+
+_slugify_key = _fb_pub._slugify_key
+delete_fb_job = _fb_pub.delete_fb_job
+get_fb_credentials = _fb_pub.get_fb_credentials
+list_fb_jobs = _fb_pub.list_fb_jobs
+load_link_rules = _fb_pub.load_link_rules
+load_post_history = _fb_pub.load_post_history
+resolve_product_link = _fb_pub.resolve_product_link
+save_link_rules = _fb_pub.save_link_rules
+submit_fb_reels_job = _fb_pub.submit_fb_reels_job
+
+upload_rule_image_to_github = getattr(_fb_pub, "upload_rule_image_to_github", lambda *a, **kw: (False, "Chưa hỗ trợ upload ảnh"))
+load_pages_vault = getattr(_fb_pub, "load_pages_vault", lambda: {})
+add_protected_page = getattr(_fb_pub, "add_protected_page", lambda *a, **kw: (False, "Chưa hỗ trợ thêm Fanpage"))
+verify_and_get_page = getattr(_fb_pub, "verify_and_get_page", lambda *a, **kw: (False, "Không tìm thấy trang", "", ""))
+remove_protected_page = getattr(_fb_pub, "remove_protected_page", lambda *a, **kw: (False, "Chưa hỗ trợ xóa"))
+load_pending_draft_comments = getattr(_fb_pub, "load_pending_draft_comments", lambda: {})
+check_and_flush_published_drafts = getattr(_fb_pub, "check_and_flush_published_drafts", lambda *a, **kw: [])
+ensure_draft_watcher_running = getattr(_fb_pub, "ensure_draft_watcher_running", lambda: None)
 
 # Cung cap ham du phong neu preset_manager khong co ten ham tuong ung
 try:
