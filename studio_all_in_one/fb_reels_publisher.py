@@ -289,9 +289,31 @@ def resolve_product_link(
 
 def _clean_fb_token(raw_token: str) -> str:
     t = str(raw_token or "").strip().strip('"').strip("'")
-    # Loai bo tat ca khoang trang / ky tu xuong dong do copy-paste
+    m = re.search(r"(EAA[A-Za-z0-9_\-]{40,})", t)
+    if m:
+        return m.group(1)
     t = re.sub(r"\s+", "", t)
     return t
+
+
+def _resolve_page_access_token(page_id: str, raw_token: str) -> str:
+    tok = _clean_fb_token(raw_token)
+    if not tok or not page_id:
+        return tok
+    try:
+        r = requests.get(
+            f"{FB_GRAPH_BASE}/{page_id}",
+            params={"fields": "access_token", "access_token": tok},
+            timeout=15,
+        )
+        if r.ok:
+            pt = (r.json() or {}).get("access_token")
+            if pt:
+                return _clean_fb_token(pt)
+    except Exception:
+        pass
+    return tok
+
 
 
 def publish_video_to_facebook_reels(
@@ -317,6 +339,11 @@ def publish_video_to_facebook_reels(
     file_size = mp4_path.stat().st_size
 
     # Pha 1: Khoi tao phien upload Reels
+    if not token or len(token) < 40:
+        raise RuntimeError(
+            f"Page Access Token không hợp lệ hoặc bị trống (độ dài={len(token)}). "
+            "Vui lòng dán lại Page Access Token (bắt đầu bằng EAA...) ở Bước 1 và bấm Lưu Fanpage."
+        )
     r_init = requests.post(
         f"{graph_base}/{pid}/video_reels",
         data={"upload_phase": "start", "access_token": tok},
