@@ -831,6 +831,9 @@ def _transform_frame_natural(
     if frame.ndim == 3 and frame.shape[2] == 4:
         frame = frame[:, :, :3]
     img = Image.fromarray(frame).convert("RGB")
+    if crop_gemini_logo:
+        _w0, _h0 = img.size
+        img = img.crop((0, 0, int(_w0 * 0.90), int(_h0 * 0.90)))
     if mirror:
         img = ImageOps.mirror(img)
     img = _apply_color_grade(img, color_preset, grade_factors)
