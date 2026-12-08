@@ -211,7 +211,10 @@ def _apply_preset_fb7(data: dict) -> None:
     st.session_state["fb7_old_sub_y_start"] = max(50, min(92, int(d.get("old_sub_y_start", 72))))
     st.session_state["fb7_old_sub_y_end"] = max(55, min(98, int(d.get("old_sub_y_end", 88))))
     st.session_state["fb7_hook_title"] = str(d.get("hook_title") or "")
-    st.session_state["fb7_channel_slogan"] = str(d.get("channel_slogan", "Theo dõi Gia Đình Su Đô để có thêm nhiều deal hời"))
+    try:
+        st.session_state["fb7_channel_slogan"] = str(d.get("channel_slogan", "Theo dõi Gia Đình Su Đô để có thêm nhiều deal hời"))
+    except Exception:
+        st.session_state["_fb7_pending_preset_payload"] = d
     st.session_state["fb7_out_res"] = _safe_choice(d.get("out_res_label"), list(RESOLUTION_PRESETS.keys()))
     st.session_state["fb7_sharpen"] = bool(d.get("sharpen", True))
 
@@ -295,6 +298,12 @@ def _set_url_preset_fb7(name: str) -> None:
     except Exception:
         pass
 
+
+# Ap dung preset dang cho (tu nut Khoi phuc phien ban cu / Nap mau) truoc khi khoi tao widget
+if "_fb7_pending_preset_payload" in st.session_state:
+    _pending_data = st.session_state.pop("_fb7_pending_preset_payload")
+    if isinstance(_pending_data, dict):
+        _apply_preset_fb7(_pending_data)
 
 # Khoi tao state 1 lan moi phien: uu tien ?preset= tren URL -> preset mac dinh -> mac dinh goc
 if not st.session_state.get("fb7_state_inited", False):
@@ -643,7 +652,7 @@ with st.container(border=True):
                 )
                 if st.button("↩️ Khôi phục bản này", use_container_width=True, key="fb7_hist_restore"):
                     if restore_preset_version(active_p_name, int(_h_idx)):
-                        _apply_preset_fb7(get_preset_data(active_p_name) or DEFAULT_REMIX_VALUES)
+                        st.session_state["_fb7_pending_preset_payload"] = get_preset_data(active_p_name) or DEFAULT_REMIX_VALUES
                         st.toast("Đã khôi phục phiên bản cũ!", icon="↩️")
                         st.rerun()
 
