@@ -329,12 +329,9 @@ st.caption(
 # --- TRANG THAI KET NOI FACEBOOK GRAPH API ---
 fb_page_id_cfg, fb_token_cfg = get_fb_credentials()
 if fb_page_id_cfg and fb_token_cfg:
-    st.success(f"✅ Đã kết nối Fanpage Facebook ID: `{fb_page_id_cfg}` (Sẵn sàng tự động đăng Reels & gắn link)")
+    st.success("🔒 Đã kết nối Fanpage Facebook bảo mật qua Server (Sẵn sàng tự động đăng Reels & gắn link)")
 else:
-    st.warning(
-        "⚠️ Chưa cấu hình `FB_PAGE_ID` và `FB_PAGE_ACCESS_TOKEN` trong Streamlit Secrets. "
-        "Bạn vẫn có thể dựng video chạy ngầm & tải về, hoặc dán tạm thông tin Fanpage ở khung bên dưới để đăng ngay."
-    )
+    st.warning("⚠️ Server chưa cấu hình khóa kết nối Fanpage trong Streamlit Secrets. Hiện chỉ chạy chế độ dựng & tải video.")
 
 # --- BANG HANG DOI CHAY NGAM TREN SERVER ---
 _fb_jobs = list_fb_jobs()
@@ -634,15 +631,17 @@ with t_wm:
 # --- BUOC 3: CHAY NGAM & TU DONG DANG FACEBOOK REELS ---
 st.markdown("### 3️⃣ Chạy ngầm & Tự động đăng Facebook Reels")
 with st.container(border=True):
-    fb1, fb2, fb3 = st.columns([1.0, 1.2, 1.3])
-    auto_pub_chk = fb1.checkbox("Tự động đăng lên Facebook Reels sau khi dựng xong", value=True, key="fb7_auto_pub")
-    page_id_input = fb2.text_input("FB Page ID", value=fb_page_id_cfg, key="fb7_page_id")
-    token_input = fb3.text_input("FB Page Access Token", value=fb_token_cfg, type="password", key="fb7_page_token")
+    auto_pub_chk = st.checkbox(
+        "📲 Tự động đăng lên Facebook Reels & bình luận gắn link sau khi dựng xong (Dùng khóa bảo mật của Server)",
+        value=bool(fb_page_id_cfg and fb_token_cfg),
+        disabled=not bool(fb_page_id_cfg and fb_token_cfg),
+        key="fb7_auto_pub",
+    )
 
 if st.button("🚀 Bắt đầu Dựng Video & Tự Động Đăng Facebook Reels (Chạy ngầm)", type="primary", use_container_width=True, key="fb7_submit_btn"):
     if not uploaded:
         st.error("Vui lòng tải lên ít nhất 1 video gốc ở bước 1️⃣.")
-    elif auto_pub_chk and (not page_id_input.strip() or not token_input.strip()):
+    elif auto_pub_chk and (not fb_page_id_cfg or not fb_token_cfg):
         st.error("Bạn đang bật tự động đăng Facebook Reels nhưng thiếu FB Page ID hoặc Page Access Token.")
     else:
         cur_subs_clean = [s.strip() for s in edited_subs]
@@ -730,8 +729,8 @@ if st.button("🚀 Bắt đầu Dựng Video & Tự Động Đăng Facebook Reel
                     "out_size": RESOLUTION_PRESETS.get(out_res_label, (720, 1280)),
                     "sharpen": bool(sharpen_chk),
                     "auto_publish_fb": bool(auto_pub_chk),
-                    "fb_page_id": page_id_input.strip(),
-                    "fb_access_token": token_input.strip(),
+                    "fb_page_id": fb_page_id_cfg,
+                    "fb_access_token": fb_token_cfg,
                     "comment_with_link": resolved_comment,
                 },
             )
