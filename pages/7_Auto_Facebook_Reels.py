@@ -225,6 +225,12 @@ def _collect_ui_script_and_caption() -> tuple[str, str]:
     return found_s, found_c
 
 
+def _job_pct(jb) -> int:
+    if isinstance(jb, dict):
+        return int(jb.get("progress_pct", jb.get("progress", 0)) or 0)
+    return int(getattr(jb, "progress_pct", getattr(jb, "progress", 0)) or 0)
+
+
 def _init_fb_state() -> None:
     st.session_state.setdefault("fb7_voice_script", "")
     st.session_state.setdefault("fb7_caption", "")
@@ -932,8 +938,8 @@ if jobs_list:
                 "done": "✅ Hoàn thành",
                 "error": "❌ Lỗi",
             }.get(jb.status, jb.status)
-            c1.markdown(f"**#{jb.job_id} — {jb.title}** | {status_badge} ({jb.progress}%)")
-            c1.progress(max(0, min(100, int(jb.progress))) / 100.0)
+            c1.markdown(f"**#{jb.job_id} — {jb.title}** | {status_badge} ({_job_pct(jb)}%)")
+            c1.progress(max(0, min(100, int(_job_pct(jb)))) / 100.0)
             c1.caption(f"{jb.step_text} • Quy tắc link: `{jb.matched_rule}`")
             if jb.product_url:
                 c1.code(jb.product_url, language=None)
