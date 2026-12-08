@@ -326,6 +326,8 @@ def publish_video_to_facebook_reels(
     video_state: str = "PUBLISHED",
     enable_comment: bool = True,
 ) -> dict[str, str]:
+    token = _resolve_page_access_token(page_id, access_token)
+    access_token = token
     """Dang video MP4 len Facebook Page Reels (PUBLISHED hoac DRAFT) + tu dong binh luan Link & Anh."""
     pid = (page_id or "").strip()
     tok = _clean_fb_token(access_token)
