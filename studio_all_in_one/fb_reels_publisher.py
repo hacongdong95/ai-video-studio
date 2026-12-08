@@ -873,3 +873,202 @@ def remove_protected_page(page_key: str, pin: str) -> tuple[bool, str]:
         return False, "Sai mã PIN — không thể xóa Fanpage của người khác."
     vault.pop(page_key, None)
     return save_pages_vault(vault)
+
+
+# ==============================================================================
+# DRAFT AUTO-COMMENT WATCHER (THEO DOI BAN NHAP & TU BAN CMT KHI DANG)
+# ==============================================================================
+_DRAFT_QUEUE_FILE = _LOCAL_DIR / "pending_draft_comments.json"
+_WATCHER_STARTED = False
+_WATCHER_LOCK = threading.Lock()
+
+
+def load_pending_draft_comments() -> dict[str, dict[str, Any]]:
+    with _WATCHER_LOCK:
+        if _DRAFT_QUEUE_FILE.exists():
+            try:
+                data = json.loads(_DRAFT_QUEUE_FILE.read_text(encoding="utf-8"))
+                if isinstance(data, dict):
+                    return data
+            except Exception:
+                pass
+        return {}
+
+
+def _save_pending_draft_comments(data: dict[str, dict[str, Any]]) -> None:
+    with _WATCHER_LOCK:
+        _DRAFT_QUEUE_FILE.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+
+
+def queue_draft_auto_comment(
+    video_id: str,
+    page_id: str = "",
+    access_token: str = "",
+    title: str = "",
+    comment_with_link: str = "",
+    comment_image_local: str = "",
+    **kwargs: Any,
+) -> dict[str, Any]:
+    """Luu thong tin ban nhap vao hang cho de tu dong binh luan ngay khi video chuyen sang PUBLISHED."""
+    vid = str(video_id or kwargs.get("post_id") or "").strip()
+    pid = str(page_id or "").strip()
+    tok = _extract_valid_ea_token(_strict_sanitize_fb_token(access_token))
+    cmt_txt = str(comment_with_link or kwargs.get("comment_text") or "").strip()
+    img_path = str(comment_image_local or "").strip()
+
+    if not vid or not tok or (not cmt_txt and not img_path):
+        return {"ok": False, "reason": "Thieu video_id, token hoac noi dung binh luan"}
+
+    persisted_img = ""
+    if img_path and Path(img_path).exists():
+        p_src = Path(img_path)
+        p_dst = _LOCAL_DIR / f"draft_cmt_{vid}{p_src.suffix or '.jpg'}"
+        try:
+            shutil.copy2(p_src, p_dst)
+            persisted_img = str(p_dst)
+        except Exception:
+            persisted_img = img_path
+
+    queue = load_pending_draft_comments()
+    queue[vid] = {
+        "video_id": vid,
+        "page_id": pid,
+        "access_token": tok,
+        "title": (title or f"Reels {vid}")[:80],
+        "comment_with_link": cmt_txt,
+        "comment_image_local": persisted_img,
+        "created_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+        "created_ts": time.time(),
+    }
+    _save_pending_draft_comments(queue)
+    return {"ok": True, "video_id": vid}
+
+
+def _post_comment_with_optional_photo(
+    video_id: str,
+    page_id: str,
+    access_token: str,
+    comment_text: str,
+    image_path: str = "",
+) -> tuple[bool, str]:
+    graph_base = "https://graph.facebook.com/v21.0"
+    tok = _extract_valid_ea_token(_strict_sanitize_fb_token(access_token))
+    photo_id = ""
+    img_err = ""
+
+    if image_path and Path(image_path).exists() and Path(image_path).stat().st_size > 100 and page_id:
+        p_img = Path(image_path)
+        mime_guess = "image/png" if p_img.suffix.lower() == ".png" else "image/jpeg"
+        try:
+            with p_img.open("rb") as f_img:
+                r_photo = requests.post(
+                    f"{graph_base}/{page_id}/photos",
+                    data={"published": "false", "access_token": tok},
+                    files={"source": (p_img.name, f_img, mime_guess)},
+                    timeout=45,
+                )
+            if r_photo.status_code == 200:
+                photo_id = str(r_photo.json().get("id") or "").strip()
+            else:
+                img_err = f" (loi anh HTTP {r_photo.status_code})"
+        except Exception as e_img:
+            img_err = f" (loi anh: {str(e_img)[:60]})"
+
+    payload: dict[str, str] = {"access_token": tok}
+    if comment_text:
+        payload["message"] = comment_text
+    if photo_id:
+        payload["attachment_id"] = photo_id
+
+    r_cmt = requests.post(f"{graph_base}/{video_id}/comments", data=payload, timeout=30)
+    if r_cmt.status_code == 200:
+        note = "Da ban binh luan gan link + anh san pham thanh cong" if photo_id else f"Da ban binh luan gan link thanh cong{img_err}"
+        return True, note
+    return False, f"HTTP {r_cmt.status_code}: {r_cmt.text[:140]}"
+
+
+def check_and_flush_published_drafts(target_video_id: Optional[str] = None) -> list[str]:
+    """Kiem tra trang thai cac video DRAFT qua Graph API; neu da dang (hoac ep ban tay) thi dang binh luan."""
+    queue = load_pending_draft_comments()
+    if not queue:
+        return []
+
+    logs: list[str] = []
+    changed = False
+    graph_base = "https://graph.facebook.com/v21.0"
+    now = time.time()
+
+    for vid, item in list(queue.items()):
+        if target_video_id and vid != target_video_id:
+            continue
+
+        if not target_video_id and (now - float(item.get("created_ts") or now)) > 7 * 86400:
+            queue.pop(vid, None)
+            changed = True
+            continue
+
+        tok = _extract_valid_ea_token(_strict_sanitize_fb_token(item.get("access_token") or ""))
+        pid = str(item.get("page_id") or "").strip()
+        is_ready = bool(target_video_id == vid)
+
+        if not is_ready:
+            try:
+                r_chk = requests.get(
+                    f"{graph_base}/{vid}",
+                    params={"fields": "status,published,permalink_url", "access_token": tok},
+                    timeout=15,
+                )
+                if r_chk.status_code == 200:
+                    j_data = r_chk.json() or {}
+                    v_status = str((j_data.get("status") or {}).get("video_status") or "").lower()
+                    is_pub = bool(j_data.get("published"))
+                    if is_pub or v_status in ("ready", "published"):
+                        is_ready = True
+            except Exception:
+                pass
+
+        if is_ready:
+            ok_cmt, note_cmt = _post_comment_with_optional_photo(
+                video_id=vid,
+                page_id=pid,
+                access_token=tok,
+                comment_text=str(item.get("comment_with_link") or ""),
+                image_path=str(item.get("comment_image_local") or ""),
+            )
+            title_lbl = item.get("title") or vid
+            if ok_cmt:
+                logs.append(f"✅ [{title_lbl}] {note_cmt}")
+                img_local = item.get("comment_image_local")
+                if img_local and Path(img_local).exists():
+                    try:
+                        Path(img_local).unlink()
+                    except Exception:
+                        pass
+                queue.pop(vid, None)
+                changed = True
+            elif target_video_id == vid:
+                logs.append(f"⚠️ [{title_lbl}] Chua ban duoc binh luan (co the video chua bam Dang tren FB): {note_cmt}")
+
+    if changed:
+        _save_pending_draft_comments(queue)
+    return logs
+
+
+def ensure_draft_watcher_running() -> None:
+    """Khoi chay luong nen kiem tra ban nhap moi 90 giay (chi chay 1 thread duy nhat)."""
+    global _WATCHER_STARTED
+    with _WATCHER_LOCK:
+        if _WATCHER_STARTED:
+            return
+        _WATCHER_STARTED = True
+
+    def _watcher_loop() -> None:
+        while True:
+            time.sleep(90)
+            try:
+                check_and_flush_published_drafts()
+            except Exception:
+                pass
+
+    t = threading.Thread(target=_watcher_loop, name="fb-draft-cmt-watcher", daemon=True)
+    t.start()

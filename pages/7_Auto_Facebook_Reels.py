@@ -1,5 +1,5 @@
 
-def _get_smooth_1pct_progress(job_id: str, real_pct: int, is_done: bool, is_error: bool) -> int:
+def _get_smooth_1pct_progress(job_id: str, real_pct: int, is_done: bool = False, is_error: bool = False) -> int:
     import time
     if is_done or is_error:
         return 100
@@ -8,15 +8,14 @@ def _get_smooth_1pct_progress(job_id: str, real_pct: int, is_done: bool, is_erro
     st_obj = st.session_state.get(state_key)
     target = max(1, min(99, int(real_pct or 1)))
     if not st_obj:
-        st.session_state[state_key] = {"pct": target, "last_ts": now}
-        return target
+        st.session_state[state_key] = {"pct": 1, "last_ts": now}
+        return 1
     cur = int(st_obj["pct"])
-    # Tang tung 1% mot moi 0.35s de duoi kip real_pct hoac nhich dan trong luc cho render/upload
-    if cur < target:
-        step = max(1, int((now - st_obj["last_ts"]) / 0.15))
-        cur = min(target, cur + step)
+    elapsed = now - float(st_obj["last_ts"])
+    if cur < target and elapsed >= 0.2:
+        cur += 1
         st_obj["last_ts"] = now
-    elif cur < 98 and (now - st_obj["last_ts"]) >= 0.8:
+    elif cur < 98 and elapsed >= 0.55:
         cur += 1
         st_obj["last_ts"] = now
     st_obj["pct"] = cur
@@ -871,6 +870,10 @@ if st.button("🚀 Bắt đầu Dựng Video & Đẩy Facebook Reels (Chạy ng�
             cmt_img_payload = (manual_cmt_img.name, manual_cmt_img.getvalue()) if manual_cmt_img is not None else None
             job_title = (str(st.session_state.get("fb7_caption") or "").splitlines()[0] if str(st.session_state.get("fb7_caption") or "").strip() else up_names[0])[:65]
 
+            clean_subs = [s.strip() for s in edited_subs if s and s.strip()]
+            has_manual_subs = len(clean_subs) > 0
+            picked_res_size = RESOLUTION_PRESETS.get(out_res_label, (1080, 1920))
+
             job = submit_fb_reels_job(
                 uploaded_files=up_payload,
                 bgm_file=bgm_payload,
@@ -880,8 +883,12 @@ if st.button("🚀 Bắt đầu Dựng Video & Đẩy Facebook Reels (Chạy ng�
                 product_url=resolved_url,
                 comment_image_file=cmt_img_payload,
                 params={
-                    "script": _collect_ui_script_and_caption()[0],
-                    "fb_caption": _collect_ui_script_and_caption()[1],
+                    "new_subs": clean_subs,
+                    "auto_ai_rewrite": not has_manual_subs,
+                    "custom_caption": str(st.session_state.get("fb7_caption") or "").strip(),
+                    "rewrite_style": style_pick,
+                    "extra_note": extra_note,
+                    "similarity_pct": similarity_pct,
                     "auto_publish_fb": bool(auto_pub_chk),
                     "fb_video_state": "DRAFT" if is_draft_mode else "PUBLISHED",
                     "fb_enable_comment": bool(auto_cmt_chk),
@@ -889,62 +896,52 @@ if st.button("🚀 Bắt đầu Dựng Video & Đẩy Facebook Reels (Chạy ng�
                     "fb_access_token": resolved_fb_tok,
                     "comment_with_link": resolved_comment,
                     "comment_image_ref": resolved_img_ref,
-                    "num_segments": int(st.session_state.get("fb7_num_segments", 4)),
-                    "target_duration_sec": int(st.session_state.get("fb7_target_duration", 18)),
-                    "voice_label": st.session_state.get("fb7_voice_label", '🇻🇳 Hoài My – Nữ miền Nam (Tự nhiên)'),
-                    "speed_pct": int(st.session_state.get("fb7_speed_pct", 4)),
-                    "pitch_hz": int(st.session_state.get("fb7_pitch_hz", 0)),
-                    "enable_tts": bool(st.session_state.get("fb7_enable_tts", True)),
-                    "bgm_choice": locals().get("bgm_choice") or st.session_state.get("fb7_bgm_choice") or "Tắt nhạc nền",
-                    "bgm_volume": float(st.session_state.get("fb7_bgm_volume", 0.14)),
-                    "shuffle_mode": st.session_state.get("fb7_shuffle_mode", 'Giữ nguyên thứ tự cảnh'),
-                    "reframe_mode": st.session_state.get("fb7_reframe_mode", 'crop'),
-                    "transition_mode": st.session_state.get("fb7_transition_mode", 'Tự động xen kẽ'),
-                    "color_preset": st.session_state.get("fb7_color_preset", 'Ngẫu nhiên tự nhiên'),
-                    "fade_sec": float(st.session_state.get("fb7_fade_sec", 0.25)),
-                    "use_scene_detect": bool(st.session_state.get("fb7_use_scene_detect", True)),
-                    "zoom_effect": bool(st.session_state.get("fb7_zoom_effect", True)),
-                    "mirror_flip": bool(st.session_state.get("fb7_mirror_flip", False)),
-                    "cover_old_sub": bool(st.session_state.get("fb7_cover_old_sub", False)),
-                    "old_y0": int(st.session_state.get("fb7_old_y0", 72)),
-                    "old_y1": int(st.session_state.get("fb7_old_y1", 88)),
-                    "hook_title": st.session_state.get("fb7_hook_title", ''),
-                    "channel_slogan": st.session_state.get("fb7_channel_slogan", 'Theo dõi Gia Đình Su Đô để có thêm nhiều deal hời'),
-                    "out_res_label": st.session_state.get("fb7_out_res_label", '1080p Full HD (1080x1920)'),
-                    "sharpen": bool(st.session_state.get("fb7_sharpen", True)),
-                    "burn_sub": bool(st.session_state.get("fb7_burn_sub", True)),
-                    "sub_chunk": bool(st.session_state.get("fb7_sub_chunk", True)),
-                    "sub_words": int(st.session_state.get("fb7_sub_words", 5)),
-                    "sub_pos_preset": st.session_state.get("fb7_sub_pos_preset", 'Dưới chuẩn TikTok'),
-                    "sub_y_pct": int(st.session_state.get("fb7_sub_y_pct", 76)),
-                    "sub_max_w": int(st.session_state.get("fb7_sub_max_w", 86)),
-                    "sub_align": st.session_state.get("fb7_sub_align", 'Giữa'),
-                    "sub_font_size": int(st.session_state.get("fb7_sub_font_size", 34)),
-                    "sub_bold": bool(st.session_state.get("fb7_sub_bold", True)),
-                    "sub_upper": bool(st.session_state.get("fb7_sub_upper", False)),
-                    "sub_color": st.session_state.get("fb7_sub_color", '#FFFFFF'),
-                    "sub_stroke_w": int(st.session_state.get("fb7_sub_stroke_w", 3)),
-                    "sub_stroke_color": st.session_state.get("fb7_sub_stroke_color", '#000000'),
-                    "sub_shadow": bool(st.session_state.get("fb7_sub_shadow", True)),
-                    "sub_bg_on": bool(st.session_state.get("fb7_sub_bg_on", False)),
-                    "sub_bg_color": st.session_state.get("fb7_sub_bg_color", '#000000'),
-                    "sub_bg_op": int(st.session_state.get("fb7_sub_bg_op", 60)),
-                    "sub_bg_rad": int(st.session_state.get("fb7_sub_bg_rad", 12)),
-                    "sub_anim": st.session_state.get("fb7_sub_anim", 'Pop nhẹ'),
-                    "wm_type": st.session_state.get("fb7_wm_type", 'Tắt'),
-                    "wm_mode": st.session_state.get("fb7_wm_mode", 'Góc cố định'),
-                    "wm_text": st.session_state.get("fb7_wm_text", 'Gia Đình Su Đô'),
-                    "wm_size": int(st.session_state.get("fb7_wm_size", 24)),
-                    "wm_color": st.session_state.get("fb7_wm_color", '#FFFFFF'),
-                    "wm_stroke": int(st.session_state.get("fb7_wm_stroke", 2)),
-                    "wm_logo_bytes": locals().get("wm_logo_up").getvalue() if locals().get("wm_logo_up") is not None else b"",
-                    "wm_logo_w": int(st.session_state.get("fb7_wm_logo_w", 18)),
-                    "wm_op": int(st.session_state.get("fb7_wm_op", 65)),
-                    "wm_angle": int(st.session_state.get("fb7_wm_angle", 0)),
-                    "wm_speed": float(st.session_state.get("fb7_wm_speed", 1.0)),
-                    "wm_margin": int(st.session_state.get("fb7_wm_margin", 24)),
-                    "wm_xp": int(st.session_state.get("fb7_wm_xp", 82)),
-                    "wm_yp": int(st.session_state.get("fb7_wm_yp", 12)),
+                    "num_segments": int(num_segs),
+                    "target_duration_sec": float(target_dur),
+                    "voice_label": voice_pick,
+                    "speed_pct": int(speed_pct),
+                    "pitch_hz": int(pitch_hz),
+                    "enable_tts": bool(tts_chk),
+                    "existing_bgm_path": str(picked_bgm_path) if (bgm_source == "Thư viện nhạc có sẵn" and picked_bgm_path) else "",
+                    "bgm_volume": float(bgm_vol if bgm_source != "Không dùng nhạc nền" else 0.0),
+                    "shuffle_mode": shuffle_mode,
+                    "reframe_mode": reframe_mode,
+                    "transition_mode": transition_mode,
+                    "color_preset": color_preset,
+                    "fade_sec": float(fade_sec),
+                    "use_scene_detect": bool(scene_detect_chk),
+                    "zoom_effect": bool(zoom_chk),
+                    "mirror_flip": bool(mirror_chk),
+                    "cover_old_sub": bool(cover_old_sub_chk),
+                    "old_sub_band": (int(old_y0), int(old_y1)),
+                    "hook_title": hook_title,
+                    "channel_slogan": channel_slogan,
+                    "out_size": picked_res_size,
+                    "sharpen": bool(sharpen_chk),
+                    "burn_sub": bool(burn_sub_chk),
+                    "sub_cfg": {
+                        "chunk": bool(sub_chunk_chk),
+                        "words_per_line": int(sub_words),
+                        "font_size": int(sub_font_size),
+                        "y_pct": int(sub_y_pct),
+                        "max_w_pct": int(sub_max_w),
+                        "color": sub_color,
+                        "stroke_color": sub_stroke_color,
+                        "stroke_w": int(sub_stroke_w),
+                        "bg_on": bool(sub_bg_on),
+                        "bg_color": sub_bg_color,
+                        "bg_op": int(sub_bg_op),
+                        "bg_rad": int(sub_bg_rad),
+                    },
+                    "wm_cfg": {
+                        "type": wm_type,
+                        "mode": wm_mode,
+                        "opacity": int(wm_op),
+                        "text": st.session_state.get("fb7_wm_text", "Gia Đình Su Đô"),
+                        "size": int(st.session_state.get("fb7_wm_size", 24)),
+                        "color": st.session_state.get("fb7_wm_color", "#FFFFFF"),
+                        "logo_bytes": wm_logo_bytes or b"",
+                    },
                     "gemini_api_key": _get_gemini_key(),
                 },
             )
@@ -960,6 +957,8 @@ if jobs_list:
         st.caption("🔄 Đang xử lý ngầm... Bấm **Làm mới tiến độ** để cập nhật trạng thái mới nhất.")
         if st.button("🔄 Làm mới tiến độ", key="fb7_refresh_jobs_2"):
             st.rerun()
+        time.sleep(1.5)
+        st.rerun()
 
     for jb in jobs_list:
         with st.container(border=True):
