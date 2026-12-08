@@ -1083,6 +1083,30 @@ with st.expander("➕ Thêm / Xóa Fanpage cá nhân vào danh sách (Bảo vệ
             if ok_del:
                 st.rerun()
 
+# --- TUY CHON HEN GIO DANG FACEBOOK REELS (UTC+7) ---
+with st.container(border=True):
+    _enable_sched = st.checkbox(
+        "⏰ Hẹn giờ tự động lên lịch đăng trên Facebook (Meta Scheduled — tối thiểu sau hiện tại 15 phút)",
+        value=False,
+        key="fb7_enable_schedule",
+    )
+    _scheduled_unix_ts: int | None = None
+    if _enable_sched:
+        from datetime import datetime, timedelta, timezone
+        _vn_tz = timezone(timedelta(hours=7))
+        _default_dt = datetime.now(_vn_tz) + timedelta(hours=1)
+        sc1, sc2 = st.columns(2)
+        _sched_date = sc1.date_input("📅 Ngày đăng (Giờ VN)", value=_default_dt.date(), key="fb7_sched_date")
+        _sched_time = sc2.time_input("🕒 Giờ đăng (Giờ VN)", value=_default_dt.time().replace(second=0, microsecond=0), step=300, key="fb7_sched_time")
+        _target_vn = datetime.combine(_sched_date, _sched_time, tzinfo=_vn_tz)
+        _min_vn = datetime.now(_vn_tz) + timedelta(minutes=12)
+        if _target_vn < _min_vn:
+            st.warning(f"⚠️ Meta yêu cầu hẹn trước ít nhất 10–15 phút. Hệ thống sẽ tự động đẩy mốc đăng sang `{_min_vn.strftime('%H:%M %d/%m/%Y')}`.")
+            _target_vn = _min_vn
+        else:
+            st.caption(f"✅ Video sẽ được dựng xong, đẩy lên Meta và tự động công khai vào lúc **{_target_vn.strftime('%H:%M ngày %d/%m/%Y')}** (UTC+7).")
+        _scheduled_unix_ts = int(_target_vn.timestamp())
+
 if st.button("🚀 Bắt đầu Dựng Video & Đẩy Facebook Reels (Chạy ngầm)", type="primary", use_container_width=True, key="fb7_submit_btn"):
     if not uploaded:
         st.error("Vui lòng chọn ít nhất 1 video ở Bước 1.")
@@ -1170,6 +1194,7 @@ if st.button("🚀 Bắt đầu Dựng Video & Đẩy Facebook Reels (Chạy ng�
                     "out_size": picked_res_size,
                     "sharpen": bool(sharpen_chk),
                     "crop_gemini_logo": bool(crop_gemini_logo),
+                    "scheduled_publish_ts": _scheduled_unix_ts,
                     "burn_sub": bool(burn_sub_chk),
                     "sub_cfg": sub_cfg,
                     "wm_cfg": wm_cfg,
