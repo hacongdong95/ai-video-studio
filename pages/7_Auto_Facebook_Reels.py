@@ -899,7 +899,7 @@ if st.button("🚀 Bắt đầu Dựng Video & Đẩy Facebook Reels (Chạy ng�
                     "wm_size": int(st.session_state.get("fb7_wm_size", 24)),
                     "wm_color": st.session_state.get("fb7_wm_color", '#FFFFFF'),
                     "wm_stroke": int(st.session_state.get("fb7_wm_stroke", 2)),
-                    "wm_logo_bytes": wm_logo_up.getvalue() if wm_logo_up is not None else b"",
+                    "wm_logo_bytes": locals().get("wm_logo_up").getvalue() if locals().get("wm_logo_up") is not None else b"",
                     "wm_logo_w": int(st.session_state.get("fb7_wm_logo_w", 18)),
                     "wm_op": int(st.session_state.get("fb7_wm_op", 65)),
                     "wm_angle": int(st.session_state.get("fb7_wm_angle", 0)),
