@@ -826,6 +826,7 @@ def _transform_frame_natural(
     old_sub_band: tuple[int, int] = (72, 88),
     hook_title: str = "",
     sharpen: bool = True,
+    crop_gemini_logo: bool = False,
 ) -> Image.Image:
     if frame.ndim == 3 and frame.shape[2] == 4:
         frame = frame[:, :, :3]
@@ -1060,6 +1061,7 @@ def remix_videos_auto(
     bgm_volume: float = 0.14,
     out_size: tuple[int, int] = (720, 1280),
     sharpen: bool = True,
+    crop_gemini_logo: bool = False,
 ) -> Path:
     """Remix dong bo chinh xac sub theo trong so am thanh TTS + xuat 720p/1080p sac net."""
     valid = [Path(p) for p in video_paths if p and Path(p).exists()]
@@ -1213,6 +1215,7 @@ def remix_videos_auto(
                             old_sub_band=old_sub_band,
                             hook_title=hook_title,
                             sharpen=sharpen,
+                            crop_gemini_logo=crop_gemini_logo,
                         )
                         if flash_on and t < 0.13:
                             a_fl = int(145 * (1.0 - t / 0.13))

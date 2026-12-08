@@ -130,6 +130,7 @@ def _apply_preset_to_state(data: dict) -> None:
     st.session_state["rmx_channel_slogan"] = str(d.get("channel_slogan", "Theo dõi Gia Đình Su Đô để có thêm nhiều deal hời"))
     st.session_state["rmx_out_res"] = _safe_choice(d.get("out_res_label"), list(RESOLUTION_PRESETS.keys()))
     st.session_state["rmx_sharpen"] = bool(d.get("sharpen", True))
+    st.session_state["rmx_crop_gemini_logo"] = bool(d.get("crop_gemini_logo", False))
 
 
 def _collect_current_preset(logo_bytes: bytes | None) -> dict:
@@ -192,6 +193,7 @@ def _collect_current_preset(logo_bytes: bytes | None) -> dict:
         "channel_slogan": str(st.session_state.get("rmx_channel_slogan", "")),
         "out_res_label": st.session_state.get("rmx_out_res", "720p HD (720×1280 — Nhanh)"),
         "sharpen": bool(st.session_state.get("rmx_sharpen", True)),
+        "crop_gemini_logo": bool(st.session_state.get("rmx_crop_gemini_logo", False)),
     }
 
 
@@ -607,6 +609,7 @@ with t_vid:
     zoom_chk = b3.checkbox("Camera Motion", key="rmx_zoom")
     mirror_chk = b4.checkbox("Lật gương", key="rmx_mirror")
     cover_old_sub_chk = b5.checkbox("Che sub cứng cũ", key="rmx_cover_old_sub")
+    crop_gemini_chk = st.checkbox("✂️ Cắt logo góc Gemini / Veo (Zoom crop 8% — chỉ bật khi dùng video tạo từ Veo/Gemini)", key="rmx_crop_gemini_logo")
 
     shuffle_chk = shuffle_mode != "Giữ nguyên thứ tự"
     grade_chk = color_preset != "Giữ màu gốc"
@@ -753,6 +756,7 @@ def _render_remix(v_paths: list[Path], subs_list: list[str], work_dir: Path) -> 
         bgm_volume=bgm_vol,
         out_size=RESOLUTION_PRESETS.get(out_res_label, (720, 1280)),
         sharpen=sharpen_chk,
+        crop_gemini_logo=crop_gemini_chk,
     )
 
 

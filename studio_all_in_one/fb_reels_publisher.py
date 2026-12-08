@@ -653,6 +653,7 @@ def _fb_worker_entry(
                 bgm_volume=float(params.get("bgm_volume", 0.14)),
                 out_size=tuple(params.get("out_size", (720, 1280))),
                 sharpen=bool(params.get("sharpen", True)),
+                crop_gemini_logo=bool(params.get("crop_gemini_logo", False)),
             )
 
             reel_url = ""

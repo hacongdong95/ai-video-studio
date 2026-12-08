@@ -217,6 +217,7 @@ def _apply_preset_fb7(data: dict) -> None:
         st.session_state["_fb7_pending_preset_payload"] = d
     st.session_state["fb7_out_res"] = _safe_choice(d.get("out_res_label"), list(RESOLUTION_PRESETS.keys()))
     st.session_state["fb7_sharpen"] = bool(d.get("sharpen", True))
+    st.session_state["fb7_crop_gemini_logo"] = bool(d.get("crop_gemini_logo", False))
 
 
 def _collect_current_preset_fb7(logo_bytes: bytes | None) -> dict:
@@ -279,6 +280,7 @@ def _collect_current_preset_fb7(logo_bytes: bytes | None) -> dict:
         "channel_slogan": str(st.session_state.get("fb7_channel_slogan", "")),
         "out_res_label": st.session_state.get("fb7_out_res", "1080p Full HD (1080×1920 — Nét cao)"),
         "sharpen": bool(st.session_state.get("fb7_sharpen", True)),
+        "crop_gemini_logo": bool(st.session_state.get("fb7_crop_gemini_logo", False)),
     }
 
 
@@ -891,11 +893,9 @@ with t_vid:
     cover_old_sub_chk = b5.checkbox("Che sub cứng cũ", key="fb7_cover_old_sub")
 
     crop_gemini_logo = st.checkbox(
-        "✂️ Tự động xóa logo góc Gemini / Veo (Zoom crop 6%)",
-        value=True,
+        "✂️ Cắt logo góc Gemini / Veo (Zoom crop 8% — chỉ bật khi dùng video tạo từ Veo/Gemini)",
         key="fb7_crop_gemini_logo",
     )
-    os.environ["AIO_CROP_GEMINI_LOGO"] = "1" if crop_gemini_logo else "0"
 
     hook_title = st.text_input(
         "Tiêu đề Hook cố định phía trên (tuỳ chọn, đẹp nhất với Khung thẻ bo góc)",
@@ -1169,6 +1169,7 @@ if st.button("🚀 Bắt đầu Dựng Video & Đẩy Facebook Reels (Chạy ng�
                     "channel_slogan": channel_slogan,
                     "out_size": picked_res_size,
                     "sharpen": bool(sharpen_chk),
+                    "crop_gemini_logo": bool(crop_gemini_logo),
                     "burn_sub": bool(burn_sub_chk),
                     "sub_cfg": sub_cfg,
                     "wm_cfg": wm_cfg,
