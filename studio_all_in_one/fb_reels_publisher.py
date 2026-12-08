@@ -341,10 +341,12 @@ def publish_video_to_facebook_reels(
     file_size = mp4_path.stat().st_size
 
     # Pha 1: Khoi tao phien upload Reels
-    if not token or len(token) < 40:
+    if not token or not token.startswith("EAA") or len(token) < 60:
+        _preview = (token[:8] + "...") if token else "(trống)"
         raise RuntimeError(
-            f"Page Access Token không hợp lệ hoặc bị trống (độ dài={len(token)}). "
-            "Vui lòng dán lại Page Access Token (bắt đầu bằng EAA...) ở Bước 1 và bấm Lưu Fanpage."
+            f"Token đang lưu không phải Page Access Token của Facebook (độ dài={len(token)}, bắt đầu bằng='{_preview}'). "
+            "Có thể trình duyệt đã tự điền nhầm mật khẩu hoặc bạn dán nhầm ID/Secret. "
+            "Hãy mở Graph API Explorer -> chọn Fanpage -> Generate Access Token (bắt đầu bằng EAA...) -> dán vào Cấu hình Fanpage và bấm Lưu lại!"
         )
     r_init = requests.post(
         f"{graph_base}/{pid}/video_reels",
