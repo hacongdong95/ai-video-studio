@@ -422,9 +422,12 @@ if _fb_jobs:
         for jb in _fb_jobs[:8]:
             c1, c2, c3 = st.columns([2.5, 1.2, 0.8])
             ic = {"queued": "⏳", "running": "⚙️", "done": "✅", "error": "❌"}.get(_jb_get(jb, 'status', default='running'), "•")
-            c1.markdown(f"{ic} **{_jb_get(jb, 'title', default='Reels Video')}** (`{jb.created_at}`) | Link: `{_jb_get(jb, 'matched_rule', 'matched_rule_label', 'rule_name', default='Tự động')}` — {jb.stage}")
-            if _jb_get(jb, 'status', default='running') in ("queued", "running"):
-                c1.progress(max(5, min(99, int(jb.progress_pct))))
+            _top_st = _jb_get(jb, 'status', default='running')
+            _top_jid = _jb_get(jb, 'job_id', 'id', default='')
+            _top_pct = _get_smooth_1pct_progress(_top_jid, _job_pct(jb), is_done=(_top_st == 'done'), is_error=(_top_st == 'error'))
+            c1.markdown(f"{ic} **{_jb_get(jb, 'title', default='Reels Video')}** (`{jb.created_at}`) | **{ _top_pct }%** | Link: `{_jb_get(jb, 'matched_rule', 'matched_rule_label', 'rule_name', default='Tự động')}` — {jb.stage}")
+            if _top_st in ("queued", "running"):
+                c1.progress(max(1, min(99, int(_top_pct))) / 100.0)
             elif _jb_get(jb, 'status', default='running') == "error" and _jb_get(jb, 'error', 'error_msg', default=''):
                 c1.error(_jb_get(jb, 'error', 'error_msg', default='')[:220])
             elif _jb_get(jb, 'status', default='running') == "done":

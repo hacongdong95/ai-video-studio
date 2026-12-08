@@ -32,7 +32,12 @@ import time
 import unicodedata
 import uuid
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
+
+_VN_TZ = timezone(timedelta(hours=7))
+
+def _now_vn() -> datetime:
+    return datetime.now(_VN_TZ)
 from pathlib import Path
 from typing import Any, Optional
 
@@ -664,7 +669,7 @@ def _fb_worker_entry(
                 reel_url = pub_res.get("reel_url", "")
                 cmt_note = pub_res.get("comment_note", "")
                 _append_post_history({
-                    "time": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+                    "time": _now_vn().strftime("%Y-%m-%d %H:%M:%S"),
                     "title": params.get("title", ""),
                     "folder_tag": params.get("folder_tag", ""),
                     "product_url": params.get("product_url", ""),
@@ -750,7 +755,7 @@ def submit_fb_reels_job(
         folder_tag=folder_tag,
         matched_rule=matched_rule,
         product_url=product_url,
-        created_at=datetime.now().strftime("%H:%M:%S"),
+        created_at=_now_vn().strftime("%H:%M:%S"),
         created_ts=time.time(),
         auto_publish_fb=bool(params.get("auto_publish_fb", True)),
         work_dir=work_dir,
@@ -847,7 +852,7 @@ def add_protected_page(label: str, page_id: str, access_token: str, pin: str) ->
         "page_id": pid,
         "access_token": _extract_valid_ea_token(_strict_sanitize_fb_token(tok)),
         "pin_hash": _hash_pin(pin_clean),
-        "added_at": datetime.now().strftime("%Y-%m-%d %H:%M"),
+        "added_at": _now_vn().strftime("%Y-%m-%d %H:%M"),
     }
     return save_pages_vault(vault)
 
@@ -937,7 +942,7 @@ def queue_draft_auto_comment(
         "title": (title or f"Reels {vid}")[:80],
         "comment_with_link": cmt_txt,
         "comment_image_local": persisted_img,
-        "created_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+        "created_at": _now_vn().strftime("%Y-%m-%d %H:%M:%S"),
         "created_ts": time.time(),
     }
     _save_pending_draft_comments(queue)
