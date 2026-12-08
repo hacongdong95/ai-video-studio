@@ -920,7 +920,7 @@ if jobs_list:
     has_running = any(j.status in ("queued", "running") for j in jobs_list)
     if has_running:
         st.caption("🔄 Đang xử lý ngầm... Bấm **Làm mới tiến độ** để cập nhật trạng thái mới nhất.")
-        if st.button("🔄 Làm mới tiến độ", key="fb7_refresh_jobs"):
+        if st.button("🔄 Làm mới tiến độ", key="fb7_refresh_jobs_2"):
             st.rerun()
 
     for jb in jobs_list:
