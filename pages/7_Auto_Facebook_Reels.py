@@ -1,3 +1,27 @@
+
+def _get_smooth_1pct_progress(job_id: str, real_pct: int, is_done: bool, is_error: bool) -> int:
+    import time
+    if is_done or is_error:
+        return 100
+    state_key = f"_smooth_pct_state_{job_id}"
+    now = time.time()
+    st_obj = st.session_state.get(state_key)
+    target = max(1, min(99, int(real_pct or 1)))
+    if not st_obj:
+        st.session_state[state_key] = {"pct": target, "last_ts": now}
+        return target
+    cur = int(st_obj["pct"])
+    # Tang tung 1% mot moi 0.35s de duoi kip real_pct hoac nhich dan trong luc cho render/upload
+    if cur < target:
+        step = max(1, int((now - st_obj["last_ts"]) / 0.15))
+        cur = min(target, cur + step)
+        st_obj["last_ts"] = now
+    elif cur < 98 and (now - st_obj["last_ts"]) >= 0.8:
+        cur += 1
+        st_obj["last_ts"] = now
+    st_obj["pct"] = cur
+    return cur
+
 import os
 import tempfile
 from pathlib import Path
@@ -1001,3 +1025,11 @@ if hist:
                 f"- `{item.get('time')}` | **{item.get('title')}** (`{item.get('folder_tag')}`) "
                 f"→ [Xem Reels]({item.get('reel_url')}) | Link gắn: `{item.get('product_url') or 'Không'}` ({item.get('comment_note', '')})"
             )
+    crop_gemini_logo = st.checkbox(
+        "✂️ Tự động xóa logo góc Gemini / Veo (Zoom crop 6%)",
+        value=True,
+        key="aio_crop_gemini_logo",
+        help="Tự động zoom nhẹ 6% và căn khung 1080x1920 để cắt sạch watermark ở góc dưới bên phải video tạo từ Gemini/Veo.",
+    )
+    import os as _os_crop
+    _os_crop.environ["AIO_CROP_GEMINI_LOGO"] = "1" if crop_gemini_logo else "0"

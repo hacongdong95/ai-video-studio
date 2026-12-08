@@ -14,12 +14,10 @@ def _strict_sanitize_fb_token(raw_token: str) -> str:
     if not raw_token:
         return ""
     s = str(raw_token).strip().strip('"').strip("'")
-    # Trich xuat chuoi token bat dau bang EA neu bi dinh chuoi JSON hoac URL
-    m = re.search(r"(EA[A-Za-z0-9_\-|]{40,})", s)
+    m = re.search(r"(EA[A-Za-z0-9]{40,})", s)
     if m:
         return m.group(1)
-    # Loai bo moi ky tu khoang trang / ky tu dieu khien an
-    return re.sub(r"[^A-Za-z0-9_\-|]", "", s)
+    return re.sub(r"[^A-Za-z0-9]", "", s)
 
 import random
 import hashlib
@@ -320,24 +318,32 @@ def _clean_fb_token(raw_token: str) -> str:
 
 
 def _resolve_page_access_token(page_id: str, raw_token: str) -> str:
-    tok = _clean_fb_token(raw_token)
-    if not tok or not page_id:
+    tok = _strict_sanitize_fb_token(raw_token)
+    pid = re.sub(r"[^0-9]", "", str(page_id or ""))
+    if not tok or not pid:
         return tok
     try:
         r = requests.get(
-            f"{FB_GRAPH_BASE}/{page_id}",
-            params={"fields": "access_token", "access_token": _extract_valid_ea_token(_strict_sanitize_fb_token(tok))},
+            f"https://graph.facebook.com/v21.0/{pid}",
+            params={"fields": "access_token", "access_token": tok},
             timeout=15,
         )
         if r.ok:
-            pt = (r.json() or {}).get("access_token")
-            if pt:
-                return _clean_fb_token(pt)
+            pt = _strict_sanitize_fb_token((r.json() or {}).get("access_token") or "")
+            if pt.startswith("EA") and len(pt) >= 50:
+                return pt
+        else:
+            err_msg = ((r.json() or {}).get("error") or {}).get("message", "")
+            if "Malformed" in err_msg or "Invalid OAuth" in err_msg:
+                raise RuntimeError(
+                    f"Token Facebook không hợp lệ hoặc đã hết hạn ({err_msg}). "
+                    f"Hãy vào Graph API Explorer tạo lại User/Page Token mới và lưu lại Fanpage."
+                )
+    except RuntimeError:
+        raise
     except Exception:
         pass
     return tok
-
-
 
 def publish_video_to_facebook_reels(
     mp4_path: Path,
