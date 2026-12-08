@@ -1,3 +1,4 @@
+import hashlib
 import base64
 import json
 import os
@@ -131,18 +132,75 @@ def save_link_rules(rules: dict[str, dict[str, str]]) -> tuple[bool, str]:
         return False, str(exc)
 
 
+
+def upload_rule_image_to_github(rule_slug: str, filename: str, img_bytes: bytes) -> tuple[bool, str]:
+    """Luu anh san pham kem quy tac len GitHub Private Repo de dung lai vinh vien."""
+    if not img_bytes:
+        return True, ""
+    ext = Path(filename or "product.jpg").suffix.lower()
+    if ext not in (".jpg", ".jpeg", ".png", ".webp"):
+        ext = ".jpg"
+    rel_path = f"presets/fb_link_images/{rule_slug}{ext}"
+    local_img = _LOCAL_DIR / f"rule_img_{rule_slug}{ext}"
+    local_img.write_bytes(img_bytes)
+
+    token, repo, branch = _gh_cfg()
+    if not (token and repo):
+        return True, str(local_img)
+    try:
+        api_url = f"https://api.github.com/repos/{repo}/contents/{rel_path}"
+        sha = None
+        r_get = requests.get(f"{api_url}?ref={branch}", headers=_gh_headers(token), timeout=12)
+        if r_get.status_code == 200:
+            sha = r_get.json().get("sha")
+        payload: dict[str, Any] = {
+            "message": f"Upload product image for rule {rule_slug}",
+            "content": base64.b64encode(img_bytes).decode("ascii"),
+            "branch": branch,
+        }
+        if sha:
+            payload["sha"] = sha
+        r_put = requests.put(api_url, headers=_gh_headers(token), json=payload, timeout=20)
+        if r_put.status_code in (200, 201):
+            return True, rel_path
+        return False, f"GitHub HTTP {r_put.status_code}: {r_put.text[:120]}"
+    except Exception as exc:
+        return False, str(exc)
+
+
+def fetch_rule_image_bytes(image_ref: str) -> tuple[str, bytes]:
+    """Tai bytes anh tu duong dan local hoac tu GitHub Private Repo."""
+    ref = (image_ref or "").strip()
+    if not ref:
+        return "", b""
+    p_local = Path(ref)
+    if p_local.exists() and p_local.is_file():
+        return p_local.name, p_local.read_bytes()
+    token, repo, branch = _gh_cfg()
+    if token and repo and ref.startswith("presets/"):
+        try:
+            url = f"https://api.github.com/repos/{repo}/contents/{ref}?ref={branch}"
+            r = requests.get(url, headers=_gh_headers(token), timeout=15)
+            if r.status_code == 200:
+                raw = base64.b64decode(r.json().get("content", ""))
+                return Path(ref).name, raw
+        except Exception:
+            pass
+    return "", b""
+
+
 def resolve_product_link(
     rules: dict[str, dict[str, str]],
     folder_or_key: str = "",
     filenames: Optional[list[str]] = None,
     manual_url: str = "",
     manual_prefix: str = "",
-) -> tuple[str, str, str]:
-    """Tra ve (matched_rule_name, product_url, full_comment_text)."""
+) -> tuple[str, str, str, str]:
+    """Tra ve (matched_rule_name, product_url, full_comment_text, image_ref)."""
     m_url = (manual_url or "").strip()
     m_pref = (manual_prefix or "").strip() or "🛒 Link săn deal chính hãng ở đây nha cả nhà:"
     if m_url:
-        return "Nhập tay trực tiếp", m_url, f"{m_pref} {m_url}".strip()
+        return "Nhập tay trực tiếp", m_url, f"{m_pref} {m_url}".strip(), ""
 
     candidates: list[str] = []
     if folder_or_key:
@@ -158,21 +216,25 @@ def resolve_product_link(
         if not k_slug:
             continue
         url = str((info or {}).get("url") or "").strip()
-        if not url:
+        img_ref = str((info or {}).get("image_ref") or "").strip()
+        if not url and not img_ref:
             continue
         for cand in candidates:
             if k_slug == cand or k_slug in cand:
                 pref = str((info or {}).get("comment_prefix") or m_pref).strip()
                 lbl = str((info or {}).get("label") or k).strip()
-                return f"{lbl} ({k})", url, f"{pref} {url}".strip()
+                cmt = f"{pref} {url}".strip() if url else pref
+                return f"{lbl} ({k})", url, cmt, img_ref
 
     d_info = rules.get("default") or {}
     d_url = str(d_info.get("url") or "").strip()
-    if d_url:
+    d_img = str(d_info.get("image_ref") or "").strip()
+    if d_url or d_img:
         d_pref = str(d_info.get("comment_prefix") or m_pref).strip()
-        return "Mặc định (default)", d_url, f"{d_pref} {d_url}".strip()
+        cmt = f"{d_pref} {d_url}".strip() if d_url else d_pref
+        return "Mặc định (default)", d_url, cmt, d_img
 
-    return "Không gắn link", "", ""
+    return "Không gắn link", "", "", ""
 
 
 def publish_video_to_facebook_reels(
@@ -181,16 +243,22 @@ def publish_video_to_facebook_reels(
     page_id: str,
     access_token: str,
     comment_with_link: str = "",
+    comment_image_path: Optional[Path] = None,
+    video_state: str = "PUBLISHED",
+    enable_comment: bool = True,
 ) -> dict[str, str]:
-    """Dang video MP4 len Fanpage Facebook Reels (3 pha Graph API) + tu dong binh luan gan link."""
-    if not mp4_path.exists() or mp4_path.stat().st_size < 1000:
-        raise RuntimeError("File video MP4 không tồn tại hoặc bị rỗng.")
+    """Dang video MP4 len Facebook Page Reels (PUBLISHED hoac DRAFT) + tu dong binh luan Link & Anh."""
     pid = (page_id or "").strip()
     tok = (access_token or "").strip()
     if not pid or not tok:
-        raise ValueError("Thiếu FB_PAGE_ID hoặc FB_PAGE_ACCESS_TOKEN.")
+        raise RuntimeError("Thiếu FB Page ID hoặc FB Page Access Token.")
+    if not mp4_path.exists() or mp4_path.stat().st_size < 1024:
+        raise RuntimeError("File video đầu ra không hợp lệ để đăng Facebook.")
 
     graph_base = "https://graph.facebook.com/v21.0"
+    rupload_base = "https://rupload.facebook.com/video-upload/v21.0"
+    file_size = mp4_path.stat().st_size
+
     # Pha 1: Khoi tao phien upload Reels
     r_init = requests.post(
         f"{graph_base}/{pid}/video_reels",
@@ -198,65 +266,112 @@ def publish_video_to_facebook_reels(
         timeout=30,
     )
     if r_init.status_code != 200:
-        raise RuntimeError(f"FB Start Upload lỗi HTTP {r_init.status_code}: {r_init.text[:220]}")
+        raise RuntimeError(f"FB Reels Start lỗi (HTTP {r_init.status_code}): {r_init.text[:220]}")
     init_data = r_init.json()
     video_id = str(init_data.get("video_id") or "").strip()
-    upload_url = str(init_data.get("upload_url") or f"https://rupload.facebook.com/video-upload/v21.0/{video_id}").strip()
+    upload_url = str(init_data.get("upload_url") or f"{rupload_base}/{video_id}").strip()
     if not video_id:
-        raise RuntimeError(f"Facebook không trả về video_id: {init_data}")
+        raise RuntimeError(f"FB không trả về video_id: {init_data}")
 
-    # Pha 2: Tai du lieu nhi phan video len rupload.facebook.com
-    raw_video = mp4_path.read_bytes()
-    r_up = requests.post(
-        upload_url,
-        headers={
-            "Authorization": f"OAuth {tok}",
-            "offset": "0",
-            "file_size": str(len(raw_video)),
-            "Content-Type": "application/octet-stream",
-        },
-        data=raw_video,
-        timeout=240,
-    )
+    # Pha 2: Upload nhi phan file MP4
+    with mp4_path.open("rb") as f_bin:
+        r_up = requests.post(
+            upload_url,
+            headers={
+                "Authorization": f"OAuth {tok}",
+                "offset": "0",
+                "file_size": str(file_size),
+                "Content-Type": "application/octet-stream",
+            },
+            data=f_bin,
+            timeout=300,
+        )
     if r_up.status_code not in (200, 201):
-        raise RuntimeError(f"FB Binary Upload lỗi HTTP {r_up.status_code}: {r_up.text[:220]}")
+        raise RuntimeError(f"FB Reels Upload binary lỗi (HTTP {r_up.status_code}): {r_up.text[:220]}")
 
-    # Pha 3: Xuat ban Reels (PUBLISHED)
+    # Pha 3: Xuat ban Reels (PUBLISHED hoac DRAFT)
+    state_clean = "DRAFT" if str(video_state or "").upper() == "DRAFT" else "PUBLISHED"
     r_fin = requests.post(
         f"{graph_base}/{pid}/video_reels",
         data={
             "upload_phase": "finish",
             "video_id": video_id,
-            "video_state": "PUBLISHED",
+            "video_state": state_clean,
             "description": (description or "").strip(),
             "access_token": tok,
         },
         timeout=60,
     )
     if r_fin.status_code != 200:
-        raise RuntimeError(f"FB Finish/Publish lỗi HTTP {r_fin.status_code}: {r_fin.text[:220]}")
+        raise RuntimeError(f"FB Reels Finish lỗi (HTTP {r_fin.status_code}): {r_fin.text[:220]}")
 
-    # Pha 4: Tu dong binh luan dau tien gan link san pham (cho 4s de Facebook khoi tao post)
+    # Pha 4: Xu ly binh luan Link + Anh (ban ngay neu PUBLISHED, hoac dua vao hang cho theo doi neu DRAFT)
     comment_id = ""
     comment_note = ""
     cmt_txt = (comment_with_link or "").strip()
-    if cmt_txt:
+    has_img = bool(comment_image_path and Path(comment_image_path).exists() and Path(comment_image_path).stat().st_size > 100)
+
+    if state_clean == "DRAFT":
+        if enable_comment and (cmt_txt or has_img):
+            queue_draft_auto_comment(
+                video_id=video_id,
+                page_id=pid,
+                access_token=tok,
+                title=(description or "").splitlines()[0][:80],
+                comment_with_link=cmt_txt,
+                comment_image_local=str(comment_image_path) if has_img and comment_image_path else "",
+            )
+            ensure_draft_watcher_running()
+            comment_note = "Đã lưu Bản nháp + Đã hẹn tự động bình luận Link & Ảnh ngay khi bạn bấm Đăng!"
+        else:
+            comment_note = "Đã lưu vào Bản nháp (Drafts) Fanpage — mở Meta Business Suite / Facebook để gắn thẻ Link trực tiếp lên video và bấm Đăng."
+    elif enable_comment and (cmt_txt or has_img):
         time.sleep(4.0)
         try:
+            photo_id = ""
+            img_err_note = ""
+            if has_img and comment_image_path is not None:
+                p_img = Path(comment_image_path)
+                mime_guess = "image/png" if p_img.suffix.lower() == ".png" else "image/jpeg"
+                with p_img.open("rb") as f_img:
+                    r_photo = requests.post(
+                        f"{graph_base}/{pid}/photos",
+                        data={"published": "false", "access_token": tok},
+                        files={"source": (p_img.name, f_img, mime_guess)},
+                        timeout=45,
+                    )
+                if r_photo.status_code == 200:
+                    photo_id = str(r_photo.json().get("id") or "").strip()
+                else:
+                    img_err_note = f" (lỗi tải ảnh HTTP {r_photo.status_code})"
+
+            cmt_payload: dict[str, str] = {"access_token": tok}
+            if cmt_txt:
+                cmt_payload["message"] = cmt_txt
+            if photo_id:
+                cmt_payload["attachment_id"] = photo_id
+
             r_cmt = requests.post(
                 f"{graph_base}/{video_id}/comments",
-                data={"message": cmt_txt, "access_token": tok},
+                data=cmt_payload,
                 timeout=30,
             )
             if r_cmt.status_code == 200:
                 comment_id = str(r_cmt.json().get("id") or "")
-                comment_note = "Đã bình luận gắn link thành công"
+                if photo_id:
+                    comment_note = "Đã bình luận gắn link + ảnh sản phẩm thành công"
+                else:
+                    comment_note = f"Đã bình luận gắn link thành công{img_err_note}"
             else:
-                comment_note = f"Đăng Reels OK nhưng lỗi gắn comment link (HTTP {r_cmt.status_code})"
+                comment_note = f"Đăng Reels OK nhưng lỗi bình luận (HTTP {r_cmt.status_code}): {r_cmt.text[:100]}"
         except Exception as e_cmt:
-            comment_note = f"Đăng Reels OK nhưng lỗi gắn comment link: {str(e_cmt)[:90]}"
+            comment_note = f"Đăng Reels OK nhưng lỗi bình luận: {str(e_cmt)[:90]}"
 
-    reel_url = f"https://www.facebook.com/reel/{video_id}"
+    reel_url = (
+        "https://business.facebook.com/latest/reels_composer"
+        if state_clean == "DRAFT"
+        else f"https://www.facebook.com/reel/{video_id}"
+    )
     return {
         "video_id": video_id,
         "reel_url": reel_url,
@@ -408,13 +523,18 @@ def _fb_worker_entry(
             cmt_note = ""
             if params.get("auto_publish_fb"):
                 _update_fb_job(job_id, progress_pct=82, stage="Đang tải video lên Facebook Reels & bình luận gắn link...")
+                cmt_img_p = Path(params["comment_image_path"]) if params.get("comment_image_path") else None
                 pub_res = publish_video_to_facebook_reels(
                     mp4_path=out_mp4,
                     description=caption_to_use,
                     page_id=str(params.get("fb_page_id") or ""),
                     access_token=str(params.get("fb_access_token") or ""),
                     comment_with_link=str(params.get("comment_with_link") or ""),
+                    comment_image_path=cmt_img_p,
+                    video_state=str(params.get("fb_video_state") or "PUBLISHED"),
+                    enable_comment=bool(params.get("fb_enable_comment", True)),
                 )
+
                 reel_url = pub_res.get("reel_url", "")
                 cmt_note = pub_res.get("comment_note", "")
                 _append_post_history({
@@ -453,6 +573,7 @@ def submit_fb_reels_job(
     matched_rule: str,
     product_url: str,
     params: dict[str, Any],
+    comment_image_file: Optional[tuple[str, bytes]] = None,
 ) -> FbReelsBgJob:
     job_id = uuid.uuid4().hex[:8]
     work_dir = _LOCAL_DIR / f"fbreel_{job_id}"
@@ -476,8 +597,21 @@ def submit_fb_reels_job(
             bgm_path = work_dir / f"bgm_lib{cand.suffix}"
             shutil.copy2(cand, bgm_path)
 
+    cmt_img_saved: Optional[Path] = None
+    if comment_image_file is not None and comment_image_file[1]:
+        c_ext = Path(comment_image_file[0] or "cmt.jpg").suffix or ".jpg"
+        cmt_img_saved = work_dir / f"cmt_product{c_ext}"
+        cmt_img_saved.write_bytes(comment_image_file[1])
+    elif params.get("comment_image_ref"):
+        r_name, r_bytes = fetch_rule_image_bytes(str(params["comment_image_ref"]))
+        if r_bytes:
+            c_ext = Path(r_name or "cmt.jpg").suffix or ".jpg"
+            cmt_img_saved = work_dir / f"cmt_rule{c_ext}"
+            cmt_img_saved.write_bytes(r_bytes)
+
     out_mp4 = work_dir / f"fbreel_{job_id}.mp4"
     job_params = dict(params)
+    job_params["comment_image_path"] = str(cmt_img_saved) if cmt_img_saved else ""
     job_params["work_dir"] = str(work_dir)
     job_params["out_mp4"] = str(out_mp4)
     job_params["title"] = title
@@ -506,3 +640,110 @@ def submit_fb_reels_job(
     )
     t.start()
     return job
+
+# ==============================================================================
+# MULTI-PAGE VAULT (KHO FANPAGE BAO MAT BANG MA PIN)
+# ==============================================================================
+_PAGES_LOCAL_FILE = _LOCAL_DIR / "fb_pages_vault.json"
+_GH_PAGES_PATH = "presets/fb_pages_vault.json"
+
+
+def _hash_pin(pin: str) -> str:
+    clean = (pin or "").strip()
+    if not clean:
+        return ""
+    return hashlib.sha256(f"sudo_fb_salt::{clean}".encode("utf-8")).hexdigest()
+
+
+def load_pages_vault() -> dict[str, dict[str, str]]:
+    token, repo, branch = _gh_cfg()
+    if token and repo:
+        try:
+            url = f"https://api.github.com/repos/{repo}/contents/{_GH_PAGES_PATH}?ref={branch}"
+            r = requests.get(url, headers=_gh_headers(token), timeout=12)
+            if r.status_code == 200:
+                raw = base64.b64decode(r.json().get("content", "")).decode("utf-8")
+                data = json.loads(raw)
+                if isinstance(data, dict):
+                    _PAGES_LOCAL_FILE.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+                    return data
+        except Exception:
+            pass
+    if _PAGES_LOCAL_FILE.exists():
+        try:
+            data = json.loads(_PAGES_LOCAL_FILE.read_text(encoding="utf-8"))
+            if isinstance(data, dict):
+                return data
+        except Exception:
+            pass
+    return {}
+
+
+def save_pages_vault(vault: dict[str, dict[str, str]]) -> tuple[bool, str]:
+    _PAGES_LOCAL_FILE.write_text(json.dumps(vault, ensure_ascii=False, indent=2), encoding="utf-8")
+    token, repo, branch = _gh_cfg()
+    if not (token and repo):
+        return True, "Đã lưu tạm Fanpage trên server (chưa cấu hình GitHub Secret)."
+    try:
+        api_url = f"https://api.github.com/repos/{repo}/contents/{_GH_PAGES_PATH}"
+        sha = None
+        r_get = requests.get(f"{api_url}?ref={branch}", headers=_gh_headers(token), timeout=12)
+        if r_get.status_code == 200:
+            sha = r_get.json().get("sha")
+        payload: dict[str, Any] = {
+            "message": "Update protected Facebook Pages vault",
+            "content": base64.b64encode(json.dumps(vault, ensure_ascii=False, indent=2).encode("utf-8")).decode("ascii"),
+            "branch": branch,
+        }
+        if sha:
+            payload["sha"] = sha
+        r_put = requests.put(api_url, headers=_gh_headers(token), json=payload, timeout=15)
+        if r_put.status_code in (200, 201):
+            return True, "Đã lưu Fanpage bảo mật lên kho đồng bộ (ẩn hoàn toàn ID & Token)."
+        return False, f"GitHub HTTP {r_put.status_code}: {r_put.text[:140]}"
+    except Exception as exc:
+        return False, str(exc)
+
+
+def add_protected_page(label: str, page_id: str, access_token: str, pin: str) -> tuple[bool, str]:
+    lbl = (label or "").strip()
+    pid = (page_id or "").strip()
+    tok = (access_token or "").strip()
+    pin_clean = (pin or "").strip()
+    if not lbl or not pid or not tok:
+        return False, "Vui lòng nhập đủ Tên Fanpage, FB Page ID và Page Access Token."
+    if len(pin_clean) < 4:
+        return False, "Vui lòng đặt Mã PIN tối thiểu 4 ký tự để bảo vệ Fanpage của bạn."
+    vault = load_pages_vault()
+    key = _slugify_key(lbl) or f"page_{uuid.uuid4().hex[:6]}"
+    vault[key] = {
+        "label": lbl,
+        "page_id": pid,
+        "access_token": tok,
+        "pin_hash": _hash_pin(pin_clean),
+        "added_at": datetime.now().strftime("%Y-%m-%d %H:%M"),
+    }
+    return save_pages_vault(vault)
+
+
+def verify_and_get_page(page_key: str, pin: str) -> tuple[bool, str, str, str]:
+    vault = load_pages_vault()
+    info = vault.get(page_key)
+    if not info:
+        return False, "Không tìm thấy Fanpage đã chọn.", "", ""
+    expected = str(info.get("pin_hash") or "")
+    if expected and _hash_pin(pin) != expected:
+        return False, "Sai mã PIN bảo vệ của Fanpage này.", "", ""
+    return True, "OK", str(info.get("page_id") or ""), str(info.get("access_token") or "")
+
+
+def remove_protected_page(page_key: str, pin: str) -> tuple[bool, str]:
+    vault = load_pages_vault()
+    info = vault.get(page_key)
+    if not info:
+        return False, "Không tìm thấy Fanpage."
+    expected = str(info.get("pin_hash") or "")
+    if expected and _hash_pin(pin) != expected:
+        return False, "Sai mã PIN — không thể xóa Fanpage của người khác."
+    vault.pop(page_key, None)
+    return save_pages_vault(vault)
