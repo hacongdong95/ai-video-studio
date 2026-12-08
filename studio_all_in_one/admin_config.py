@@ -1,13 +1,17 @@
+import base64
 import hmac
 import json
 import os
 import threading
 from pathlib import Path
 
+import requests
 import streamlit as st
 
 RUNTIME_FILE = Path(__file__).resolve().parent / ".runtime_secrets.json"
+_GH_SECRETS_PATH = "presets/.runtime_secrets_vault.json"
 _LOCK = threading.Lock()
+_GH_SYNCED_BOOT = False
 
 MANAGED_KEYS = [
     ("GEMINI_API_KEY", "Gemini API Key", "Dùng tạo ảnh mẫu, viết prompt Flow, sinh sub & caption"),
@@ -22,7 +26,75 @@ MANAGED_KEYS = [
 ]
 
 
+def _read_base_secret(key_name: str) -> str:
+    env_val = (os.environ.get(key_name) or "").strip()
+    if env_val:
+        return env_val
+    try:
+        if key_name in st.secrets:
+            return str(st.secrets[key_name]).strip()
+    except Exception:
+        pass
+    return ""
+
+
+def _gh_vault_cfg() -> tuple[str, str, str]:
+    tok = _read_base_secret("GITHUB_PRESET_TOKEN")
+    repo = _read_base_secret("GITHUB_PRESET_REPO")
+    branch = _read_base_secret("GITHUB_PRESET_BRANCH") or "main"
+    return tok, repo, branch
+
+
+def _pull_secrets_from_github_once() -> None:
+    global _GH_SYNCED_BOOT
+    if _GH_SYNCED_BOOT or RUNTIME_FILE.exists():
+        _GH_SYNCED_BOOT = True
+        return
+    _GH_SYNCED_BOOT = True
+    tok, repo, branch = _gh_vault_cfg()
+    if not (tok and repo):
+        return
+    try:
+        url = f"https://api.github.com/repos/{repo}/contents/{_GH_SECRETS_PATH}?ref={branch}"
+        r = requests.get(
+            url,
+            headers={"Authorization": f"Bearer {tok}", "Accept": "application/vnd.github+json"},
+            timeout=10,
+        )
+        if r.status_code == 200:
+            raw = base64.b64decode(r.json().get("content", "")).decode("utf-8")
+            data = json.loads(raw)
+            if isinstance(data, dict) and data:
+                RUNTIME_FILE.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+    except Exception:
+        pass
+
+
+def _push_secrets_to_github(data: dict[str, str]) -> None:
+    tok, repo, branch = _gh_vault_cfg()
+    if not (tok and repo):
+        return
+    try:
+        api_url = f"https://api.github.com/repos/{repo}/contents/{_GH_SECRETS_PATH}"
+        headers = {"Authorization": f"Bearer {tok}", "Accept": "application/vnd.github+json"}
+        sha = None
+        r_get = requests.get(f"{api_url}?ref={branch}", headers=headers, timeout=10)
+        if r_get.status_code == 200:
+            sha = r_get.json().get("sha")
+        payload = {
+            "message": "Sync runtime API secrets vault",
+            "content": base64.b64encode(json.dumps(data, ensure_ascii=False, indent=2).encode("utf-8")).decode("ascii"),
+            "branch": branch,
+        }
+        if sha:
+            payload["sha"] = sha
+        requests.put(api_url, headers=headers, json=payload, timeout=12)
+    except Exception:
+        pass
+
+
 def _read_runtime_overrides() -> dict[str, str]:
+    _pull_secrets_from_github_once()
     with _LOCK:
         if not RUNTIME_FILE.exists():
             return {}
@@ -36,7 +108,7 @@ def _read_runtime_overrides() -> dict[str, str]:
 
 
 def save_runtime_overrides(updates: dict[str, str], clear_keys: list[str] | None = None) -> None:
-    """Cap nhat key runtime dung chung cho tat ca user (chi luu phia server, khong day len Git)."""
+    """Cap nhat key runtime dung chung & tu dong sao luu len GitHub Private Repo."""
     with _LOCK:
         current: dict[str, str] = {}
         if RUNTIME_FILE.exists():
@@ -58,23 +130,13 @@ def save_runtime_overrides(updates: dict[str, str], clear_keys: list[str] | None
                 current[k] = cleaned
 
         RUNTIME_FILE.write_text(json.dumps(current, ensure_ascii=False, indent=2), encoding="utf-8")
+        _push_secrets_to_github(current)
 
 
 def reset_runtime_overrides() -> None:
     with _LOCK:
         RUNTIME_FILE.unlink(missing_ok=True)
-
-
-def _read_base_secret(key_name: str) -> str:
-    env_val = (os.environ.get(key_name) or "").strip()
-    if env_val:
-        return env_val
-    try:
-        if key_name in st.secrets:
-            return str(st.secrets[key_name]).strip()
-    except Exception:
-        pass
-    return ""
+        _push_secrets_to_github({})
 
 
 def get_secret(key_name: str) -> str:
@@ -89,7 +151,7 @@ def get_secret(key_name: str) -> str:
 def get_secret_source(key_name: str) -> str:
     overrides = _read_runtime_overrides()
     if key_name in overrides and overrides[key_name]:
-        return "Admin Runtime"
+        return "Admin Runtime (GitHub Sync)"
     if (os.environ.get(key_name) or "").strip():
         return "Biến môi trường"
     try:
@@ -129,6 +191,6 @@ def build_secrets_toml_snippet() -> str:
     for key_name, _, _ in MANAGED_KEYS:
         val = get_secret(key_name)
         if val:
-            safe_val = val.replace("\\", "\\\\").replace('"', '\\"')
+            safe_val = val.replace(chr(92), chr(92) * 2).replace('"', chr(92) + '"')
             lines.append(f'{key_name} = "{safe_val}"')
-    return "\n".join(lines)
+    return chr(10).join(lines)

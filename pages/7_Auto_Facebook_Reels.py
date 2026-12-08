@@ -1,36 +1,8 @@
-
-def _get_smooth_1pct_progress(job_id: str, real_pct: int, is_done: bool = False, is_error: bool = False) -> int:
-    import time
-    if is_done or is_error:
-        return 100
-    state_key = f"_smooth_pct_state_{job_id}"
-    now = time.time()
-    st_obj = st.session_state.get(state_key)
-    target = max(1, min(99, int(real_pct or 1)))
-    if not st_obj:
-        st.session_state[state_key] = {"pct": 1, "last_ts": now}
-        return 1
-    cur = int(st_obj["pct"])
-    elapsed = now - float(st_obj["last_ts"])
-    if cur < target and elapsed >= 0.2:
-        cur += 1
-        st_obj["last_ts"] = now
-    elif cur < 98 and elapsed >= 0.55:
-        cur += 1
-        st_obj["last_ts"] = now
-    st_obj["pct"] = cur
-    return cur
-
 import os
-import tempfile
-from pathlib import Path
-
-import streamlit as st
-
-# Ke thua toan bo import da chay on dinh tu 6_Remix_Video_AI.py
 import sys
 import tempfile
 import time
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from urllib.parse import quote
 
@@ -59,9 +31,9 @@ from studio_all_in_one.preset_manager import (
     get_preset_data,
     get_preset_history,
     get_storage_status,
-    restore_preset_version,
     import_preset_json,
     list_presets,
+    restore_preset_version,
     save_preset,
     set_default_preset_name,
 )
@@ -74,12 +46,9 @@ from studio_all_in_one.video_remix_aio import (
     TRANSITION_MODES,
     WM_MODES,
     extract_combined_audio_mp3,
-    remix_videos_auto,
     render_style_preview_png,
     transcribe_and_rewrite_subs,
 )
-
-# Import module dang Facebook Reels
 import studio_all_in_one.fb_reels_publisher as _fb_pub
 
 _slugify_key = _fb_pub._slugify_key
@@ -101,151 +70,40 @@ load_pending_draft_comments = getattr(_fb_pub, "load_pending_draft_comments", la
 check_and_flush_published_drafts = getattr(_fb_pub, "check_and_flush_published_drafts", lambda *a, **kw: [])
 ensure_draft_watcher_running = getattr(_fb_pub, "ensure_draft_watcher_running", lambda: None)
 
-# Cung cap ham du phong neu preset_manager khong co ten ham tuong ung
-try:
-    from studio_all_in_one.preset_manager import delete_preset
-except Exception:
-    def delete_preset(name: str) -> None:
-        pass
-
-try:
-    from studio_all_in_one.preset_manager import preset_storage_status
-except Exception:
-    def preset_storage_status() -> str:
-        return "Local / GitHub Sync"
-
-try:
-    from core.config import AUDIO_DIR
-except Exception:
-    AUDIO_DIR = Path(tempfile.gettempdir()) / "ai_video_studio_audio"
-    AUDIO_DIR.mkdir(parents=True, exist_ok=True)
-
-try:
-    EDGE_VOICES
-except NameError:
-    EDGE_VOICES = [
-        "🇻🇳 Hoài My – Nữ miền Nam (Tự nhiên)",
-        "🇻🇳 Nam Minh – Nam miền Bắc (Trầm ấm)",
-    ]
-
 st.set_page_config(page_title="Auto Facebook Reels & Gắn Link", page_icon="📲", layout="wide")
 
-
-try:
-    from studio_all_in_one.preset_manager import DEFAULT_REMIX_PRESET
-except Exception:
-    try:
-        from studio_all_in_one.preset_manager import DEFAULT_PRESET as DEFAULT_REMIX_PRESET
-    except Exception:
-        DEFAULT_REMIX_PRESET = {
-            "num_segments": 4,
-            "target_duration_sec": 18,
-            "voice_label": "🇻🇳 Hoài My – Nữ miền Nam (Tự nhiên)",
-            "speed_pct": 4,
-            "pitch_hz": 0,
-            "enable_tts": True,
-            "bgm_volume": 0.14,
-            "shuffle_mode": "Giữ nguyên thứ tự cảnh",
-            "reframe_mode": "crop",
-            "transition_mode": "Tự động xen kẽ",
-            "color_preset": "Ngẫu nhiên tự nhiên",
-            "fade_sec": 0.25,
-            "use_scene_detect": True,
-            "zoom_effect": True,
-            "mirror_flip": False,
-            "cover_old_sub": False,
-            "old_y0": 72,
-            "old_y1": 88,
-            "hook_title": "",
-            "channel_slogan": "Theo dõi Gia Đình Su Đô để có thêm nhiều deal hời",
-            "out_res_label": "1080p Full HD (1080x1920)",
-            "sharpen": True,
-            "burn_sub": True,
-            "sub_chunk": True,
-            "sub_words": 5,
-            "sub_pos_preset": "Dưới chuẩn TikTok",
-            "sub_y_pct": 76,
-            "sub_max_w": 86,
-            "sub_align": "Giữa",
-            "sub_font_size": 34,
-            "sub_bold": True,
-            "sub_upper": False,
-            "sub_color": "#FFFFFF",
-            "sub_stroke_w": 3,
-            "sub_stroke_color": "#000000",
-            "sub_shadow": True,
-            "sub_bg_on": False,
-            "sub_bg_color": "#000000",
-            "sub_bg_op": 60,
-            "sub_bg_rad": 12,
-            "sub_anim": "Pop nhẹ",
-            "wm_type": "Tắt",
-            "wm_mode": "Góc cố định",
-            "wm_text": "Gia Đình Su Đô",
-            "wm_size": 24,
-            "wm_color": "#FFFFFF",
-            "wm_stroke": 2,
-            "wm_logo_w": 18,
-            "wm_op": 65,
-            "wm_angle": 0,
-            "wm_speed": 1.0,
-            "wm_margin": 24,
-            "wm_xp": 82,
-            "wm_yp": 12,
-        }
-
-try:
-    from studio_all_in_one.preset_manager import load_presets
-except Exception:
-    def load_presets() -> dict:
-        return {"Mặc định TikTok chuẩn": DEFAULT_REMIX_PRESET}
-
-try:
-    from studio_all_in_one.preset_manager import save_preset
-except Exception:
-    def save_preset(name: str, data: dict) -> tuple[bool, str]:
-        return False, "Chưa hỗ trợ lưu preset."
-
-def _get_gemini_key() -> str:
-    env_k = os.environ.get("GEMINI_API_KEY", "").strip()
-    if env_k:
-        return env_k
-    try:
-        if "GEMINI_API_KEY" in st.secrets:
-            return str(st.secrets["GEMINI_API_KEY"]).strip()
-    except Exception:
-        pass
-    return ""
+BGM_SOURCES = ["Không dùng", "Thư mục có sẵn (bgm/)", "Tải file nhạc lên", "Tìm CC0 (Freesound API)"]
+SUB_ALIGNS = ["Giữa", "Trái", "Phải"]
+SUB_ANIMS = ["Tĩnh", "Hiện dần (Fade-in)", "Nhún nhẹ (Pop)"]
+WM_TYPES = ["Tắt", "Chữ (Text)", "Ảnh Logo"]
+REFRAME_MODES = ["crop", "blur", "card"]
+v_labels = get_voice_labels()
 
 
-def _safe_choice(val: object, options: list[str]) -> str:
-    s = str(val or "")
-    return s if s in options else options[0]
+def _safe_choice(val, options: list, fallback_idx: int = 0):
+    return val if val in options else options[fallback_idx]
 
 
-def _collect_ui_script_and_caption() -> tuple[str, str]:
-    s_candidates = [
-        st.session_state.get("fb7_voice_script"),
-        st.session_state.get("fb7_script"),
-        st.session_state.get("voice_script"),
-        st.session_state.get("script_text"),
-        st.session_state.get("fb_voice_script"),
-    ]
-    for k, v in st.session_state.items():
-        if isinstance(v, str) and v.strip() and ("script" in k.lower() or "thoai" in k.lower()) and "caption" not in k.lower():
-            s_candidates.append(v)
-    found_s = next((str(x).strip() for x in s_candidates if x and str(x).strip()), "")
-
-    c_candidates = [
-        st.session_state.get("fb7_caption"),
-        st.session_state.get("caption_text"),
-        st.session_state.get("fb_caption"),
-    ]
-    for k, v in st.session_state.items():
-        if isinstance(v, str) and v.strip() and "caption" in k.lower():
-            c_candidates.append(v)
-    found_c = next((str(x).strip() for x in c_candidates if x and str(x).strip()), "")
-    return found_s, found_c
+def _get_smooth_1pct_progress(job_id: str, real_pct: int, is_done: bool = False, is_error: bool = False) -> int:
+    if is_done or is_error:
+        return 100
+    state_key = f"_smooth_pct_state_{job_id}"
+    now = time.time()
+    st_obj = st.session_state.get(state_key)
+    target = max(1, min(99, int(real_pct or 1)))
+    if not st_obj:
+        st.session_state[state_key] = {"pct": 1, "last_ts": now}
+        return 1
+    cur = int(st_obj["pct"])
+    elapsed = now - float(st_obj["last_ts"])
+    if cur < target and elapsed >= 0.2:
+        cur += 1
+        st_obj["last_ts"] = now
+    elif cur < 98 and elapsed >= 0.55:
+        cur += 1
+        st_obj["last_ts"] = now
+    st_obj["pct"] = cur
+    return cur
 
 
 def _jb_get(jb, *keys, default=""):
@@ -262,145 +120,229 @@ def _job_pct(jb) -> int:
     return int(getattr(jb, "progress_pct", getattr(jb, "progress", 0)) or 0)
 
 
-def _init_fb_state() -> None:
-    st.session_state.setdefault("fb7_voice_script", "")
-    st.session_state.setdefault("fb7_caption", "")
-    d = DEFAULT_REMIX_PRESET
-    defaults: dict[str, object] = {
-        "fb7_preset_loaded": False,
-        "fb7_num_segs": 4,
-        "fb7_target_dur": 18,
-        "fb7_voice": EDGE_VOICES[0],
-        "fb7_speed": 4,
-        "fb7_pitch": 0,
-        "fb7_tts": True,
-        "fb7_bgm_vol": 0.14,
-        "fb7_shuffle_mode": d["shuffle_mode"],
-        "fb7_reframe": d["reframe_mode"],
-        "fb7_transition": d["transition_mode"],
-        "fb7_color_preset": d["color_preset"],
-        "fb7_fade_sec": float(d["fade_sec"]),
-        "fb7_use_scene_detect": bool(d["use_scene_detect"]),
-        "fb7_zoom": bool(d["zoom_effect"]),
-        "fb7_mirror": bool(d["mirror_flip"]),
-        "fb7_cover_old_sub": bool(d["cover_old_sub"]),
-        "fb7_old_y0": int(d["old_y0"]),
-        "fb7_old_y1": int(d["old_y1"]),
-        "fb7_hook_title": str(d["hook_title"]),
-        "fb7_channel_slogan": str(d.get("channel_slogan", "Theo dõi Gia Đình Su Đô để có thêm nhiều deal hời")),
-        "fb7_out_res": _safe_choice(d.get("out_res_label"), list(RESOLUTION_PRESETS.keys())),
-        "fb7_sharpen": bool(d.get("sharpen", True)),
-        "fb7_burn_sub": bool(d["burn_sub"]),
-        "fb7_sub_chunk": bool(d["sub_chunk"]),
-        "fb7_sub_words": int(d["sub_words"]),
-        "fb7_sub_pos_preset": _safe_choice(d["sub_pos_preset"], list(SUB_POS_PRESETS.keys())),
-        "fb7_sub_y_pct": int(d["sub_y_pct"]),
-        "fb7_sub_max_w": int(d["sub_max_w"]),
-        "fb7_sub_align": _safe_choice(d["sub_align"], ["Giữa", "Trái", "Phải"]),
-        "fb7_sub_font_size": int(d["sub_font_size"]),
-        "fb7_sub_bold": bool(d["sub_bold"]),
-        "fb7_sub_upper": bool(d["sub_upper"]),
-        "fb7_sub_color": str(d["sub_color"]),
-        "fb7_sub_stroke_w": int(d["sub_stroke_w"]),
-        "fb7_sub_stroke_color": str(d["sub_stroke_color"]),
-        "fb7_sub_shadow": bool(d["sub_shadow"]),
-        "fb7_sub_bg_on": bool(d["sub_bg_on"]),
-        "fb7_sub_bg_color": str(d["sub_bg_color"]),
-        "fb7_sub_bg_op": int(d["sub_bg_op"]),
-        "fb7_sub_bg_rad": int(d["sub_bg_rad"]),
-        "fb7_sub_anim": _safe_choice(d["sub_anim"], ["Tĩnh", "Fade nhẹ", "Pop nhẹ"]),
-        "fb7_wm_type": _safe_choice(d["wm_type"], ["Tắt", "Chữ / Kênh", "Ảnh Logo"]),
-        "fb7_wm_mode": _safe_choice(d["wm_mode"], WM_MODES),
-        "fb7_wm_text": str(d["wm_text"]),
-        "fb7_wm_size": int(d["wm_size"]),
-        "fb7_wm_color": str(d["wm_color"]),
-        "fb7_wm_stroke": int(d["wm_stroke"]),
-        "fb7_wm_logo_w": int(d["wm_logo_w"]),
-        "fb7_wm_op": int(d["wm_op"]),
-        "fb7_wm_angle": int(d["wm_angle"]),
-        "fb7_wm_speed": float(d["wm_speed"]),
-        "fb7_wm_margin": int(d["wm_margin"]),
-        "fb7_wm_xp": int(d["wm_xp"]),
-        "fb7_wm_yp": int(d["wm_yp"]),
-    }
-    for k, v in defaults.items():
-        if k not in st.session_state:
-            st.session_state[k] = v
+def _format_eta_badge(jb, disp_pct: int) -> str:
+    vn_tz = timezone(timedelta(hours=7))
+    st_val = _jb_get(jb, "status", default="running")
+    now = time.time()
+    start_ts = float(_jb_get(jb, "started_ts", "created_ts", default=now) or now)
+    elapsed = max(1.0, now - start_ts)
+
+    def _fmt_mmss(sec: float) -> str:
+        s = max(0, int(round(sec)))
+        return f"{s // 60:02d}:{s % 60:02d}"
+
+    if st_val == "done":
+        fin_str = _jb_get(jb, "finished_at", default="")
+        fin_note = f" lúc `{fin_str}`" if fin_str else ""
+        return f"✅ Xong trong `{_fmt_mmss(elapsed)}`{fin_note}"
+    if st_val == "error":
+        return f"❌ Dừng sau `{_fmt_mmss(elapsed)}`"
+    if st_val == "queued":
+        return "⏳ Đang chờ lượt xử lý..."
+
+    est_total = float(_jb_get(jb, "est_total_sec", default=60.0) or 60.0)
+    pct = max(1, min(99, int(disp_pct or 1)))
+    if pct >= 15:
+        projected_total = elapsed / (pct / 100.0)
+        blended_total = 0.45 * est_total + 0.55 * projected_total
+        rem_sec = max(4.0, blended_total - elapsed)
+    else:
+        rem_sec = max(5.0, est_total - elapsed)
+
+    eta_clock = (datetime.now(vn_tz) + timedelta(seconds=rem_sec)).strftime("%H:%M:%S")
+    return f"⏳ Còn khoảng **`{_fmt_mmss(rem_sec)}`** *(Dự kiến xong lúc `{eta_clock}`)*"
 
 
-def _apply_preset_fb7(p: dict) -> None:
-    d = {**DEFAULT_REMIX_PRESET, **(p or {})}
-    st.session_state["fb7_num_segs"] = int(d["num_segments"])
-    st.session_state["fb7_target_dur"] = int(d["target_duration_sec"])
-    st.session_state["fb7_voice"] = _safe_choice(d["voice_label"], EDGE_VOICES)
-    st.session_state["fb7_speed"] = int(d["speed_pct"])
-    st.session_state["fb7_pitch"] = int(d["pitch_hz"])
-    st.session_state["fb7_tts"] = bool(d["enable_tts"])
-    st.session_state["fb7_bgm_vol"] = float(d["bgm_volume"])
-    st.session_state["fb7_shuffle_mode"] = _safe_choice(d["shuffle_mode"], SHUFFLE_MODES)
-    st.session_state["fb7_reframe"] = _safe_choice(d["reframe_mode"], ["crop", "card", "blur"])
-    st.session_state["fb7_transition"] = _safe_choice(d["transition_mode"], TRANSITION_MODES)
-    st.session_state["fb7_color_preset"] = _safe_choice(d["color_preset"], COLOR_PRESETS)
-    st.session_state["fb7_fade_sec"] = float(d["fade_sec"])
-    st.session_state["fb7_use_scene_detect"] = bool(d["use_scene_detect"])
-    st.session_state["fb7_zoom"] = bool(d["zoom_effect"])
-    st.session_state["fb7_mirror"] = bool(d["mirror_flip"])
-    st.session_state["fb7_cover_old_sub"] = bool(d["cover_old_sub"])
-    st.session_state["fb7_old_y0"] = int(d["old_y0"])
-    st.session_state["fb7_old_y1"] = int(d["old_y1"])
+def _apply_preset_fb7(data: dict) -> None:
+    d = {**DEFAULT_REMIX_VALUES, **(data or {})}
+    st.session_state["fb7_voice_pick"] = _safe_choice(d["voice_pick"], v_labels)
+    st.session_state["fb7_speed_pct"] = max(-30, min(40, int(d["speed_pct"])))
+    st.session_state["fb7_pitch_hz"] = max(-15, min(15, int(d["pitch_hz"])))
+    st.session_state["fb7_tts_chk"] = bool(d["tts_chk"])
+    st.session_state["fb7_bgm_source"] = _safe_choice(d["bgm_source"], BGM_SOURCES)
+    st.session_state["fb7_bgm_vol"] = max(0.0, min(0.45, float(d["bgm_vol"])))
+    st.session_state["fb7_bgm_local_name"] = str(d.get("bgm_local_name") or "")
+
+    st.session_state["fb7_burn_sub"] = bool(d["burn_sub"])
+    st.session_state["fb7_sub_pos_preset"] = _safe_choice(d["sub_pos_preset"], list(SUB_POS_PRESETS.keys()))
+    st.session_state["fb7_sub_y_pct"] = max(8, min(92, int(d["sub_y_pct"])))
+    st.session_state["fb7_sub_align"] = _safe_choice(d["sub_align"], SUB_ALIGNS)
+    st.session_state["fb7_sub_anim"] = _safe_choice(d["sub_anim"], SUB_ANIMS)
+    st.session_state["fb7_sub_font_size"] = max(20, min(64, int(d["sub_font_size"])))
+    st.session_state["fb7_sub_max_w"] = max(50, min(94, int(d["sub_max_w"])))
+    st.session_state["fb7_sub_line_sp"] = max(1.05, min(1.65, float(d["sub_line_sp"])))
+    st.session_state["fb7_sub_stroke_w"] = max(0, min(6, int(d["sub_stroke_w"])))
+    st.session_state["fb7_sub_text_color"] = str(d["sub_text_color"])
+    st.session_state["fb7_sub_stroke_color"] = str(d["sub_stroke_color"])
+    st.session_state["fb7_sub_bg_color"] = str(d["sub_bg_color"])
+    st.session_state["fb7_sub_bg_op"] = max(0, min(100, int(d["sub_bg_op"])))
+    st.session_state["fb7_sub_bg_on"] = bool(d["sub_bg_on"])
+    st.session_state["fb7_sub_bg_radius"] = max(0, min(36, int(d["sub_bg_radius"])))
+    st.session_state["fb7_sub_bold"] = bool(d["sub_bold"])
+    st.session_state["fb7_sub_upper"] = bool(d["sub_upper"])
+    st.session_state["fb7_sub_shadow"] = bool(d["sub_shadow"])
+    st.session_state["fb7_chunk_sub"] = bool(d.get("chunk_sub", True))
+    st.session_state["fb7_words_per_chunk"] = max(3, min(9, int(d.get("words_per_chunk", 5))))
+
+    st.session_state["fb7_wm_type"] = _safe_choice(d["wm_type"], WM_TYPES)
+    st.session_state["fb7_wm_mode"] = _safe_choice(d["wm_mode"], WM_MODES)
+    st.session_state["fb7_wm_text"] = str(d["wm_text"])
+    st.session_state["fb7_wm_font_sz"] = max(14, min(64, int(d["wm_font_sz"])))
+    st.session_state["fb7_wm_color"] = str(d["wm_color"])
+    st.session_state["fb7_wm_stroke"] = max(0, min(4, int(d["wm_stroke"])))
+    st.session_state["fb7_wm_logo_w"] = max(8, min(55, int(d["wm_logo_w"])))
+    st.session_state["fb7_wm_opacity"] = max(10, min(100, int(d["wm_opacity"])))
+    st.session_state["fb7_wm_speed"] = max(0.3, min(3.0, float(d["wm_speed"])))
+    st.session_state["fb7_wm_angle"] = max(-45, min(45, int(d["wm_angle"])))
+    st.session_state["fb7_wm_margin"] = max(8, min(100, int(d["wm_margin"])))
+    st.session_state["fb7_wm_x_pct"] = max(0, min(100, int(d["wm_x_pct"])))
+    st.session_state["fb7_wm_y_pct"] = max(0, min(100, int(d["wm_y_pct"])))
+    st.session_state["fb7_wm_logo_saved_bytes"] = decode_logo_bytes(str(d.get("wm_logo_b64") or ""))
+
+    st.session_state["fb7_reframe_mode"] = _safe_choice(d["reframe_mode"], REFRAME_MODES)
+    st.session_state["fb7_fade_sec"] = max(0.0, min(0.5, float(d["fade_sec"])))
+    st.session_state["fb7_mirror"] = bool(d.get("mirror", False))
+    st.session_state["fb7_zoom"] = bool(d.get("zoom", True))
+    st.session_state["fb7_shuffle_mode"] = _safe_choice(d.get("shuffle_mode"), SHUFFLE_MODES)
+    st.session_state["fb7_use_scene_detect"] = bool(d.get("use_scene_detect", True))
+    st.session_state["fb7_color_preset"] = _safe_choice(d.get("color_preset"), COLOR_PRESETS)
+    st.session_state["fb7_transition_mode"] = _safe_choice(d.get("transition_mode"), TRANSITION_MODES)
+    st.session_state["fb7_cover_old_sub"] = bool(d.get("cover_old_sub", False))
+    st.session_state["fb7_old_sub_y_start"] = max(50, min(92, int(d.get("old_sub_y_start", 72))))
+    st.session_state["fb7_old_sub_y_end"] = max(55, min(98, int(d.get("old_sub_y_end", 88))))
     st.session_state["fb7_hook_title"] = str(d.get("hook_title") or "")
     st.session_state["fb7_channel_slogan"] = str(d.get("channel_slogan", "Theo dõi Gia Đình Su Đô để có thêm nhiều deal hời"))
     st.session_state["fb7_out_res"] = _safe_choice(d.get("out_res_label"), list(RESOLUTION_PRESETS.keys()))
     st.session_state["fb7_sharpen"] = bool(d.get("sharpen", True))
-    st.session_state["fb7_burn_sub"] = bool(d["burn_sub"])
-    st.session_state["fb7_sub_chunk"] = bool(d["sub_chunk"])
-    st.session_state["fb7_sub_words"] = int(d["sub_words"])
-    st.session_state["fb7_sub_pos_preset"] = _safe_choice(d["sub_pos_preset"], list(SUB_POS_PRESETS.keys()))
-    st.session_state["fb7_sub_y_pct"] = int(d["sub_y_pct"])
-    st.session_state["fb7_sub_max_w"] = int(d["sub_max_w"])
-    st.session_state["fb7_sub_align"] = _safe_choice(d["sub_align"], ["Giữa", "Trái", "Phải"])
-    st.session_state["fb7_sub_font_size"] = int(d["sub_font_size"])
-    st.session_state["fb7_sub_bold"] = bool(d["sub_bold"])
-    st.session_state["fb7_sub_upper"] = bool(d["sub_upper"])
-    st.session_state["fb7_sub_color"] = str(d["sub_color"])
-    st.session_state["fb7_sub_stroke_w"] = int(d["sub_stroke_w"])
-    st.session_state["fb7_sub_stroke_color"] = str(d["sub_stroke_color"])
-    st.session_state["fb7_sub_shadow"] = bool(d["sub_shadow"])
-    st.session_state["fb7_sub_bg_on"] = bool(d["sub_bg_on"])
-    st.session_state["fb7_sub_bg_color"] = str(d["sub_bg_color"])
-    st.session_state["fb7_sub_bg_op"] = int(d["sub_bg_op"])
-    st.session_state["fb7_sub_bg_rad"] = int(d["sub_bg_rad"])
-    st.session_state["fb7_sub_anim"] = _safe_choice(d["sub_anim"], ["Tĩnh", "Fade nhẹ", "Pop nhẹ"])
-    st.session_state["fb7_wm_type"] = _safe_choice(d["wm_type"], ["Tắt", "Chữ / Kênh", "Ảnh Logo"])
-    st.session_state["fb7_wm_mode"] = _safe_choice(d["wm_mode"], WM_MODES)
-    st.session_state["fb7_wm_text"] = str(d["wm_text"])
-    st.session_state["fb7_wm_size"] = int(d["wm_size"])
-    st.session_state["fb7_wm_color"] = str(d["wm_color"])
-    st.session_state["fb7_wm_stroke"] = int(d["wm_stroke"])
-    st.session_state["fb7_wm_logo_w"] = int(d["wm_logo_w"])
-    st.session_state["fb7_wm_op"] = int(d["wm_op"])
-    st.session_state["fb7_wm_angle"] = int(d["wm_angle"])
-    st.session_state["fb7_wm_speed"] = float(d["wm_speed"])
-    st.session_state["fb7_wm_margin"] = int(d["wm_margin"])
-    st.session_state["fb7_wm_xp"] = int(d["wm_xp"])
-    st.session_state["fb7_wm_yp"] = int(d["wm_yp"])
 
 
-_init_fb_state()
+def _collect_current_preset_fb7(logo_bytes: bytes | None) -> dict:
+    return {
+        "voice_pick": st.session_state.get("fb7_voice_pick", DEFAULT_REMIX_VALUES["voice_pick"]),
+        "speed_pct": int(st.session_state.get("fb7_speed_pct", 0)),
+        "pitch_hz": int(st.session_state.get("fb7_pitch_hz", 0)),
+        "tts_chk": bool(st.session_state.get("fb7_tts_chk", True)),
+        "bgm_source": st.session_state.get("fb7_bgm_source", "Không dùng"),
+        "bgm_vol": float(st.session_state.get("fb7_bgm_vol", 0.14)),
+        "bgm_local_name": str(st.session_state.get("fb7_bgm_local_name") or ""),
+        "burn_sub": bool(st.session_state.get("fb7_burn_sub", True)),
+        "sub_pos_preset": st.session_state.get("fb7_sub_pos_preset", DEFAULT_REMIX_VALUES["sub_pos_preset"]),
+        "sub_y_pct": int(st.session_state.get("fb7_sub_y_pct", 76)),
+        "sub_align": st.session_state.get("fb7_sub_align", "Giữa"),
+        "sub_anim": st.session_state.get("fb7_sub_anim", "Tĩnh"),
+        "sub_font_size": int(st.session_state.get("fb7_sub_font_size", 36)),
+        "sub_max_w": int(st.session_state.get("fb7_sub_max_w", 86)),
+        "sub_line_sp": float(st.session_state.get("fb7_sub_line_sp", 1.28)),
+        "sub_stroke_w": int(st.session_state.get("fb7_sub_stroke_w", 2)),
+        "sub_text_color": str(st.session_state.get("fb7_sub_text_color", "#FFF59B")),
+        "sub_stroke_color": str(st.session_state.get("fb7_sub_stroke_color", "#000000")),
+        "sub_bg_color": str(st.session_state.get("fb7_sub_bg_color", "#0E0E12")),
+        "sub_bg_op": int(st.session_state.get("fb7_sub_bg_op", 72)),
+        "sub_bg_on": bool(st.session_state.get("fb7_sub_bg_on", True)),
+        "sub_bg_radius": int(st.session_state.get("fb7_sub_bg_radius", 16)),
+        "sub_bold": bool(st.session_state.get("fb7_sub_bold", True)),
+        "sub_upper": bool(st.session_state.get("fb7_sub_upper", False)),
+        "sub_shadow": bool(st.session_state.get("fb7_sub_shadow", True)),
+        "chunk_sub": bool(st.session_state.get("fb7_chunk_sub", True)),
+        "words_per_chunk": int(st.session_state.get("fb7_words_per_chunk", 5)),
+        "wm_type": st.session_state.get("fb7_wm_type", "Tắt"),
+        "wm_mode": st.session_state.get("fb7_wm_mode", "Chạy xung quanh viền"),
+        "wm_text": str(st.session_state.get("fb7_wm_text", "@tenkenh_cua_ban")),
+        "wm_font_sz": int(st.session_state.get("fb7_wm_font_sz", 26)),
+        "wm_color": str(st.session_state.get("fb7_wm_color", "#FFFFFF")),
+        "wm_stroke": int(st.session_state.get("fb7_wm_stroke", 1)),
+        "wm_logo_w": int(st.session_state.get("fb7_wm_logo_w", 22)),
+        "wm_opacity": int(st.session_state.get("fb7_wm_opacity", 55)),
+        "wm_speed": float(st.session_state.get("fb7_wm_speed", 1.0)),
+        "wm_angle": int(st.session_state.get("fb7_wm_angle", 0)),
+        "wm_margin": int(st.session_state.get("fb7_wm_margin", 24)),
+        "wm_x_pct": int(st.session_state.get("fb7_wm_x_pct", 50)),
+        "wm_y_pct": int(st.session_state.get("fb7_wm_y_pct", 12)),
+        "wm_logo_b64": encode_logo_bytes(logo_bytes),
+        "reframe_mode": st.session_state.get("fb7_reframe_mode", "crop"),
+        "fade_sec": float(st.session_state.get("fb7_fade_sec", 0.25)),
+        "shuffle": st.session_state.get("fb7_shuffle_mode", SHUFFLE_MODES[0]) != "Giữ nguyên thứ tự",
+        "mirror": bool(st.session_state.get("fb7_mirror", False)),
+        "grade": st.session_state.get("fb7_color_preset", COLOR_PRESETS[0]) != "Giữ màu gốc",
+        "zoom": bool(st.session_state.get("fb7_zoom", True)),
+        "shuffle_mode": st.session_state.get("fb7_shuffle_mode", SHUFFLE_MODES[0]),
+        "use_scene_detect": bool(st.session_state.get("fb7_use_scene_detect", True)),
+        "color_preset": st.session_state.get("fb7_color_preset", COLOR_PRESETS[0]),
+        "transition_mode": st.session_state.get("fb7_transition_mode", TRANSITION_MODES[0]),
+        "cover_old_sub": bool(st.session_state.get("fb7_cover_old_sub", False)),
+        "old_sub_y_start": int(st.session_state.get("fb7_old_sub_y_start", 72)),
+        "old_sub_y_end": int(st.session_state.get("fb7_old_sub_y_end", 88)),
+        "hook_title": str(st.session_state.get("fb7_hook_title") or ""),
+        "channel_slogan": str(st.session_state.get("fb7_channel_slogan", "")),
+        "out_res_label": st.session_state.get("fb7_out_res", "1080p Full HD (1080×1920 — Nét cao)"),
+        "sharpen": bool(st.session_state.get("fb7_sharpen", True)),
+    }
+
+
+def _on_sub_pos_change_fb7() -> None:
+    chosen = st.session_state.get("fb7_sub_pos_preset", "")
+    y_val = SUB_POS_PRESETS.get(chosen, -1)
+    if y_val >= 0:
+        st.session_state["fb7_sub_y_pct"] = int(y_val)
+
+
+def _set_url_preset_fb7(name: str) -> None:
+    try:
+        if name:
+            st.query_params["preset"] = name
+        elif "preset" in st.query_params:
+            del st.query_params["preset"]
+    except Exception:
+        pass
+
+
+# Khoi tao state 1 lan moi phien: uu tien ?preset= tren URL -> preset mac dinh -> mac dinh goc
+if not st.session_state.get("fb7_state_inited", False):
+    url_preset = ""
+    try:
+        qp = st.query_params.get("preset", "")
+        url_preset = qp[0] if isinstance(qp, list) else str(qp or "")
+    except Exception:
+        url_preset = ""
+
+    boot_name = ""
+    boot_data = None
+    if url_preset:
+        boot_data = get_preset_data(url_preset)
+        if boot_data is not None:
+            boot_name = url_preset
+    if boot_data is None:
+        def_name = get_default_preset_name()
+        if def_name:
+            boot_data = get_preset_data(def_name)
+            if boot_data is not None:
+                boot_name = def_name
+
+    _apply_preset_fb7(boot_data or DEFAULT_REMIX_VALUES)
+    st.session_state["fb7_active_preset"] = boot_name
+    st.session_state["fb7_state_inited"] = True
+
 ensure_draft_watcher_running()
 _auto_flushed_logs = check_and_flush_published_drafts()
 for _lg in _auto_flushed_logs:
     st.toast(_lg, icon="💬")
-if not st.session_state["fb7_preset_loaded"]:
-    _all_p = load_presets()
-    if "Mặc định TikTok chuẩn" in _all_p:
-        _apply_preset_fb7(_all_p["Mặc định TikTok chuẩn"])
-    st.session_state["fb7_preset_loaded"] = True
+
+with st.sidebar:
+    st.subheader("⚙️ Trạng thái hệ thống")
+    _srv_gem = get_secret("GEMINI_API_KEY")
+    _srv_fs = get_secret("FREESOUND_API_KEY")
+    st.write("✅ **Gemini AI:** Sẵn sàng" if _srv_gem else "⚠️ **Gemini AI:** Chưa cấu hình")
+    st.write("✅ **Freesound BGM:** Sẵn sàng" if _srv_fs else "ℹ️ **Freesound BGM:** Chưa cấu hình (tuỳ chọn — nhập key bên dưới hoặc tại Admin Cấu Hình)")
+    with st.expander("Dùng key cá nhân (tuỳ chọn)", expanded=False):
+        _user_gem = st.text_input("Gemini API Key riêng", value="", type="password", key="p7_user_gem").strip()
+        _user_fs = st.text_input("Freesound API Key riêng", value="", type="password", key="p7_user_fs").strip()
+    gem_key = _user_gem or _srv_gem
+    fs_key = _user_fs or _srv_fs
 
 st.title("📲 Auto Remix & Đăng Facebook Reels + Gắn Link")
 st.caption(
-    "Tab chuyên biệt cho quy trình khép kín: Remix video chuẩn Reels → AI viết sub độc quyền & slogan kênh → "
-    "Tự khớp link theo tên thư mục/tên file → Chạy ngầm đăng thẳng lên Fanpage Facebook Reels & bình luận gắn link."
+    "Quy trình khép kín chuẩn Tab 6: Remix video 9:16 → AI viết sub độc quyền & slogan kênh → "
+    "Đầy đủ tùy biến Sub / Giọng đọc / Watermark / BGM → Tự động đăng Fanpage Reels & bình luận gắn link."
 )
 
 # --- TRANG THAI KET NOI FACEBOOK GRAPH API ---
@@ -408,7 +350,7 @@ fb_page_id_cfg, fb_token_cfg = get_fb_credentials()
 if fb_page_id_cfg and fb_token_cfg:
     st.success("🔒 Đã kết nối Fanpage Facebook bảo mật qua Server (Sẵn sàng tự động đăng Reels & gắn link)")
 else:
-    st.warning("⚠️ Server chưa cấu hình khóa kết nối Fanpage trong Streamlit Secrets. Hiện chỉ chạy chế độ dựng & tải video.")
+    st.warning("⚠️ Server chưa cấu hình khóa kết nối Fanpage mặc định. Bạn vẫn có thể chọn Fanpage PIN cá nhân hoặc dùng chế độ dựng & tải video.")
 
 # --- BANG HANG DOI CHAY NGAM TREN SERVER ---
 _fb_jobs = list_fb_jobs()
@@ -421,33 +363,38 @@ if _fb_jobs:
 
         for jb in _fb_jobs[:8]:
             c1, c2, c3 = st.columns([2.5, 1.2, 0.8])
-            ic = {"queued": "⏳", "running": "⚙️", "done": "✅", "error": "❌"}.get(_jb_get(jb, 'status', default='running'), "•")
-            _top_st = _jb_get(jb, 'status', default='running')
-            _top_jid = _jb_get(jb, 'job_id', 'id', default='')
-            _top_pct = _get_smooth_1pct_progress(_top_jid, _job_pct(jb), is_done=(_top_st == 'done'), is_error=(_top_st == 'error'))
-            c1.markdown(f"{ic} **{_jb_get(jb, 'title', default='Reels Video')}** (`{jb.created_at}`) | **{ _top_pct }%** | Link: `{_jb_get(jb, 'matched_rule', 'matched_rule_label', 'rule_name', default='Tự động')}` — {jb.stage}")
+            _top_st = _jb_get(jb, "status", default="running")
+            _top_jid = _jb_get(jb, "job_id", "id", default="")
+            _top_pct = _get_smooth_1pct_progress(_top_jid, _job_pct(jb), is_done=(_top_st == "done"), is_error=(_top_st == "error"))
+            _top_eta = _format_eta_badge(jb, _top_pct)
+            ic = {"queued": "⏳", "running": "⚙️", "done": "✅", "error": "❌"}.get(_top_st, "•")
+            c1.markdown(
+                f"{ic} **{_jb_get(jb, 'title', default='Reels Video')}** (`{jb.created_at}`) | **{_top_pct}%** | {_top_eta}  \n"
+                f""
+                f"↳ Link: `{_jb_get(jb, 'matched_rule', 'matched_rule_label', 'rule_name', default='Tự động')}` — {jb.stage}"
+            )
             if _top_st in ("queued", "running"):
                 c1.progress(max(1, min(99, int(_top_pct))) / 100.0)
-            elif _jb_get(jb, 'status', default='running') == "error" and _jb_get(jb, 'error', 'error_msg', default=''):
-                c1.error(_jb_get(jb, 'error', 'error_msg', default='')[:220])
-            elif _jb_get(jb, 'status', default='running') == "done":
+            elif _top_st == "error" and _jb_get(jb, "error", "error_msg", default=""):
+                c1.error(_jb_get(jb, "error", "error_msg", default="")[:260])
+            elif _top_st == "done":
                 if jb.reel_url:
                     c1.markdown(f"🔗 **Link Reels đã đăng:** {jb.reel_url} ({jb.comment_note})")
                 if jb.product_url:
                     c1.caption(f"🛒 Link sản phẩm gắn kèm: {jb.product_url}")
 
-            if _jb_get(jb, 'status', default='running') == "done" and jb.out_mp4 and Path(jb.out_mp4).exists():
+            if _top_st == "done" and jb.out_mp4 and Path(jb.out_mp4).exists():
                 c2.download_button(
                     "⬇️ Tải MP4",
                     data=Path(jb.out_mp4).read_bytes(),
-                    file_name=f"fbreel_{_jb_get(jb, 'job_id', 'id', default='')}.mp4",
+                    file_name=f"fbreel_{_top_jid}.mp4",
                     mime="video/mp4",
-                    key=f"fb7_dl_{_jb_get(jb, 'job_id', 'id', default='')}",
+                    key=f"fb7_dl_{_top_jid}",
                     use_container_width=True,
                 )
-            if _jb_get(jb, 'status', default='running') in ("done", "error"):
-                if c3.button("🗑️ Xóa", key=f"fb7_del_{_jb_get(jb, 'job_id', 'id', default='')}", use_container_width=True):
-                    delete_fb_job(_jb_get(jb, 'job_id', 'id', default=''))
+            if _top_st in ("done", "error"):
+                if c3.button("🗑️ Xóa", key=f"fb7_del_{_top_jid}", use_container_width=True):
+                    delete_fb_job(_top_jid)
                     st.rerun()
 
 # --- KHO LINK THEO TEN THU MUC / TU KHOA ---
@@ -507,26 +454,11 @@ with st.expander("🗂️ Kho Link sản phẩm theo Tên Thư Mục / Tên File
     for k, info in rules_data.items():
         st.markdown(f"- `{k}` (**{info.get('label', k)}**): `{info.get('url') or '(chưa đặt link)'}` | Ảnh: `{'✅ Có ảnh' if info.get('image_ref') else 'Không'}` — _{info.get('comment_prefix', '')}_")
 
-# --- THANH QUAN LY PRESET ---
-with st.container(border=True):
-    st.caption(f"☁️ Kho lưu Preset: **{preset_storage_status()}**")
-    presets = load_presets()
-    p_names = list(presets.keys())
-    pc1, pc2, pc3 = st.columns([1.8, 1.0, 1.0])
-    picked_preset = pc1.selectbox("Bộ cấu hình hiển thị (Preset)", p_names, key="fb7_preset_pick")
-    if pc2.button("📥 Nạp cấu hình", use_container_width=True, key="fb7_load_preset"):
-        _apply_preset_fb7(presets.get(picked_preset, {}))
-        st.rerun()
-    if pc3.button("🗑️ Xóa mẫu", use_container_width=True, key="fb7_del_preset"):
-        if picked_preset != "Mặc định TikTok chuẩn":
-            delete_preset(picked_preset)
-            st.rerun()
-
-# --- BUOC 1: TAI VIDEO & CHON THU MUC LINK ---
-st.markdown("### 1️⃣ Tải video nguồn & Khớp link sản phẩm")
+# --- BUOC 1: TAI VIDEO & KHOP LINK SAN PHAM ---
+st.markdown("### 1️⃣ Tải video nguồn, AI viết sub & Khớp link sản phẩm")
 up1, up2 = st.columns([1.6, 1.2])
 uploaded = up1.file_uploader(
-    "Tải lên 1 hoặc nhiều video gốc (MP4 / MOV / MKV)",
+    "Tải lên 1 hoặc nhiều video gốc (.mp4, .mov, .webm, .mkv)",
     type=["mp4", "mov", "mkv", "avi", "webm"],
     accept_multiple_files=True,
     key="fb7_uploader",
@@ -564,12 +496,20 @@ if resolved_url or has_any_cmt_img:
 else:
     st.caption("ℹ️ Chưa khớp link/ảnh sản phẩm nào — video vẫn sẽ được đăng lên Reels nếu bật đăng tự động.")
 
-# --- CAU HINH AI VIET SUB & CAPTION ---
-gem_key = _get_gemini_key()
-c_ai1, c_ai2, c_ai3 = st.columns([1.4, 0.8, 0.9])
-style_pick = c_ai1.selectbox("Phong cách viết lại sub & caption", REWRITE_STYLES, key="fb7_style")
-num_segs = int(c_ai2.slider("Số phân đoạn cảnh", 2, 8, step=1, key="fb7_num_segs"))
-similarity_pct = int(c_ai3.slider("Mức bám ý gốc (%)", 35, 85, value=60, step=5, key="fb7_sim_pct"))
+c_ai1, c_ai2, c_ai3, c_ai4 = st.columns([1.1, 0.9, 1.5, 1.1])
+num_segs = int(c_ai1.slider("Số phân đoạn cắt ghép", min_value=2, max_value=8, value=4, step=1, key="fb7_num_segs"))
+target_dur = int(c_ai2.number_input("Thời lượng khi tắt TTS (s)", min_value=6, max_value=90, value=18, step=1, key="fb7_target_dur"))
+style_pick = c_ai3.selectbox("Phong cách viết lại sub & caption", REWRITE_STYLES, key="fb7_style")
+similarity_pct = int(
+    c_ai4.slider(
+        "Độ giống sub gốc (%)",
+        min_value=30,
+        max_value=90,
+        value=60,
+        step=5,
+        key="fb7_sim_pct",
+    )
+)
 
 en1, en2 = st.columns([1.2, 1.3])
 extra_note = en1.text_input(
@@ -600,6 +540,7 @@ if st.button("✨ Tạo trước Sub & Caption bằng AI (Hoặc bỏ qua để 
                     p.write_bytes(uf.getvalue())
                     paths.append(p)
                 aud = extract_combined_audio_mp3(paths, tmp / "aud.mp3", max_sec=90)
+                prev_hist = st.session_state.get("fb7_sub_history", [])
                 res = transcribe_and_rewrite_subs(
                     audio_mp3=aud,
                     gemini_api_key=gem_key,
@@ -607,8 +548,11 @@ if st.button("✨ Tạo trước Sub & Caption bằng AI (Hoặc bỏ qua để 
                     num_segments=num_segs,
                     extra_note=extra_note,
                     similarity_pct=similarity_pct,
+                    previous_subs=prev_hist,
                     channel_slogan=channel_slogan,
                 )
+                if not str(res.get("source", "")).startswith("Fallback") and res.get("subs"):
+                    st.session_state["fb7_sub_history"] = (prev_hist + [res["subs"]])[-3:]
                 st.session_state["fb7_subs"] = res["subs"]
                 st.session_state["fb7_caption"] = res["caption"]
                 for i, s_txt in enumerate(res["subs"]):
@@ -624,31 +568,311 @@ caption_edit = st.text_area(
 st.session_state["fb7_caption"] = caption_edit
 
 edited_subs: list[str] = []
+cols_sub = st.columns(2)
 for i in range(num_segs):
     k_box = f"fb7_sub_box_{i}"
     if k_box not in st.session_state:
         cur_list = st.session_state.get("fb7_subs", [])
         st.session_state[k_box] = cur_list[i] if i < len(cur_list) else ""
-    edited_subs.append(st.text_input(f"Sub phân đoạn {i + 1}", key=k_box))
+    edited_subs.append(cols_sub[i % 2].text_input(f"Sub phân đoạn {i + 1}", key=k_box))
 
-# --- BUOC 2: TUY BIEN HINH ANH, SUB, GIONG DOC & WATERMARK ---
-st.markdown("### 2️⃣ Cấu hình hiển thị, độ nét & giọng đọc")
-t_vid, t_sub, t_aud, t_wm = st.tabs(["🎞️ Hình ảnh & 1080p", "💬 Phụ đề (Tối đa 2 dòng)", "🎙️ Giọng đọc & Nhạc nền", "🛡️ Watermark kênh"])
+# --- BUOC 2: TUY BIEN DAY DU GIONG HET TAB 6 (PRESET + 4 TABS + PREVIEW 9:16) ---
+st.markdown("---")
+st.markdown("### 2️⃣ Tùy biến đầy đủ (Giọng đọc • Nhạc nền • Sub • Watermark • Hình ảnh)")
+
+all_presets = list_presets()
+default_p_name = get_default_preset_name()
+active_p_name = st.session_state.get("fb7_active_preset", "")
+
+with st.container(border=True):
+    st.markdown("**🔖 Mẫu tùy biến đã lưu (Preset — dùng chung với tab Remix Video AI)**")
+    _is_cloud, _st_msg = get_storage_status()
+    st.caption(_st_msg)
+    p_names = sorted(all_presets.keys(), key=lambda s: s.lower())
+    pc1, pc2, pc3, pc4 = st.columns([3, 1, 1, 1])
+
+    def _fmt_preset_fb7(name: str) -> str:
+        meta = all_presets.get(name) or {}
+        star = "⭐ " if name == default_p_name else ""
+        owner = f" • {meta['owner']}" if meta.get("owner") else ""
+        upd = f" ({meta['updated_at']})" if meta.get("updated_at") else ""
+        return f"{star}{name}{owner}{upd}"
+
+    if p_names:
+        init_idx = p_names.index(active_p_name) if active_p_name in p_names else 0
+        picked_preset = pc1.selectbox(
+            "Chọn mẫu có sẵn",
+            p_names,
+            index=init_idx,
+            format_func=_fmt_preset_fb7,
+            label_visibility="collapsed",
+            key="fb7_preset_pick",
+        )
+        if pc2.button("📥 Nạp mẫu", use_container_width=True, key="fb7_load_preset"):
+            pdata = get_preset_data(picked_preset)
+            if pdata is not None:
+                _apply_preset_fb7(pdata)
+                st.session_state["fb7_active_preset"] = picked_preset
+                _set_url_preset_fb7(picked_preset)
+                st.toast(f"Đã nạp mẫu: {picked_preset}", icon="✅")
+                st.rerun()
+        if pc3.button("⭐ Mặc định", use_container_width=True, key="fb7_def_preset"):
+            set_default_preset_name(picked_preset)
+            st.toast(f"Đã đặt '{picked_preset}' làm mặc định!", icon="⭐")
+            st.rerun()
+        if pc4.button("🗑️ Xóa", use_container_width=True, key="fb7_del_preset"):
+            if delete_preset(picked_preset):
+                if st.session_state.get("fb7_active_preset") == picked_preset:
+                    st.session_state["fb7_active_preset"] = ""
+                    _set_url_preset_fb7("")
+                st.toast(f"Đã xóa mẫu: {picked_preset}", icon="🗑️")
+                st.rerun()
+    else:
+        pc1.info("Chưa có mẫu nào được lưu. Chỉnh thông số bên dưới rồi bấm **💾 Lưu mẫu tùy biến**.")
+
+    if active_p_name and active_p_name in all_presets:
+        st.caption(f"Đang dùng mẫu: **{active_p_name}**")
+        _hist = get_preset_history(active_p_name)
+        if _hist:
+            with st.expander(f"🕒 Khôi phục phiên bản cũ của '{active_p_name}' ({len(_hist)} bản)", expanded=False):
+                _h_idx = st.selectbox(
+                    "Chọn bản cũ",
+                    list(range(len(_hist))),
+                    format_func=lambda i: f"Bản #{i + 1} – {_hist[i].get('updated_at', '?')} ({_hist[i].get('owner') or 'ẩn danh'})",
+                    key="fb7_hist_pick",
+                )
+                if st.button("↩️ Khôi phục bản này", use_container_width=True, key="fb7_hist_restore"):
+                    if restore_preset_version(active_p_name, int(_h_idx)):
+                        _apply_preset_fb7(get_preset_data(active_p_name) or DEFAULT_REMIX_VALUES)
+                        st.toast("Đã khôi phục phiên bản cũ!", icon="↩️")
+                        st.rerun()
+
+t_voice, t_sub, t_wm, t_vid = st.tabs([
+    "🎙️ Giọng đọc & Nhạc nền",
+    "💬 Tùy biến Sub",
+    "🏷️ Watermark (Chạy / Cố định)",
+    "🎞️ Biến đổi hình ảnh",
+])
+
+with t_voice:
+    vc1, vc2, vc3 = st.columns([2.2, 1, 1])
+    voice_pick = vc1.selectbox("Chọn giọng đọc (16+ preset)", v_labels, key="fb7_voice_pick")
+    speed_pct = int(vc2.slider("Tốc độ thêm (%)", min_value=-30, max_value=40, step=5, key="fb7_speed_pct"))
+    pitch_hz = int(vc3.slider("Cao độ thêm (Hz)", min_value=-15, max_value=15, step=1, key="fb7_pitch_hz"))
+
+    tts_chk = st.checkbox("Thay bằng giọng đọc TTS theo sub mới (tự khớp 1–1 độ dài cảnh)", key="fb7_tts_chk")
+    pv1, pv2 = st.columns([3, 1])
+    preview_txt = pv1.text_input("Câu nghe thử giọng", value="Xin chào các bạn, hôm nay mình chia sẻ mẹo cực hay này nhé!", key="fb7_pv_txt")
+    if pv2.button("🔊 Nghe thử", use_container_width=True, key="fb7_pv_voice_btn"):
+        try:
+            with st.spinner("Đang tạo giọng mẫu..."):
+                st.session_state["fb7_voice_preview"] = synth_voice_mp3(
+                    preview_txt, voice_label=voice_pick, speed_pct=speed_pct, pitch_hz=pitch_hz
+                )
+        except Exception as e:
+            st.error(f"Lỗi nghe thử: {e}")
+    if st.session_state.get("fb7_voice_preview"):
+        st.audio(st.session_state["fb7_voice_preview"], format="audio/mp3")
+
+    st.markdown("---")
+    st.markdown("**🎵 Nhạc nền BGM (không bản quyền)**")
+    bm1, bm2 = st.columns([2, 1])
+    bgm_source = bm1.radio("Nguồn nhạc nền", BGM_SOURCES, horizontal=True, key="fb7_bgm_source")
+    bgm_vol = float(bm2.slider("Âm lượng nhạc nền", min_value=0.0, max_value=0.45, step=0.02, key="fb7_bgm_vol"))
+
+    selected_bgm_bytes: bytes | None = None
+    selected_bgm_ext = ".mp3"
+    picked_bgm_path: Path | None = None
+
+    if bgm_source == "Thư mục có sẵn (bgm/)":
+        local_files = list_local_bgm()
+        if not local_files:
+            st.info("Chưa có file nào trong `studio_all_in_one/bgm/`. Bạn có thể chép file `.mp3` vào đó hoặc tải qua Freesound bên cạnh.")
+        else:
+            local_names = [p.name for p in local_files]
+            if st.session_state.get("fb7_bgm_local_name") not in local_names:
+                st.session_state["fb7_bgm_local_name"] = local_names[0]
+            pick_name = st.selectbox("Chọn bài nhạc", local_names, key="fb7_bgm_local_name")
+            pick_local = next((p for p in local_files if p.name == pick_name), None)
+            if pick_local is not None:
+                picked_bgm_path = pick_local
+                selected_bgm_bytes = pick_local.read_bytes()
+                selected_bgm_ext = pick_local.suffix or ".mp3"
+                st.audio(selected_bgm_bytes)
+    elif bgm_source == "Tải file nhạc lên":
+        bgm_up = st.file_uploader("Chọn file (.mp3, .wav, .m4a)", type=["mp3", "wav", "m4a"], key="fb7_bgm_up")
+        if bgm_up is not None:
+            selected_bgm_bytes = bgm_up.getvalue()
+            selected_bgm_ext = Path(bgm_up.name).suffix or ".mp3"
+            st.audio(selected_bgm_bytes)
+            if st.button("💾 Lưu bài này vào thư mục bgm/ dùng lần sau", key="fb7_save_bgm_lib"):
+                saved = save_bgm_to_library(selected_bgm_bytes, bgm_up.name)
+                st.session_state["fb7_bgm_local_name"] = saved.name
+                st.success(f"Đã lưu: {saved.name}")
+    elif bgm_source == "Tìm CC0 (Freesound API)":
+        if not fs_key:
+            st.info("🔑 Chưa có **FREESOUND_API_KEY** trên Server. Bạn có thể dán nhanh API Key miễn phí (lấy tại freesound.org/apiv2/apply) ngay dưới đây hoặc cấu hình ở tab **9 Admin Cấu Hình**:")
+            fs_inline_key = st.text_input("Nhập nhanh Freesound API Key", type="password", key="fb7_fs_inline_key").strip()
+            if fs_inline_key:
+                fs_key = fs_inline_key
+        fc1, fc2, fc3 = st.columns([2, 2, 1])
+        mood_pick = fc1.selectbox("Gợi ý mood review", list(BGM_MOOD_PRESETS.keys()), key="fb7_fs_mood")
+        fs_query = fc2.text_input("Hoặc nhập từ khóa", value=BGM_MOOD_PRESETS[mood_pick], key="fb7_fs_q")
+        if fc3.button("🔍 Tìm nhạc", use_container_width=True, key="fb7_fs_search"):
+            try:
+                with st.spinner("Đang tìm nhạc CC0 trên Freesound..."):
+                    st.session_state["fb7_fs_results"] = search_freesound_cc0(fs_query, fs_key, limit=8)
+            except Exception as e:
+                st.warning(str(e))
+        fs_res = st.session_state.get("fb7_fs_results") or []
+        if fs_res:
+            chosen_tr = st.selectbox(
+                "Chọn kết quả CC0",
+                fs_res,
+                format_func=lambda x: f"{x['name']} ({x['duration']}s) – {x['author']}",
+                key="fb7_fs_pick_tr",
+            )
+            fa1, fa2 = st.columns(2)
+            if fa1.button("⬇️ Nạp & nghe thử bài này", use_container_width=True, key="fb7_fs_load"):
+                try:
+                    with st.spinner("Đang tải preview HQ..."):
+                        st.session_state["fb7_fs_picked_bytes"] = download_bgm_bytes(chosen_tr["url"])
+                        st.session_state["fb7_fs_picked_name"] = chosen_tr["name"]
+                except Exception as e:
+                    st.error(f"Lỗi tải nhạc: {e}")
+            if st.session_state.get("fb7_fs_picked_bytes"):
+                selected_bgm_bytes = st.session_state["fb7_fs_picked_bytes"]
+                st.audio(selected_bgm_bytes, format="audio/mp3")
+                if fa2.button("💾 Lưu vào thư mục bgm/", use_container_width=True, key="fb7_fs_save"):
+                    sp = save_bgm_to_library(selected_bgm_bytes, st.session_state.get("fb7_fs_picked_name", "freesound"))
+                    st.session_state["fb7_bgm_local_name"] = sp.name
+                    st.success(f"Đã lưu vào thư mục bgm/: {sp.name}")
+
+with t_sub:
+    burn_sub_chk = st.checkbox("Chèn sub mới lên video", key="fb7_burn_sub")
+    sc1, sc2, sc3, sc4 = st.columns(4)
+    sc1.selectbox("Vị trí sub nhanh", list(SUB_POS_PRESETS.keys()), key="fb7_sub_pos_preset", on_change=_on_sub_pos_change_fb7)
+    sub_y_pct = int(sc2.slider("Tọa độ dọc Y (%)", 8, 92, step=1, key="fb7_sub_y_pct"))
+    sub_align = sc3.selectbox("Căn lề chữ", SUB_ALIGNS, key="fb7_sub_align")
+    sub_anim = sc4.selectbox("Hiệu ứng chữ", SUB_ANIMS, key="fb7_sub_anim")
+
+    sc5, sc6, sc7, sc8 = st.columns(4)
+    sub_font_size = int(sc5.slider("Cỡ chữ sub", 20, 64, step=2, key="fb7_sub_font_size"))
+    sub_max_w = int(sc6.slider("Độ rộng dòng (%)", 50, 94, step=2, key="fb7_sub_max_w"))
+    sub_line_sp = float(sc7.slider("Giãn dòng", 1.05, 1.65, step=0.03, key="fb7_sub_line_sp"))
+    sub_stroke_w = int(sc8.slider("Độ dày viền chữ", 0, 6, step=1, key="fb7_sub_stroke_w"))
+
+    sc9, sc10, sc11, sc12 = st.columns(4)
+    sub_text_color = sc9.color_picker("Màu chữ", key="fb7_sub_text_color")
+    sub_stroke_color = sc10.color_picker("Màu viền", key="fb7_sub_stroke_color")
+    sub_bg_color = sc11.color_picker("Màu hộp nền", key="fb7_sub_bg_color")
+    sub_bg_op = int(sc12.slider("Độ mờ nền (%)", 0, 100, step=4, key="fb7_sub_bg_op"))
+
+    sc13, sc14, sc15, sc16 = st.columns(4)
+    sub_bg_on = sc13.checkbox("Bật hộp nền sau sub", key="fb7_sub_bg_on")
+    sub_bg_radius = int(sc14.slider("Bo góc nền", 0, 36, step=2, key="fb7_sub_bg_radius"))
+    sub_bold = sc15.checkbox("Chữ in đậm", key="fb7_sub_bold")
+    sub_upper = sc16.checkbox("VIẾT HOA HẾT", key="fb7_sub_upper")
+
+    cs1, cs2, cs3 = st.columns([1.1, 1.6, 1.3])
+    sub_shadow = cs1.checkbox("Đổ bóng chữ", key="fb7_sub_shadow")
+    chunk_sub_chk = cs2.checkbox("Ngắt sub ngắn kiểu TikTok (đồng bộ giọng)", key="fb7_chunk_sub")
+    words_per_chunk = int(cs3.slider("Số từ mỗi nhịp sub", 3, 9, step=1, key="fb7_words_per_chunk"))
+
+    sub_cfg = {
+        "y_pct": sub_y_pct,
+        "align": sub_align,
+        "animation": sub_anim,
+        "font_size": sub_font_size,
+        "max_width_pct": sub_max_w,
+        "line_spacing": sub_line_sp,
+        "stroke_width": sub_stroke_w,
+        "text_color": sub_text_color,
+        "stroke_color": sub_stroke_color,
+        "bg_enabled": sub_bg_on,
+        "bg_color": sub_bg_color,
+        "bg_opacity": sub_bg_op,
+        "bg_radius": sub_bg_radius,
+        "bold": sub_bold,
+        "uppercase": sub_upper,
+        "shadow": sub_shadow,
+        "chunk_sub": chunk_sub_chk,
+        "words_per_chunk": words_per_chunk,
+    }
+
+with t_wm:
+    wc1, wc2 = st.columns(2)
+    wm_type = wc1.selectbox("Loại Watermark", WM_TYPES, key="fb7_wm_type")
+    wm_mode = wc2.selectbox("Kiểu vị trí / chuyển động", WM_MODES, key="fb7_wm_mode")
+
+    wm_logo_bytes: bytes | None = st.session_state.get("fb7_wm_logo_saved_bytes")
+    if wm_type == "Chữ (Text)":
+        wt1, wt2, wt3, wt4 = st.columns([2, 1, 1, 1])
+        wt1.text_input("Nội dung Watermark", key="fb7_wm_text")
+        wt2.slider("Cỡ chữ WM", 14, 64, step=2, key="fb7_wm_font_sz")
+        wt3.color_picker("Màu WM", key="fb7_wm_color")
+        wt4.slider("Viền WM", 0, 4, step=1, key="fb7_wm_stroke")
+    elif wm_type == "Ảnh Logo":
+        wl1, wl2 = st.columns([2, 1])
+        wm_logo_up = wl1.file_uploader(
+            "Tải ảnh logo (.png nền trong suốt, <= 2MB để lưu được vào Preset)",
+            type=["png", "jpg", "jpeg", "webp"],
+            key="fb7_wm_logo",
+        )
+        wl2.slider("Chiều rộng logo (% khung)", 8, 55, step=2, key="fb7_wm_logo_w")
+        if wm_logo_up is not None:
+            wm_logo_bytes = wm_logo_up.getvalue()
+        elif wm_logo_bytes:
+            lg1, lg2 = st.columns([1, 3])
+            lg1.image(wm_logo_bytes, caption="Logo đã lưu trong mẫu", width=90)
+            if lg2.button("✖️ Gỡ logo đã lưu", key="fb7_rm_logo"):
+                st.session_state["fb7_wm_logo_saved_bytes"] = None
+                st.rerun()
+
+    wm1, wm2, wm3, wm4 = st.columns(4)
+    wm_opacity = int(wm1.slider("Độ rõ Watermark (%)", 10, 100, step=5, key="fb7_wm_opacity"))
+    wm_speed = float(wm2.slider("Tốc độ chạy", 0.3, 3.0, step=0.1, key="fb7_wm_speed"))
+    wm_angle = int(wm3.slider("Góc xoay (độ)", -45, 45, step=5, key="fb7_wm_angle"))
+    wm_margin = int(wm4.slider("Lề an toàn (px)", 8, 100, step=4, key="fb7_wm_margin"))
+
+    if wm_mode in ("Tùy chỉnh (X%, Y%)", "Chạy ngang (Marquee)"):
+        wx_c, wy_c = st.columns(2)
+        if wm_mode == "Tùy chỉnh (X%, Y%)":
+            wx_c.slider("Vị trí ngang X (%)", 0, 100, step=1, key="fb7_wm_x_pct")
+        wy_c.slider("Vị trí dọc Y (%)", 0, 100, step=1, key="fb7_wm_y_pct")
+
+    wm_cfg = {
+        "type": wm_type,
+        "mode": wm_mode,
+        "text": str(st.session_state.get("fb7_wm_text", "")),
+        "logo_bytes": wm_logo_bytes if wm_type == "Ảnh Logo" else None,
+        "font_size": int(st.session_state.get("fb7_wm_font_sz", 26)),
+        "color": str(st.session_state.get("fb7_wm_color", "#FFFFFF")),
+        "stroke_width": int(st.session_state.get("fb7_wm_stroke", 1)),
+        "logo_width_pct": int(st.session_state.get("fb7_wm_logo_w", 22)),
+        "opacity": wm_opacity,
+        "speed": wm_speed,
+        "angle": wm_angle,
+        "margin": wm_margin,
+        "x_pct": int(st.session_state.get("fb7_wm_x_pct", 50)),
+        "y_pct": int(st.session_state.get("fb7_wm_y_pct", 12)),
+    }
 
 with t_vid:
-    v1, v2, v3 = st.columns(3)
-    out_res_label = v1.selectbox("Chất lượng xuất video", list(RESOLUTION_PRESETS.keys()), key="fb7_out_res")
-    shuffle_mode = v2.selectbox("Xáo trộn phân cảnh", SHUFFLE_MODES, key="fb7_shuffle_mode")
-    reframe_mode = v3.selectbox(
-        "Bố cục khung 9:16",
-        ["crop", "card", "blur"],
-        format_func=lambda x: {"crop": "Full 9:16 (Tràn viền)", "card": "Thẻ nổi bo góc", "blur": "Viền mờ nền"}[x],
-        key="fb7_reframe",
-    )
-    v4, v5, v6 = st.columns(3)
-    color_preset = v4.selectbox("Tông màu", COLOR_PRESETS, key="fb7_color_preset")
-    transition_mode = v5.selectbox("Hiệu ứng chuyển cảnh", TRANSITION_MODES, key="fb7_transition")
-    fade_sec = float(v6.slider("Độ dài Crossfade", 0.0, 0.5, step=0.05, key="fb7_fade_sec"))
+    _layout_labels = {
+        "crop": "Tràn khung (Crop)",
+        "blur": "Nền mờ (Blur)",
+        "card": "Khung thẻ bo góc (Mới)",
+    }
+    vi1, vi2, vi3 = st.columns(3)
+    reframe_mode = vi1.selectbox("Bố cục khung 9:16", REFRAME_MODES, format_func=lambda x: _layout_labels.get(x, x), key="fb7_reframe_mode")
+    shuffle_mode = vi2.selectbox("Cách sắp xếp phân cảnh", SHUFFLE_MODES, key="fb7_shuffle_mode")
+    transition_mode = vi3.selectbox("Kiểu chuyển cảnh", TRANSITION_MODES, key="fb7_transition_mode")
+
+    vi4, vi5, vi6 = st.columns([1.2, 1.2, 1.0])
+    out_res_label = vi4.selectbox("Chất lượng xuất video (720p / 1080p)", list(RESOLUTION_PRESETS.keys()), key="fb7_out_res")
+    color_preset = vi5.selectbox("Tông màu (dao động nhẹ ±3%)", COLOR_PRESETS, key="fb7_color_preset")
+    fade_sec = float(vi6.slider("Độ dài Crossfade", 0.0, 0.5, step=0.05, key="fb7_fade_sec"))
 
     b1, b2, b3, b4, b5 = st.columns(5)
     sharpen_chk = b1.checkbox("Tăng nét (Sharpen HD)", key="fb7_sharpen")
@@ -657,79 +881,105 @@ with t_vid:
     mirror_chk = b4.checkbox("Lật gương", key="fb7_mirror")
     cover_old_sub_chk = b5.checkbox("Che sub cứng cũ", key="fb7_cover_old_sub")
 
-    old_y0, old_y1 = int(st.session_state.get("fb7_old_y0", 72)), int(st.session_state.get("fb7_old_y1", 88))
-    if cover_old_sub_chk:
-        oy1, oy2 = st.columns(2)
-        old_y0 = int(oy1.slider("Vùng che từ (%)", 50, 92, key="fb7_old_y0"))
-        old_y1 = int(oy2.slider("Vùng che đến (%)", 55, 98, key="fb7_old_y1"))
-    hook_title = st.text_input("Banner tiêu đề Hook trên cùng (tùy chọn)", key="fb7_hook_title")
-
-with t_sub:
-    sc1, sc2, sc3 = st.columns(3)
-    burn_sub_chk = sc1.checkbox("Chèn sub lên video", key="fb7_burn_sub")
-    sub_chunk_chk = sc2.checkbox("Ngắt nhịp sub ngắn (Tối đa 2 dòng)", key="fb7_sub_chunk")
-    sub_words = int(sc3.slider("Số từ gợi ý mỗi dòng", 3, 8, key="fb7_sub_words"))
-
-    sc4, sc5, sc6 = st.columns(3)
-    sub_font_size = int(sc4.slider("Cỡ chữ", 24, 54, key="fb7_sub_font_size"))
-    sub_y_pct = int(sc5.slider("Vị trí dọc Y (%)", 10, 90, key="fb7_sub_y_pct"))
-    sub_max_w = int(sc6.slider("Độ rộng khung (%)", 55, 95, key="fb7_sub_max_w"))
-
-    sc7, sc8, sc9, sc10 = st.columns(4)
-    sub_color = sc7.color_picker("Màu chữ", key="fb7_sub_color")
-    sub_stroke_color = sc8.color_picker("Màu viền", key="fb7_sub_stroke_color")
-    sub_stroke_w = int(sc9.slider("Độ dày viền", 0, 5, key="fb7_sub_stroke_w"))
-    sub_bg_on = sc10.checkbox("Hộp nền chữ", key="fb7_sub_bg_on")
-    sub_bg_color = st.session_state.get("fb7_sub_bg_color", '#000000')
-    sub_bg_op = int(st.session_state.get("fb7_sub_bg_op", 60))
-    sub_bg_rad = int(st.session_state.get("fb7_sub_bg_rad", 12))
-    if sub_bg_on:
-        bg1, bg2, bg3 = st.columns(3)
-        sub_bg_color = bg1.color_picker("Màu nền hộp", key="fb7_sub_bg_color")
-        sub_bg_op = int(bg2.slider("Độ đậm nền (%)", 10, 100, key="fb7_sub_bg_op"))
-        sub_bg_rad = int(bg3.slider("Bo góc (px)", 0, 32, key="fb7_sub_bg_rad"))
-
-with t_aud:
-    a1, a2, a3 = st.columns([1.5, 0.8, 0.8])
-    voice_pick = a1.selectbox("Giọng đọc AI (Edge-TTS)", EDGE_VOICES, key="fb7_voice")
-    speed_pct = int(a2.slider("Tốc độ (%)", -20, 35, key="fb7_speed"))
-    pitch_hz = int(a3.slider("Cao độ (Hz)", -15, 15, key="fb7_pitch"))
-    a4, a5 = st.columns(2)
-    tts_chk = a4.checkbox("Bật lồng tiếng AI", key="fb7_tts")
-    target_dur = int(a5.slider("Thời lượng dự kiến nếu tắt TTS (giây)", 8, 60, key="fb7_target_dur"))
-
-    bgm_files = sorted(AUDIO_DIR.glob("*.mp3")) + sorted(AUDIO_DIR.glob("*.wav")) if AUDIO_DIR.exists() else []
-    bgm_source = st.radio(
-        "Nhạc nền",
-        ["Không dùng nhạc nền", "Thư viện nhạc có sẵn", "Tải file nhạc từ máy"],
-        horizontal=True,
-        key="fb7_bgm_src",
+    crop_gemini_logo = st.checkbox(
+        "✂️ Tự động xóa logo góc Gemini / Veo (Zoom crop 6%)",
+        value=True,
+        key="fb7_crop_gemini_logo",
     )
-    picked_bgm_path = None
-    bgm_up = None
-    if bgm_source == "Thư viện nhạc có sẵn" and bgm_files:
-        picked_bgm_path = st.selectbox("Chọn bản nhạc", bgm_files, format_func=lambda p: p.name, key="fb7_bgm_lib")
-    elif bgm_source == "Tải file nhạc từ máy":
-        bgm_up = st.file_uploader("Tải nhạc nền (MP3/WAV)", type=["mp3", "wav"], key="fb7_bgm_up")
-    bgm_vol = float(st.slider("Âm lượng nhạc nền", 0.0, 0.5, step=0.02, key="fb7_bgm_vol"))
+    os.environ["AIO_CROP_GEMINI_LOGO"] = "1" if crop_gemini_logo else "0"
 
-with t_wm:
-    w1, w2, w3 = st.columns(3)
-    wm_type = w1.selectbox("Loại Watermark", ["Tắt", "Chữ / Kênh", "Ảnh Logo"], key="fb7_wm_type")
-    wm_mode = w2.selectbox("Hiệu ứng chạy", WM_MODES, key="fb7_wm_mode")
-    wm_op = int(w3.slider("Độ rõ (%)", 10, 100, key="fb7_wm_op"))
-    wm_logo_bytes = None
-    if wm_type == "Chữ / Kênh":
-        wc1, wc2, wc3 = st.columns(3)
-        wm_text = wc1.text_input("Nội dung Watermark", key="fb7_wm_text")
-        wm_size = int(wc2.slider("Cỡ chữ WM", 16, 56, key="fb7_wm_size"))
-        wm_color = wc3.color_picker("Màu chữ WM", key="fb7_wm_color")
-    elif wm_type == "Ảnh Logo":
-        logo_up = st.file_uploader("Tải logo PNG", type=["png", "jpg", "jpeg", "webp"], key="fb7_wm_logo")
-        if logo_up:
-            wm_logo_bytes = logo_up.getvalue()
+    hook_title = st.text_input(
+        "Tiêu đề Hook cố định phía trên (tuỳ chọn, đẹp nhất với Khung thẻ bo góc)",
+        placeholder="VD: Mẹo dùng cực bền ít ai biết!",
+        key="fb7_hook_title",
+    )
+    old_sub_band = (72, 88)
+    if cover_old_sub_chk:
+        ob1, ob2 = st.columns(2)
+        y_st = int(ob1.slider("Vùng mờ sub cũ – Từ Y (%)", 50, 92, step=1, key="fb7_old_sub_y_start"))
+        y_en = int(ob2.slider("Vùng mờ sub cũ – Đến Y (%)", 55, 98, step=1, key="fb7_old_sub_y_end"))
+        old_sub_band = (y_st, y_en)
 
-# --- BUOC 3: CHAY NGAM & TU DONG DANG FACEBOOK REELS (MULTI-PAGE + DRAFT AFFILIATE + AUTO COMMENT) ---
+# --- Thanh Luu / Xuat / Nhap Preset (Giong het Tab 6) ---
+with st.container(border=True):
+    sv1, sv2, sv3, sv4 = st.columns([2.2, 1.4, 1.0, 1.3])
+    save_name = sv1.text_input(
+        "Tên mẫu cần lưu / ghi đè",
+        value=active_p_name,
+        placeholder="VD: Kênh Gia Đình Su Đô",
+        key="fb7_save_p_name",
+    )
+    save_owner = sv2.text_input(
+        "Người tạo (tuỳ chọn)",
+        value=(all_presets.get(active_p_name) or {}).get("owner", ""),
+        placeholder="VD: Su Đô",
+        key="fb7_save_p_owner",
+    )
+    save_as_def = sv3.checkbox("Đặt mặc định", value=False, key="fb7_save_p_def")
+    sv4.markdown("<div style='height:28px'></div>", unsafe_allow_html=True)
+    if sv4.button("💾 Lưu mẫu tùy biến", type="primary", use_container_width=True, key="fb7_save_p_btn"):
+        try:
+            cur_payload = _collect_current_preset_fb7(wm_logo_bytes if wm_type == "Ảnh Logo" else None)
+            saved_key = save_preset(save_name, cur_payload, owner=save_owner, set_as_default=save_as_def)
+            st.session_state["fb7_active_preset"] = saved_key
+            st.session_state["fb7_wm_logo_saved_bytes"] = decode_logo_bytes(cur_payload.get("wm_logo_b64", ""))
+            _set_url_preset_fb7(saved_key)
+            st.toast(f"Đã lưu mẫu '{saved_key}'!", icon="💾")
+            st.rerun()
+        except Exception as e:
+            st.warning(str(e))
+
+    ex1, ex2, ex3 = st.columns([1.2, 1.2, 2.0])
+    cur_export_bytes = export_preset_json(
+        save_name or active_p_name or "remix_preset",
+        _collect_current_preset_fb7(wm_logo_bytes if wm_type == "Ảnh Logo" else None),
+        save_owner,
+    )
+    ex1.download_button(
+        "⬇️ Xuất file .json (backup)",
+        data=cur_export_bytes,
+        file_name=f"{(save_name or active_p_name or 'remix_preset').replace(' ', '_')}.json",
+        mime="application/json",
+        use_container_width=True,
+        key="fb7_exp_json_btn",
+    )
+    if ex2.button("🔄 Khôi phục mặc định gốc", use_container_width=True, key="fb7_reset_def_btn"):
+        _apply_preset_fb7(DEFAULT_REMIX_VALUES)
+        st.session_state["fb7_active_preset"] = ""
+        _set_url_preset_fb7("")
+        st.rerun()
+    with ex3.expander("⬆️ Nhập mẫu từ file .json", expanded=False):
+        imp_file = st.file_uploader("Chọn file preset (.json)", type=["json"], key="fb7_imp_json", label_visibility="collapsed")
+        if imp_file is not None and st.button("Áp dụng & lưu file này", use_container_width=True, key="fb7_imp_apply"):
+            try:
+                imp_name, imp_data, imp_owner = import_preset_json(imp_file.getvalue())
+                saved_k = save_preset(imp_name, imp_data, owner=imp_owner)
+                _apply_preset_fb7(imp_data)
+                st.session_state["fb7_active_preset"] = saved_k
+                _set_url_preset_fb7(saved_k)
+                st.toast(f"Đã nhập mẫu '{saved_k}'!", icon="✅")
+                st.rerun()
+            except Exception as e:
+                st.error(f"Lỗi file JSON: {e}")
+
+with st.expander("👁️ Xem trước bố cục Sub & Watermark (9:16) trước khi render", expanded=False):
+    pv_t = st.slider("Kéo thử thời điểm (giây) để xem Watermark di chuyển", 0.0, 15.0, 2.0, 0.5, key="fb7_pv_wm_t")
+    sample_sub = (edited_subs[0] if edited_subs and edited_subs[0].strip() else "") or "Ví dụ phụ đề mới hiển thị cực rõ trên khung dọc 9:16!"
+    prev_bytes = render_style_preview_png(
+        sample_sub,
+        sub_cfg=sub_cfg,
+        wm_cfg=wm_cfg,
+        burn_sub=burn_sub_chk,
+        t_preview=pv_t,
+        reframe_mode=reframe_mode,
+        hook_title=hook_title,
+        cover_old_sub=cover_old_sub_chk,
+        old_sub_band=old_sub_band,
+    )
+    st.image(prev_bytes, caption="Khung nét đứt mô phỏng vị trí nút TikTok/Reels", width=300)
+
+# --- BUOC 3: CHON FANPAGE DICH & CHAY NGAM ---
+st.markdown("---")
 st.markdown("### 3️⃣ Chọn Fanpage đích, Chế độ xuất bản & Chạy ngầm")
 pages_vault = load_pages_vault()
 
@@ -756,11 +1006,6 @@ with st.container(border=True):
         disabled=not auto_pub_chk,
         key="fb7_auto_cmt",
     )
-    if auto_pub_chk and is_draft_mode:
-        st.caption(
-            "💡 **Quy trình Affiliate chuẩn:** Server dựng xong video, điền sẵn Caption và đẩy vào **Bản nháp (Drafts)** của Fanpage. "
-            "Khi bạn mở Facebook / Meta Business Suite gắn thẻ Affiliate lên video & bấm **Đăng** (hoặc đến giờ hẹn lịch), hệ thống sẽ tự động bắn bình luận Link + Ảnh vào dưới bài."
-        )
 
     st.markdown("---")
     page_choices: list[tuple[str, str]] = []
@@ -801,10 +1046,6 @@ with st.container(border=True):
             sc_col2.caption("✅ Dùng khóa bảo mật có sẵn trên Server.")
 
 with st.expander("➕ Thêm / Xóa Fanpage cá nhân vào danh sách (Bảo vệ bằng mã PIN riêng)", expanded=False):
-    st.caption(
-        "Mỗi người có thể thêm Fanpage riêng kèm **Mã PIN**. Hệ thống ẩn hoàn toàn ID & Token trên giao diện; "
-        "người khác không có mã PIN của bạn sẽ không thể đăng nhầm vào trang của bạn."
-    )
     ap1, ap2, ap3, ap4 = st.columns([1.2, 1.1, 1.5, 0.9])
     new_pg_label = ap1.text_input("Tên gợi nhớ Fanpage", placeholder="VD: Shop Mẹ Bỉm", key="fb7_new_pg_lbl")
     new_pg_id = ap2.text_input("FB Page ID", placeholder="Dãy số ID trang", key="fb7_new_pg_id")
@@ -836,8 +1077,6 @@ with st.expander("➕ Thêm / Xóa Fanpage cá nhân vào danh sách (Bảo vệ
 if st.button("🚀 Bắt đầu Dựng Video & Đẩy Facebook Reels (Chạy ngầm)", type="primary", use_container_width=True, key="fb7_submit_btn"):
     if not uploaded:
         st.error("Vui lòng chọn ít nhất 1 video ở Bước 1.")
-    elif False:
-        pass  # All-in-One: tự động dùng lời thoại đã nhập hoặc AI tự tạo
     else:
         resolved_fb_pid = ""
         resolved_fb_tok = ""
@@ -869,7 +1108,7 @@ if st.button("🚀 Bắt đầu Dựng Video & Đẩy Facebook Reels (Chạy ng�
 
         if auth_ok:
             up_payload = [(f.name, f.getvalue()) for f in uploaded]
-            bgm_payload = (bgm_up.name, bgm_up.getvalue()) if (bgm_source == "Tải file nhạc từ máy" and bgm_up is not None) else None
+            bgm_payload = (f"bgm{selected_bgm_ext}", selected_bgm_bytes) if (selected_bgm_bytes and bgm_source != "Không dùng") else None
             cmt_img_payload = (manual_cmt_img.name, manual_cmt_img.getvalue()) if manual_cmt_img is not None else None
             job_title = (str(st.session_state.get("fb7_caption") or "").splitlines()[0] if str(st.session_state.get("fb7_caption") or "").strip() else up_names[0])[:65]
 
@@ -905,8 +1144,8 @@ if st.button("🚀 Bắt đầu Dựng Video & Đẩy Facebook Reels (Chạy ng�
                     "speed_pct": int(speed_pct),
                     "pitch_hz": int(pitch_hz),
                     "enable_tts": bool(tts_chk),
-                    "existing_bgm_path": str(picked_bgm_path) if (bgm_source == "Thư viện nhạc có sẵn" and picked_bgm_path) else "",
-                    "bgm_volume": float(bgm_vol if bgm_source != "Không dùng nhạc nền" else 0.0),
+                    "existing_bgm_path": str(picked_bgm_path) if (bgm_source == "Thư mục có sẵn (bgm/)" and picked_bgm_path and not selected_bgm_bytes) else "",
+                    "bgm_volume": float(bgm_vol if bgm_source != "Không dùng" else 0.0),
                     "shuffle_mode": shuffle_mode,
                     "reframe_mode": reframe_mode,
                     "transition_mode": transition_mode,
@@ -916,36 +1155,15 @@ if st.button("🚀 Bắt đầu Dựng Video & Đẩy Facebook Reels (Chạy ng�
                     "zoom_effect": bool(zoom_chk),
                     "mirror_flip": bool(mirror_chk),
                     "cover_old_sub": bool(cover_old_sub_chk),
-                    "old_sub_band": (int(old_y0), int(old_y1)),
+                    "old_sub_band": old_sub_band,
                     "hook_title": hook_title,
                     "channel_slogan": channel_slogan,
                     "out_size": picked_res_size,
                     "sharpen": bool(sharpen_chk),
                     "burn_sub": bool(burn_sub_chk),
-                    "sub_cfg": {
-                        "chunk": bool(sub_chunk_chk),
-                        "words_per_line": int(sub_words),
-                        "font_size": int(sub_font_size),
-                        "y_pct": int(sub_y_pct),
-                        "max_w_pct": int(sub_max_w),
-                        "color": sub_color,
-                        "stroke_color": sub_stroke_color,
-                        "stroke_w": int(sub_stroke_w),
-                        "bg_on": bool(sub_bg_on),
-                        "bg_color": sub_bg_color,
-                        "bg_op": int(sub_bg_op),
-                        "bg_rad": int(sub_bg_rad),
-                    },
-                    "wm_cfg": {
-                        "type": wm_type,
-                        "mode": wm_mode,
-                        "opacity": int(wm_op),
-                        "text": st.session_state.get("fb7_wm_text", "Gia Đình Su Đô"),
-                        "size": int(st.session_state.get("fb7_wm_size", 24)),
-                        "color": st.session_state.get("fb7_wm_color", "#FFFFFF"),
-                        "logo_bytes": wm_logo_bytes or b"",
-                    },
-                    "gemini_api_key": _get_gemini_key(),
+                    "sub_cfg": sub_cfg,
+                    "wm_cfg": wm_cfg,
+                    "gemini_api_key": gem_key,
                 },
             )
             st.success(f"✅ Đã đưa tác vụ `#{job.job_id}` vào hàng đợi chạy ngầm! Bạn có thể đóng trình duyệt hoặc thêm tiếp video khác.")
@@ -960,42 +1178,45 @@ if jobs_list:
         st.caption("🔄 Đang xử lý ngầm... Bấm **Làm mới tiến độ** để cập nhật trạng thái mới nhất.")
         if st.button("🔄 Làm mới tiến độ", key="fb7_refresh_jobs_2"):
             st.rerun()
-        time.sleep(1.5)
-        st.rerun()
 
     for jb in jobs_list:
         with st.container(border=True):
             c1, c2 = st.columns([3.2, 1.2])
+            _st_val = _jb_get(jb, "status", default="running")
+            _jid_val = _jb_get(jb, "job_id", "id", default="")
+            _disp_pct = _get_smooth_1pct_progress(_jid_val, _job_pct(jb), is_done=(_st_val == "done"), is_error=(_st_val == "error"))
+            _bot_eta = _format_eta_badge(jb, _disp_pct)
             status_badge = {
                 "queued": "🕒 Đang chờ lượt",
                 "running": "⚙️ Đang xử lý",
                 "done": "✅ Hoàn thành",
                 "error": "❌ Lỗi",
-            }.get(_jb_get(jb, 'status', default='running'), _jb_get(jb, 'status', default='running'))
-            c1.markdown(f"**#{_jb_get(jb, 'job_id', 'id', default='')} — {_jb_get(jb, 'title', default='Reels Video')}** | {status_badge} ({_job_pct(jb)}%)")
-            c1.progress(max(0, min(100, int(_job_pct(jb)))) / 100.0)
-            c1.caption(f"{_jb_get(jb, 'step_text', 'status_text', 'message', default='Đang xử lý...')} • Quy tắc link: `{_jb_get(jb, 'matched_rule', 'matched_rule_label', 'rule_name', default='Tự động')}`")
+            }.get(_st_val, _st_val)
+            c1.markdown(f"**#{_jid_val} — {_jb_get(jb, 'title', default='Reels Video')}** | {status_badge} (**{_disp_pct}%**) • {_bot_eta}")
+            c1.progress(max(0, min(100, int(_disp_pct))) / 100.0)
+            c1.caption(f"{_jb_get(jb, 'stage', 'step_text', 'status_text', 'message', default='Đang xử lý...')} • Quy tắc link: `{_jb_get(jb, 'matched_rule', 'matched_rule_label', 'rule_name', default='Tự động')}`")
             if jb.product_url:
                 c1.code(jb.product_url, language=None)
             if jb.comment_note:
                 c1.info(jb.comment_note)
-            if _jb_get(jb, 'error_msg', 'error', default=''):
-                c1.error(_jb_get(jb, 'error_msg', 'error', default=''))
+            if _jb_get(jb, "error_msg", "error", default=""):
+                c1.error(_jb_get(jb, "error_msg", "error", default=""))
 
-            if _jb_get(jb, 'status', default='running') == "done" and _jb_get(jb, 'output_path', 'video_path', default='') and Path(_jb_get(jb, 'output_path', 'video_path', default='')).exists():
+            _out_f = _jb_get(jb, "out_mp4", "output_path", "video_path", default="")
+            if _st_val == "done" and _out_f and Path(_out_f).exists():
                 c2.download_button(
                     "⬇️ Tải MP4",
-                    data=Path(_jb_get(jb, 'output_path', 'video_path', default='')).read_bytes(),
-                    file_name=f"fb_reel_{_jb_get(jb, 'job_id', 'id', default='')}.mp4",
+                    data=Path(_out_f).read_bytes(),
+                    file_name=f"fb_reel_{_jid_val}.mp4",
                     mime="video/mp4",
-                    key=f"dl_fb_{_jb_get(jb, 'job_id', 'id', default='')}",
+                    key=f"dl_fb_{_jid_val}",
                     use_container_width=True,
                 )
                 if jb.reel_url:
                     c2.link_button("🔗 Mở Meta / Reels", jb.reel_url, use_container_width=True)
-            if _jb_get(jb, 'status', default='running') in ("done", "error"):
-                if c2.button("🗑️ Xóa dòng", key=f"del_fb_{_jb_get(jb, 'job_id', 'id', default='')}", use_container_width=True):
-                    delete_fb_job(_jb_get(jb, 'job_id', 'id', default=''))
+            if _st_val in ("done", "error"):
+                if c2.button("🗑️ Xóa dòng", key=f"del_fb_{_jid_val}", use_container_width=True):
+                    delete_fb_job(_jid_val)
                     st.rerun()
 
 # --- DANH SACH BAN NHAP DANG CHO TU DONG BINH LUAN KHI BAM DANG ---
@@ -1010,7 +1231,8 @@ if pending_drafts:
             pc1, pc2 = st.columns([3.2, 1.2])
             pc1.markdown(
                 f"🎬 **{p_item.get('title') or p_vid}** — Video ID: `{p_vid}`  \n"
-                f"💬 _{p_item.get('comment_with_link', '')}_ {'(+ 🖼️ Ảnh)' if p_item.get('comment_image_ref') else ''}"
+                f""
+                f"💬 _{p_item.get('comment_with_link', '')}_ {'(+ 🖼️ Ảnh)' if p_item.get('comment_image_local') else ''}"
             )
             if pc2.button("💬 Vừa đăng xong? Bắn CMT ngay", key=f"flush_cmt_{p_vid}", use_container_width=True):
                 res_logs = check_and_flush_published_drafts(target_video_id=p_vid)
@@ -1027,11 +1249,8 @@ if hist:
                 f"- `{item.get('time')}` | **{item.get('title')}** (`{item.get('folder_tag')}`) "
                 f"→ [Xem Reels]({item.get('reel_url')}) | Link gắn: `{item.get('product_url') or 'Không'}` ({item.get('comment_note', '')})"
             )
-    crop_gemini_logo = st.checkbox(
-        "✂️ Tự động xóa logo góc Gemini / Veo (Zoom crop 6%)",
-        value=True,
-        key="aio_crop_gemini_logo",
-        help="Tự động zoom nhẹ 6% và căn khung 1080x1920 để cắt sạch watermark ở góc dưới bên phải video tạo từ Gemini/Veo.",
-    )
-    import os as _os_crop
-    _os_crop.environ["AIO_CROP_GEMINI_LOGO"] = "1" if crop_gemini_logo else "0"
+
+# Tu dong cap nhat % muot ma & dem nguoc ETA sau khi da render xong toan bo UI
+if any(getattr(j, "status", "") in ("queued", "running") for j in list_fb_jobs()):
+    time.sleep(0.45)
+    st.rerun()

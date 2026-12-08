@@ -1,3 +1,15 @@
+
+def _apply_gemini_logo_crop(vf_chain: str) -> str:
+    import os
+    if os.environ.get("AIO_CROP_GEMINI_LOGO", "1") != "1":
+        return vf_chain
+    crop_filter = "crop=iw*0.92:ih*0.92:iw*0.02:ih*0.02,scale=1080:1920:flags=lanczos"
+    if not vf_chain:
+        return crop_filter
+    if "crop=iw*0.92" in vf_chain:
+        return vf_chain
+    return f"{crop_filter},{vf_chain}"
+
 import base64
 import json
 import math
@@ -128,7 +140,7 @@ def _detect_scene_cuts(video_path: Path, total_dur: float, threshold: float = 0.
         res = subprocess.run(
             [
                 FFMPEG, "-hide_banner", "-i", str(video_path),
-                "-vf", f"select='gt(scene,{threshold})',showinfo",
+                "-vf", _apply_gemini_logo_crop(f"select='gt(scene,{threshold})',showinfo"),
                 "-f", "null", "-",
             ],
             capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=25,
@@ -1268,7 +1280,18 @@ def remix_videos_auto(
                 f_dur = min(total_vid_dur, float(audio_clip.duration or total_vid_dur))
                 final_clip = merged.subclipped(0, f_dur).with_audio(audio_clip.subclipped(0, f_dur))
             else:
-                final_clip = merged
+                # Giu am thanh goc tu video dau tien neu tat TTS va khong chon nhac nen
+                orig_aud_wav = tmp / "orig_keep.wav"
+                r_keep = subprocess.run(
+                    [FFMPEG, "-y", "-v", "error", "-i", str(valid[0]), "-vn", "-t", f"{total_vid_dur:.2f}", "-ar", "24000", "-ac", "1", "-c:a", "pcm_s16le", str(orig_aud_wav)],
+                    capture_output=True, text=True,
+                )
+                if r_keep.returncode == 0 and orig_aud_wav.exists() and orig_aud_wav.stat().st_size > 1000:
+                    audio_clip = AudioFileClip(str(orig_aud_wav))
+                    f_dur = min(total_vid_dur, float(audio_clip.duration or total_vid_dur))
+                    final_clip = merged.subclipped(0, f_dur).with_audio(audio_clip.subclipped(0, f_dur))
+                else:
+                    final_clip = merged
 
             is_1080p = out_size[0] >= 1080
             crf_val = "20" if is_1080p else "22"
