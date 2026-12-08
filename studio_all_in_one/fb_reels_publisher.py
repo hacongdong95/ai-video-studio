@@ -37,6 +37,11 @@ from datetime import datetime, timedelta, timezone
 _VN_TZ = timezone(timedelta(hours=7))
 
 def _now_vn() -> datetime:
+    return datetime.now(_VN_TZ), timedelta, timezone
+
+_VN_TZ = timezone(timedelta(hours=7))
+
+def _now_vn() -> datetime:
     return datetime.now(_VN_TZ)
 from pathlib import Path
 from typing import Any, Optional
