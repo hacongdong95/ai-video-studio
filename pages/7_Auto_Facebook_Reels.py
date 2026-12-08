@@ -4,7 +4,11 @@ from pathlib import Path
 
 import streamlit as st
 
-from core.config import AUDIO_DIR, OUTPUT_DIR
+try:
+    from core.config import AUDIO_DIR
+except Exception:
+    AUDIO_DIR = Path(tempfile.gettempdir()) / "ai_video_studio_audio"
+    AUDIO_DIR.mkdir(parents=True, exist_ok=True)
 from studio_all_in_one.fb_reels_publisher import (
     _slugify_key,
     delete_fb_job,
