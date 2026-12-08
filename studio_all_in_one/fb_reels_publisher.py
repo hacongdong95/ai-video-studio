@@ -1,3 +1,15 @@
+
+def _strict_sanitize_fb_token(raw_token: str) -> str:
+    if not raw_token:
+        return ""
+    s = str(raw_token).strip().strip('"').strip("'")
+    # Trich xuat chuoi token bat dau bang EA neu bi dinh chuoi JSON hoac URL
+    m = re.search(r"(EA[A-Za-z0-9_\-|]{40,})", s)
+    if m:
+        return m.group(1)
+    # Loai bo moi ky tu khoang trang / ky tu dieu khien an
+    return re.sub(r"[^A-Za-z0-9_\-|]", "", s)
+
 import random
 import hashlib
 import base64
@@ -303,7 +315,7 @@ def _resolve_page_access_token(page_id: str, raw_token: str) -> str:
     try:
         r = requests.get(
             f"{FB_GRAPH_BASE}/{page_id}",
-            params={"fields": "access_token", "access_token": tok},
+            params={"fields": "access_token", "access_token": _strict_sanitize_fb_token(tok)},
             timeout=15,
         )
         if r.ok:
@@ -350,7 +362,7 @@ def publish_video_to_facebook_reels(
         )
     r_init = requests.post(
         f"{graph_base}/{pid}/video_reels",
-        data={"upload_phase": "start", "access_token": tok},
+        data={"upload_phase": "start", "access_token": _strict_sanitize_fb_token(tok)},
         timeout=30,
     )
     if r_init.status_code != 200:
@@ -386,7 +398,7 @@ def publish_video_to_facebook_reels(
             "video_id": video_id,
             "video_state": state_clean,
             "description": (description or "").strip(),
-            "access_token": tok,
+            "access_token": _strict_sanitize_fb_token(tok),
         },
         timeout=60,
     )
@@ -431,7 +443,7 @@ def publish_video_to_facebook_reels(
                 with p_img.open("rb") as f_img:
                     r_photo = requests.post(
                         f"{graph_base}/{pid}/photos",
-                        data={"published": "false", "access_token": tok},
+                        data={"published": "false", "access_token": _strict_sanitize_fb_token(tok)},
                         files={"source": (p_img.name, f_img, mime_guess)},
                         timeout=45,
                     )
@@ -440,7 +452,7 @@ def publish_video_to_facebook_reels(
                 else:
                     img_err_note = f" (lỗi tải ảnh HTTP {r_photo.status_code})"
 
-            cmt_payload: dict[str, str] = {"access_token": tok}
+            cmt_payload: dict[str, str] = {"access_token": _strict_sanitize_fb_token(tok)}
             if cmt_txt:
                 cmt_payload["message"] = cmt_txt
             if photo_id:
@@ -814,7 +826,7 @@ def add_protected_page(label: str, page_id: str, access_token: str, pin: str) ->
     vault[key] = {
         "label": lbl,
         "page_id": pid,
-        "access_token": tok,
+        "access_token": _strict_sanitize_fb_token(tok),
         "pin_hash": _hash_pin(pin_clean),
         "added_at": datetime.now().strftime("%Y-%m-%d %H:%M"),
     }
