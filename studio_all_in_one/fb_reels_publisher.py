@@ -1,3 +1,4 @@
+import random
 import hashlib
 import base64
 import json
@@ -189,6 +190,54 @@ def fetch_rule_image_bytes(image_ref: str) -> tuple[str, bytes]:
     return "", b""
 
 
+
+_DEFAULT_CMT_TEMPLATES = [
+    "🛒 Link săn deal chính hãng ở đây nha cả nhà:",
+    "👇 Mình để sẵn link mua chính hãng ở đây cho mọi người tiện tham khảo nha:",
+    "✨ Ai đang tìm mẫu này thì xem chi tiết + giá ưu đãi tại đây nhé:",
+    "🎁 Deal hời hôm nay mình ghim sẵn ở đây cho cả nhà nè:",
+    "📌 Link đặt hàng chính hãng (đang có mã giảm giá) ở ngay dưới đây ạ:",
+    "🛍️ Cả nhà bấm vào đây để xem đúng mẫu mình dùng trong video nha:",
+    "🔥 Đang có trợ giá tốt lắm ạ, mọi người tham khảo link chính hãng ở đây nhé:",
+    "💝 Mình gắn sẵn link shop uy tín ở đây để cả nhà khỏi mất công tìm nè:",
+    "👉 Xem thông tin chi tiết & đặt hàng chính hãng tại đây nha mọi người:",
+    "🌟 Mẫu này đang được ưu đãi, mình để link chuẩn ở đây cho ai cần nha:",
+    "🛒 Ghim nhẹ chiếc link chính hãng cho cả nhà cùng săn sale nè:",
+    "✨ Link sản phẩm mình để ngay đây, mọi người bấm vào xem nha:",
+    "📦 Đặt hàng chính hãng tại đây để nhận ưu đãi tốt nhất nha cả nhà:",
+    "👇 Ai hỏi link mẫu này thì mình để sẵn ngay bên dưới rồi nha:",
+    "🎉 Săn nhanh kẻo hết mã giảm nha cả nhà, link chính hãng ở đây ạ:",
+]
+
+_GENERIC_PREFIXES = {
+    "",
+    "🛒 link săn deal chính hãng ở đây nha cả nhà:",
+    "🛒 săn deal chính hãng giá mềm ở đây nha cả nhà:",
+    "🛒 link săn deal chính hãng:",
+    "(tự động random câu dẫn mỗi bài)",
+}
+
+
+def pick_random_comment_prefix(custom_prefix: str = "") -> str:
+    clean = (custom_prefix or "").strip()
+    if clean and clean.lower() not in _GENERIC_PREFIXES:
+        # Neu nguoi dung nhap nhieu mau ngan cach boi dau | thi cung random luon
+        choices = [c.strip() for c in clean.split("|") if c.strip()]
+        if choices:
+            return random.choice(choices)
+    return random.choice(_DEFAULT_CMT_TEMPLATES)
+
+
+def format_random_product_comment(url: str, custom_prefix: str = "") -> str:
+    u = (url or "").strip()
+    pref = pick_random_comment_prefix(custom_prefix)
+    if not u:
+        return pref
+    if "{link}" in pref:
+        return pref.replace("{link}", u).strip()
+    return f"{pref} {u}".strip()
+
+
 def resolve_product_link(
     rules: dict[str, dict[str, str]],
     folder_or_key: str = "",
@@ -196,11 +245,11 @@ def resolve_product_link(
     manual_url: str = "",
     manual_prefix: str = "",
 ) -> tuple[str, str, str, str]:
-    """Tra ve (matched_rule_name, product_url, full_comment_text, image_ref)."""
+    """Tra ve (matched_rule_name, product_url, full_comment_text, image_ref) voi cau dan random."""
     m_url = (manual_url or "").strip()
-    m_pref = (manual_prefix or "").strip() or "🛒 Link săn deal chính hãng ở đây nha cả nhà:"
+    m_pref = (manual_prefix or "").strip()
     if m_url:
-        return "Nhập tay trực tiếp", m_url, f"{m_pref} {m_url}".strip(), ""
+        return "Nhập tay trực tiếp", m_url, format_random_product_comment(m_url, m_pref), ""
 
     candidates: list[str] = []
     if folder_or_key:
@@ -223,7 +272,7 @@ def resolve_product_link(
             if k_slug == cand or k_slug in cand:
                 pref = str((info or {}).get("comment_prefix") or m_pref).strip()
                 lbl = str((info or {}).get("label") or k).strip()
-                cmt = f"{pref} {url}".strip() if url else pref
+                cmt = format_random_product_comment(url, pref)
                 return f"{lbl} ({k})", url, cmt, img_ref
 
     d_info = rules.get("default") or {}
@@ -231,7 +280,7 @@ def resolve_product_link(
     d_img = str(d_info.get("image_ref") or "").strip()
     if d_url or d_img:
         d_pref = str(d_info.get("comment_prefix") or m_pref).strip()
-        cmt = f"{d_pref} {d_url}".strip() if d_url else d_pref
+        cmt = format_random_product_comment(d_url, d_pref)
         return "Mặc định (default)", d_url, cmt, d_img
 
     return "Không gắn link", "", "", ""
@@ -309,6 +358,13 @@ def publish_video_to_facebook_reels(
     comment_id = ""
     comment_note = ""
     cmt_txt = (comment_with_link or "").strip()
+    # Neu cmt_txt dang dung mot trong cac mau mac dinh thi random lai lan nua ngay thoi diem xuat ban
+    for _tpl in _DEFAULT_CMT_TEMPLATES:
+        if cmt_txt.startswith(_tpl):
+            _rest_url = cmt_txt[len(_tpl):].strip()
+            if _rest_url:
+                cmt_txt = format_random_product_comment(_rest_url)
+            break
     has_img = bool(comment_image_path and Path(comment_image_path).exists() and Path(comment_image_path).stat().st_size > 100)
 
     if state_clean == "DRAFT":

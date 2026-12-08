@@ -396,7 +396,7 @@ with st.expander("🗂️ Kho Link sản phẩm theo Tên Thư Mục / Tên File
     new_rule_url = rk3.text_input("Link Affiliate / Sản phẩm", placeholder="https://s.shopee.vn/...", key="fb7_rk_url")
     new_rule_pref = rk4.text_input(
         "Câu dẫn bình luận gắn link",
-        value="🛒 Săn deal chính hãng giá mềm ở đây nha cả nhà:",
+        value="(Tự động random câu dẫn mỗi bài)",
         key="fb7_rk_pref",
     )
     new_rule_img = st.file_uploader(
@@ -421,7 +421,7 @@ with st.expander("🗂️ Kho Link sản phẩm theo Tên Thư Mục / Tên File
             rules_data[slug] = {
                 "label": new_rule_lbl.strip() or slug,
                 "url": new_rule_url.strip(),
-                "comment_prefix": new_rule_pref.strip() or "🛒 Link săn deal chính hãng:",
+                "comment_prefix": new_rule_pref.strip() or "(Tự động random câu dẫn mỗi bài)",
                 "image_ref": img_ref_saved,
             }
             ok, msg = save_link_rules(rules_data)
@@ -493,7 +493,7 @@ matched_rule_lbl, resolved_url, resolved_comment, resolved_img_ref = resolve_pro
 has_any_cmt_img = bool(manual_cmt_img is not None or resolved_img_ref)
 if resolved_url or has_any_cmt_img:
     img_badge = " + 🖼️ Đính kèm ảnh sản phẩm" if has_any_cmt_img else ""
-    st.info(f"🔗 **Bình luận tự động dưới Reels{img_badge}:** `{resolved_comment}` *(Khớp theo: {matched_rule_lbl})*")
+    st.info(f"🎲 **Bình luận tự động dưới Reels (Random mỗi lần đăng){img_badge}:** `{resolved_comment}` *(Khớp theo: {matched_rule_lbl})*")
 else:
     st.caption("ℹ️ Chưa khớp link/ảnh sản phẩm nào — video vẫn sẽ được đăng lên Reels nếu bật đăng tự động.")
 
