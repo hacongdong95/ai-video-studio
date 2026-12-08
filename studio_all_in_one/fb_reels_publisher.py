@@ -286,6 +286,14 @@ def resolve_product_link(
     return "Không gắn link", "", "", ""
 
 
+
+def _clean_fb_token(raw_token: str) -> str:
+    t = str(raw_token or "").strip().strip('"').strip("'")
+    # Loai bo tat ca khoang trang / ky tu xuong dong do copy-paste
+    t = re.sub(r"\s+", "", t)
+    return t
+
+
 def publish_video_to_facebook_reels(
     mp4_path: Path,
     description: str,
@@ -298,7 +306,7 @@ def publish_video_to_facebook_reels(
 ) -> dict[str, str]:
     """Dang video MP4 len Facebook Page Reels (PUBLISHED hoac DRAFT) + tu dong binh luan Link & Anh."""
     pid = (page_id or "").strip()
-    tok = (access_token or "").strip()
+    tok = _clean_fb_token(access_token)
     if not pid or not tok:
         raise RuntimeError("Thiếu FB Page ID hoặc FB Page Access Token.")
     if not mp4_path.exists() or mp4_path.stat().st_size < 1024:
@@ -764,7 +772,7 @@ def save_pages_vault(vault: dict[str, dict[str, str]]) -> tuple[bool, str]:
 def add_protected_page(label: str, page_id: str, access_token: str, pin: str) -> tuple[bool, str]:
     lbl = (label or "").strip()
     pid = (page_id or "").strip()
-    tok = (access_token or "").strip()
+    tok = _clean_fb_token(access_token)
     pin_clean = (pin or "").strip()
     if not lbl or not pid or not tok:
         return False, "Vui lòng nhập đủ Tên Fanpage, FB Page ID và Page Access Token."
