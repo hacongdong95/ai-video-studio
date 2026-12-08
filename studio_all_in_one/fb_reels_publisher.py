@@ -19,6 +19,7 @@ import requests
 import streamlit as st
 
 from studio_all_in_one.video_remix_aio import (
+    generate_script_from_videos,
     extract_combined_audio_mp3,
     remix_videos_auto,
     transcribe_and_rewrite_subs,

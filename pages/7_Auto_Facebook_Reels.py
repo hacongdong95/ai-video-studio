@@ -200,6 +200,31 @@ def _safe_choice(val: object, options: list[str]) -> str:
     return s if s in options else options[0]
 
 
+def _collect_ui_script_and_caption() -> tuple[str, str]:
+    s_candidates = [
+        st.session_state.get("fb7_voice_script"),
+        st.session_state.get("fb7_script"),
+        st.session_state.get("voice_script"),
+        st.session_state.get("script_text"),
+        st.session_state.get("fb_voice_script"),
+    ]
+    for k, v in st.session_state.items():
+        if isinstance(v, str) and v.strip() and ("script" in k.lower() or "thoai" in k.lower()) and "caption" not in k.lower():
+            s_candidates.append(v)
+    found_s = next((str(x).strip() for x in s_candidates if x and str(x).strip()), "")
+
+    c_candidates = [
+        st.session_state.get("fb7_caption"),
+        st.session_state.get("caption_text"),
+        st.session_state.get("fb_caption"),
+    ]
+    for k, v in st.session_state.items():
+        if isinstance(v, str) and v.strip() and "caption" in k.lower():
+            c_candidates.append(v)
+    found_c = next((str(x).strip() for x in c_candidates if x and str(x).strip()), "")
+    return found_s, found_c
+
+
 def _init_fb_state() -> None:
     st.session_state.setdefault("fb7_voice_script", "")
     st.session_state.setdefault("fb7_caption", "")
@@ -771,8 +796,8 @@ with st.expander("➕ Thêm / Xóa Fanpage cá nhân vào danh sách (Bảo vệ
 if st.button("🚀 Bắt đầu Dựng Video & Đẩy Facebook Reels (Chạy ngầm)", type="primary", use_container_width=True, key="fb7_submit_btn"):
     if not uploaded:
         st.error("Vui lòng chọn ít nhất 1 video ở Bước 1.")
-    elif not str(st.session_state.get("fb7_voice_script") or st.session_state.get("fb7_script") or "").strip():
-        st.error("Vui lòng nhập hoặc bấm AI tạo lời thoại ở Bước 2.")
+    elif False:
+        pass  # All-in-One: tự động dùng lời thoại đã nhập hoặc AI tự tạo
     else:
         resolved_fb_pid = ""
         resolved_fb_tok = ""
@@ -817,8 +842,8 @@ if st.button("🚀 Bắt đầu Dựng Video & Đẩy Facebook Reels (Chạy ng�
                 product_url=resolved_url,
                 comment_image_file=cmt_img_payload,
                 params={
-                    "script": str(st.session_state.get("fb7_voice_script") or st.session_state.get("fb7_script") or "").strip(),
-                    "fb_caption": str(st.session_state.get("fb7_caption") or "").strip(),
+                    "script": _collect_ui_script_and_caption()[0],
+                    "fb_caption": _collect_ui_script_and_caption()[1],
                     "auto_publish_fb": bool(auto_pub_chk),
                     "fb_video_state": "DRAFT" if is_draft_mode else "PUBLISHED",
                     "fb_enable_comment": bool(auto_cmt_chk),
