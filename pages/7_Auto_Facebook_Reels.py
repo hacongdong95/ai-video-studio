@@ -4,11 +4,59 @@ from pathlib import Path
 
 import streamlit as st
 
-try:
-    from core.config import AUDIO_DIR
-except Exception:
-    AUDIO_DIR = Path(tempfile.gettempdir()) / "ai_video_studio_audio"
-    AUDIO_DIR.mkdir(parents=True, exist_ok=True)
+# Ke thua toan bo import da chay on dinh tu 6_Remix_Video_AI.py
+import sys
+import tempfile
+import time
+from pathlib import Path
+from urllib.parse import quote
+
+import streamlit as st
+
+ROOT_DIR = Path(__file__).resolve().parent.parent
+if str(ROOT_DIR) not in sys.path:
+    sys.path.insert(0, str(ROOT_DIR))
+
+from studio_all_in_one.admin_config import get_secret
+from studio_all_in_one.bgm_helper import (
+    BGM_MOOD_PRESETS,
+    download_bgm_bytes,
+    list_local_bgm,
+    save_bgm_to_library,
+    search_freesound_cc0,
+)
+from studio_all_in_one.mc_avatar_aio import get_voice_labels, synth_voice_mp3
+from studio_all_in_one.preset_manager import (
+    DEFAULT_REMIX_VALUES,
+    decode_logo_bytes,
+    delete_preset,
+    encode_logo_bytes,
+    export_preset_json,
+    get_default_preset_name,
+    get_preset_data,
+    get_preset_history,
+    get_storage_status,
+    restore_preset_version,
+    import_preset_json,
+    list_presets,
+    save_preset,
+    set_default_preset_name,
+)
+from studio_all_in_one.video_remix_aio import (
+    COLOR_PRESETS,
+    RESOLUTION_PRESETS,
+    REWRITE_STYLES,
+    SHUFFLE_MODES,
+    SUB_POS_PRESETS,
+    TRANSITION_MODES,
+    WM_MODES,
+    extract_combined_audio_mp3,
+    remix_videos_auto,
+    render_style_preview_png,
+    transcribe_and_rewrite_subs,
+)
+
+# Import module dang Facebook Reels
 from studio_all_in_one.fb_reels_publisher import (
     _slugify_key,
     delete_fb_job,
@@ -20,32 +68,33 @@ from studio_all_in_one.fb_reels_publisher import (
     save_link_rules,
     submit_fb_reels_job,
 )
+
+# Cung cap ham du phong neu preset_manager khong co ten ham tuong ung
 try:
-    from studio_all_in_one.video_remix_aio import EDGE_VOICES
+    from studio_all_in_one.preset_manager import delete_preset
 except Exception:
+    def delete_preset(name: str) -> None:
+        pass
+
+try:
+    from studio_all_in_one.preset_manager import preset_storage_status
+except Exception:
+    def preset_storage_status() -> str:
+        return "Local / GitHub Sync"
+
+try:
+    from core.config import AUDIO_DIR
+except Exception:
+    AUDIO_DIR = Path(tempfile.gettempdir()) / "ai_video_studio_audio"
+    AUDIO_DIR.mkdir(parents=True, exist_ok=True)
+
+try:
+    EDGE_VOICES
+except NameError:
     EDGE_VOICES = [
         "🇻🇳 Hoài My – Nữ miền Nam (Tự nhiên)",
         "🇻🇳 Nam Minh – Nam miền Bắc (Trầm ấm)",
     ]
-from studio_all_in_one.preset_manager import (
-    DEFAULT_REMIX_PRESET,
-    delete_preset,
-    load_presets,
-    preset_storage_status,
-    save_preset,
-)
-from studio_all_in_one.video_remix_aio import (
-    COLOR_PRESETS,
-    RESOLUTION_PRESETS,
-    REWRITE_STYLES,
-    SHUFFLE_MODES,
-    SUB_POS_PRESETS,
-    TRANSITION_MODES,
-    WM_MODES,
-    extract_combined_audio_mp3,
-    render_style_preview_png,
-    transcribe_and_rewrite_subs,
-)
 
 st.set_page_config(page_title="Auto Facebook Reels & Gắn Link", page_icon="📲", layout="wide")
 
