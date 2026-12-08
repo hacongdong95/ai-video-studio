@@ -99,6 +99,81 @@ except NameError:
 st.set_page_config(page_title="Auto Facebook Reels & Gắn Link", page_icon="📲", layout="wide")
 
 
+try:
+    from studio_all_in_one.preset_manager import DEFAULT_REMIX_PRESET
+except Exception:
+    try:
+        from studio_all_in_one.preset_manager import DEFAULT_PRESET as DEFAULT_REMIX_PRESET
+    except Exception:
+        DEFAULT_REMIX_PRESET = {
+            "num_segments": 4,
+            "target_duration_sec": 18,
+            "voice_label": "🇻🇳 Hoài My – Nữ miền Nam (Tự nhiên)",
+            "speed_pct": 4,
+            "pitch_hz": 0,
+            "enable_tts": True,
+            "bgm_volume": 0.14,
+            "shuffle_mode": "Giữ nguyên thứ tự cảnh",
+            "reframe_mode": "crop",
+            "transition_mode": "Tự động xen kẽ",
+            "color_preset": "Ngẫu nhiên tự nhiên",
+            "fade_sec": 0.25,
+            "use_scene_detect": True,
+            "zoom_effect": True,
+            "mirror_flip": False,
+            "cover_old_sub": False,
+            "old_y0": 72,
+            "old_y1": 88,
+            "hook_title": "",
+            "channel_slogan": "Theo dõi Gia Đình Su Đô để có thêm nhiều deal hời",
+            "out_res_label": "1080p Full HD (1080x1920)",
+            "sharpen": True,
+            "burn_sub": True,
+            "sub_chunk": True,
+            "sub_words": 5,
+            "sub_pos_preset": "Dưới chuẩn TikTok",
+            "sub_y_pct": 76,
+            "sub_max_w": 86,
+            "sub_align": "Giữa",
+            "sub_font_size": 34,
+            "sub_bold": True,
+            "sub_upper": False,
+            "sub_color": "#FFFFFF",
+            "sub_stroke_w": 3,
+            "sub_stroke_color": "#000000",
+            "sub_shadow": True,
+            "sub_bg_on": False,
+            "sub_bg_color": "#000000",
+            "sub_bg_op": 60,
+            "sub_bg_rad": 12,
+            "sub_anim": "Pop nhẹ",
+            "wm_type": "Tắt",
+            "wm_mode": "Góc cố định",
+            "wm_text": "Gia Đình Su Đô",
+            "wm_size": 24,
+            "wm_color": "#FFFFFF",
+            "wm_stroke": 2,
+            "wm_logo_w": 18,
+            "wm_op": 65,
+            "wm_angle": 0,
+            "wm_speed": 1.0,
+            "wm_margin": 24,
+            "wm_xp": 82,
+            "wm_yp": 12,
+        }
+
+try:
+    from studio_all_in_one.preset_manager import load_presets
+except Exception:
+    def load_presets() -> dict:
+        return {"Mặc định TikTok chuẩn": DEFAULT_REMIX_PRESET}
+
+try:
+    from studio_all_in_one.preset_manager import save_preset
+except Exception:
+    def save_preset(name: str, data: dict) -> tuple[bool, str]:
+        return False, "Chưa hỗ trợ lưu preset."
+
 def _get_gemini_key() -> str:
     env_k = os.environ.get("GEMINI_API_KEY", "").strip()
     if env_k:
