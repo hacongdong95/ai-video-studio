@@ -7,6 +7,7 @@ from pathlib import Path
 from urllib.parse import quote
 
 import streamlit as st
+from studio_all_in_one.bg_worker import run_with_smooth_progress
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
 if str(ROOT_DIR) not in sys.path:
