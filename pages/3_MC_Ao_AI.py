@@ -6,6 +6,7 @@ from pathlib import Path
 
 import edge_tts
 import streamlit as st
+from studio_all_in_one.bg_worker import run_with_smooth_progress
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
 if str(ROOT_DIR) not in sys.path:
@@ -116,8 +117,7 @@ with col_right:
 
     if st.button("🎙️ Tạo giọng đọc từ chữ", use_container_width=True):
         try:
-            with st.spinner("Đang tạo giọng đọc..."):
-                mp3_bytes = synth_text_to_mp3(script_text, voice_label, rate_pct)
+            mp3_bytes = run_with_smooth_progress(synth_text_to_mp3, script_text, voice_label, rate_pct, label="Đang tạo giọng đọc...", est_sec=15.0)
             st.session_state["mc_allinone_audio_bytes"] = mp3_bytes
             st.session_state["mc_allinone_audio_ext"] = ".mp3"
             st.success("Đã tạo xong giọng đọc từ chữ!")

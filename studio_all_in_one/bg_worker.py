@@ -221,3 +221,54 @@ def submit_remix_bg_job(
     )
     t.start()
     return job
+
+
+def run_with_smooth_progress(fn, *args, label: str = "Đang xử lý...", est_sec: float = 25.0, **kwargs):
+    """Chay tac vu o luong nen & hien thi thanh % muot (nhay 1-2%/nhip) + dem nguoc ETA tai cho, khong rerun toan trang."""
+    import threading
+    import time
+    import streamlit as st
+
+    result_box: dict = {"done": False, "val": None, "err": None}
+
+    def _runner():
+        try:
+            result_box["val"] = fn(*args, **kwargs)
+        except Exception as exc:
+            result_box["err"] = exc
+        finally:
+            result_box["done"] = True
+
+    t = threading.Thread(target=_runner, daemon=True)
+    t.start()
+
+    box = st.empty()
+    start_ts = time.time()
+    disp_pct = 2
+    est = max(6.0, float(est_sec or 25.0))
+
+    while not result_box["done"]:
+        elapsed = time.time() - start_ts
+        target = min(96, int(4 + 92 * (1.0 - (2.71828 ** (-elapsed / (est * 0.55))))))
+        if disp_pct < target:
+            step = 2 if (target - disp_pct) >= 4 else 1
+            disp_pct = min(96, disp_pct + step)
+        elif disp_pct < 96:
+            disp_pct += 1
+
+        rem = max(2, int(round(max(2.0, est - elapsed))))
+        with box.container(border=True):
+            st.markdown(f"⚙️ **{label}** — **{disp_pct}%** *(Còn khoảng `{rem // 60:02d}:{rem % 60:02d}`)*")
+            st.progress(disp_pct / 100.0)
+        time.sleep(0.32)
+
+    if result_box["err"] is not None:
+        box.empty()
+        raise result_box["err"]
+
+    with box.container(border=True):
+        st.markdown(f"✅ **{label}** — **100%** *(Hoàn tất)*")
+        st.progress(1.0)
+    time.sleep(0.25)
+    box.empty()
+    return result_box["val"]

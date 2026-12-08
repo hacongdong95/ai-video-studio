@@ -5,6 +5,7 @@ from pathlib import Path
 from urllib.parse import quote
 
 import streamlit as st
+from studio_all_in_one.bg_worker import run_with_smooth_progress
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
 if str(ROOT_DIR) not in sys.path:
@@ -403,10 +404,7 @@ with t_voice:
     preview_txt = pv1.text_input("Câu nghe thử giọng", value="Xin chào các bạn, hôm nay mình chia sẻ mẹo cực hay này nhé!")
     if pv2.button("🔊 Nghe thử", use_container_width=True):
         try:
-            with st.spinner("Đang tạo giọng mẫu..."):
-                st.session_state["remix_voice_preview"] = synth_voice_mp3(
-                    preview_txt, voice_label=voice_pick, speed_pct=speed_pct, pitch_hz=pitch_hz
-                )
+            st.session_state["remix_voice_preview"] = run_with_smooth_progress(synth_voice_mp3, preview_txt, voice_label=voice_pick, speed_pct=speed_pct, pitch_hz=pitch_hz, label="Đang tạo giọng mẫu...", est_sec=35.0)
         except Exception as e:
             st.error(f"Lỗi nghe thử: {e}")
     if st.session_state.get("remix_voice_preview"):
@@ -451,8 +449,7 @@ with t_voice:
         fs_query = fc2.text_input("Hoặc nhập từ khóa", value=BGM_MOOD_PRESETS[mood_pick])
         if fc3.button("🔍 Tìm nhạc", use_container_width=True):
             try:
-                with st.spinner("Đang tìm nhạc CC0 trên Freesound..."):
-                    st.session_state["fs_results"] = search_freesound_cc0(fs_query, fs_key, limit=8)
+                st.session_state["fs_results"] = run_with_smooth_progress(search_freesound_cc0, fs_query, fs_key, limit=8, label="Đang tìm nhạc CC0 trên Freesound...", est_sec=35.0)
             except Exception as e:
                 st.warning(str(e))
         fs_res = st.session_state.get("fs_results") or []
@@ -767,9 +764,8 @@ if run_auto_all:
             with tempfile.TemporaryDirectory(prefix="remix_auto_") as td:
                 w = Path(td)
                 v_paths = _save_uploaded_videos(uploaded_videos, w, prefix="auto")
-                with st.spinner("1/2 Đang tách tiếng gốc & nhờ Gemini tạo sub + caption mới..."):
-                    aud_mp3 = extract_combined_audio_mp3(v_paths, w / "combined.mp3", max_sec=90)
-                    result = _run_gemini_rewrite(aud_mp3, gem_key, style_pick, num_segs, extra_note, similarity_pct, channel_slogan)
+                aud_mp3 = extract_combined_audio_mp3(v_paths, w / "combined.mp3", max_sec=90)
+                result = run_with_smooth_progress(_run_gemini_rewrite, aud_mp3, gem_key, style_pick, num_segs, extra_note, similarity_pct, channel_slogan, label="1/2 Đang tách tiếng gốc & nhờ Gemini tạo sub + caption mới...", est_sec=18.0)
                 st.session_state["remix_ai_data"] = result
                 subs_gen = result.get("subs") or []
                 _sync_subs_to_state(subs_gen, num_segs)
@@ -777,8 +773,7 @@ if run_auto_all:
                 if src_lbl.startswith("Fallback"):
                     st.warning(f"Chưa gọi được Gemini API nên tạm dừng dựng video: {src_lbl}")
                 else:
-                    with st.spinner(f"2/2 Đã tạo sub bằng `{src_lbl}` — đang đồng bộ TTS 1–1, cắt cảnh & xuất video..."):
-                        out_file = _render_remix(v_paths, subs_gen[:num_segs], w)
+                    out_file = run_with_smooth_progress(_render_remix, v_paths, subs_gen[:num_segs], w, label=f"2/2 Đã tạo sub bằng `{src_lbl}` — đang đồng bộ TTS 1–1, cắt cảnh & xuất video...", est_sec=35.0)
                     st.session_state["remix_last_mp4"] = str(out_file)
                     st.success(f"Hoàn tất! Đã tạo sub bằng `{src_lbl}` và tự động xuất video mới.")
         except Exception as e:

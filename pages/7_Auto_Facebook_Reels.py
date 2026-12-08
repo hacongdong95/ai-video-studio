@@ -1178,16 +1178,13 @@ if st.button("🚀 Bắt đầu Dựng Video & Đẩy Facebook Reels (Chạy ng�
             st.success(f"✅ Đã đưa tác vụ `#{job.job_id}` vào hàng đợi chạy ngầm! Bạn có thể đóng trình duyệt hoặc thêm tiếp video khác.")
             st.rerun()
 
-# --- BANG THEO DOI TIEN DO CHAY NGAM ---
-jobs_list = list_fb_jobs()
-if jobs_list:
+# --- BANG THEO DOI TIEN DO CHAY NGAM (CAP NHAT CUC BO KHONG CHOP TRANG) ---
+@st.fragment(run_every=1.0)
+def _render_detail_fb_jobs_fragment() -> None:
+    jobs_list = list_fb_jobs()
+    if not jobs_list:
+        return
     st.markdown("### ⏳ Tiến độ Dựng & Đẩy Facebook Reels chạy ngầm")
-    has_running = any(j.status in ("queued", "running") for j in jobs_list)
-    if has_running:
-        st.caption("🔄 Đang xử lý ngầm... Bấm **Làm mới tiến độ** để cập nhật trạng thái mới nhất.")
-        if st.button("🔄 Làm mới tiến độ", key="fb7_refresh_jobs_2"):
-            st.rerun()
-
     for jb in jobs_list:
         with st.container(border=True):
             c1, c2 = st.columns([3.2, 1.2])
@@ -1228,6 +1225,8 @@ if jobs_list:
                     delete_fb_job(_jid_val)
                     st.rerun()
 
+_render_detail_fb_jobs_fragment()
+
 # --- DANH SACH BAN NHAP DANG CHO TU DONG BINH LUAN KHI BAM DANG ---
 pending_drafts = load_pending_draft_comments()
 if pending_drafts:
@@ -1258,8 +1257,3 @@ if hist:
                 f"- `{item.get('time')}` | **{item.get('title')}** (`{item.get('folder_tag')}`) "
                 f"→ [Xem Reels]({item.get('reel_url')}) | Link gắn: `{item.get('product_url') or 'Không'}` ({item.get('comment_note', '')})"
             )
-
-# Tu dong cap nhat % muot ma & dem nguoc ETA sau khi da render xong toan bo UI
-if any(getattr(j, "status", "") in ("queued", "running") for j in list_fb_jobs()):
-    time.sleep(0.45)
-    st.rerun()

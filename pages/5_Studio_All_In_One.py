@@ -4,6 +4,7 @@ import time
 from pathlib import Path
 
 import streamlit as st
+from studio_all_in_one.bg_worker import run_with_smooth_progress
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
 if str(ROOT_DIR) not in sys.path:
@@ -100,13 +101,7 @@ with tab1:
                 st.session_state["aio_model_img"] = img_out
                 st.session_state["aio_model_src"] = src_used
 
-            with st.spinner("Đang dùng Gemini sinh 3 phân cảnh, prompt Flow, sub từng cảnh & caption tự động..."):
-                plan = generate_scenes_sub_and_caption(
-                    product_name=prod_name.strip() or "sản phẩm trên ảnh",
-                    target_seconds=int(custom_sec_plan),
-                    style_note=outfit_in,
-                    gemini_api_key=gem_key,
-                )
+            plan = run_with_smooth_progress(generate_scenes_sub_and_caption, product_name=prod_name.strip() or "sản phẩm trên ảnh", target_seconds=int(custom_sec_plan), style_note=outfit_in, gemini_api_key=gem_key, label="Đang dùng Gemini sinh 3 phân cảnh, prompt Flow, sub từng cảnh & caption tự động...", est_sec=28.0)
             st.session_state["aio_plan_data"] = plan
 
     if st.session_state.get("aio_model_img"):
