@@ -11,11 +11,14 @@ def _ensure_ytdlp() -> bool:
         import yt_dlp  # noqa: F401
         return True
     except Exception:
-        try:
-            subprocess.check_call([sys.executable, "-m", "pip", "install", "-q", "yt-dlp"])
-            return True
-        except Exception:
-            return False
+        for extra in [[], ["--user"], ["--break-system-packages"]]:
+            try:
+                subprocess.check_call([sys.executable, "-m", "pip", "install", "-q", *extra, "yt-dlp"])
+                import yt_dlp  # noqa: F401
+                return True
+            except Exception:
+                continue
+        return False
 
 
 def _trim_audio_to_max_60s(src_mp3: Path, dst_mp3: Path, max_sec: int = 60, raw_dur: float = 0.0) -> bool:
