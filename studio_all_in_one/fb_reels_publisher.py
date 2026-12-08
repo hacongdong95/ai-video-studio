@@ -1,4 +1,15 @@
 
+def _extract_valid_ea_token(val) -> str:
+    if isinstance(val, dict):
+        for k in ("access_token", "page_access_token", "token"):
+            if val.get(k):
+                val = val[k]
+                break
+    s = str(val or "").strip()
+    m = re.search(r"(EA[A-Za-z0-9_\-|]{30,})", s)
+    return m.group(1) if m else re.sub(r"[^A-Za-z0-9_\-|]", "", s)
+
+
 def _strict_sanitize_fb_token(raw_token: str) -> str:
     if not raw_token:
         return ""
@@ -315,7 +326,7 @@ def _resolve_page_access_token(page_id: str, raw_token: str) -> str:
     try:
         r = requests.get(
             f"{FB_GRAPH_BASE}/{page_id}",
-            params={"fields": "access_token", "access_token": _strict_sanitize_fb_token(tok)},
+            params={"fields": "access_token", "access_token": _extract_valid_ea_token(_strict_sanitize_fb_token(tok))},
             timeout=15,
         )
         if r.ok:
@@ -342,7 +353,9 @@ def publish_video_to_facebook_reels(
     access_token = token
     """Dang video MP4 len Facebook Page Reels (PUBLISHED hoac DRAFT) + tu dong binh luan Link & Anh."""
     pid = (page_id or "").strip()
-    tok = _clean_fb_token(access_token)
+    tok = _strict_sanitize_fb_token(_clean_fb_token(access_token))
+    if len(tok) < 50 or not tok.startswith("EA"):
+        raise RuntimeError(f"Token Fanpage không hợp lệ hoặc bị lỗi giải mã (len={len(tok)}, prefix='{tok[:6]}'). Vui lòng xóa Fanpage đã lưu và thêm lại bằng Page Access Token mới.")
     if not pid or not tok:
         raise RuntimeError("Thiếu FB Page ID hoặc FB Page Access Token.")
     if not mp4_path.exists() or mp4_path.stat().st_size < 1024:
@@ -362,11 +375,11 @@ def publish_video_to_facebook_reels(
         )
     r_init = requests.post(
         f"{graph_base}/{pid}/video_reels",
-        data={"upload_phase": "start", "access_token": _strict_sanitize_fb_token(tok)},
+        data={"upload_phase": "start", "access_token": _extract_valid_ea_token(_strict_sanitize_fb_token(tok))},
         timeout=30,
     )
     if r_init.status_code != 200:
-        raise RuntimeError(f"FB Reels Start lỗi (HTTP {r_init.status_code}): {r_init.text[:220]}")
+        raise RuntimeError(f"FB Reels Start lỗi (HTTP {r_init.status_code}) [len={len(tok)}, prefix={tok[:6]}]: {r_init.text[:220]}")
     init_data = r_init.json()
     video_id = str(init_data.get("video_id") or "").strip()
     upload_url = str(init_data.get("upload_url") or f"{rupload_base}/{video_id}").strip()
@@ -398,7 +411,7 @@ def publish_video_to_facebook_reels(
             "video_id": video_id,
             "video_state": state_clean,
             "description": (description or "").strip(),
-            "access_token": _strict_sanitize_fb_token(tok),
+            "access_token": _extract_valid_ea_token(_strict_sanitize_fb_token(tok)),
         },
         timeout=60,
     )
@@ -443,7 +456,7 @@ def publish_video_to_facebook_reels(
                 with p_img.open("rb") as f_img:
                     r_photo = requests.post(
                         f"{graph_base}/{pid}/photos",
-                        data={"published": "false", "access_token": _strict_sanitize_fb_token(tok)},
+                        data={"published": "false", "access_token": _extract_valid_ea_token(_strict_sanitize_fb_token(tok))},
                         files={"source": (p_img.name, f_img, mime_guess)},
                         timeout=45,
                     )
@@ -452,7 +465,7 @@ def publish_video_to_facebook_reels(
                 else:
                     img_err_note = f" (lỗi tải ảnh HTTP {r_photo.status_code})"
 
-            cmt_payload: dict[str, str] = {"access_token": _strict_sanitize_fb_token(tok)}
+            cmt_payload: dict[str, str] = {"access_token": _extract_valid_ea_token(_strict_sanitize_fb_token(tok))}
             if cmt_txt:
                 cmt_payload["message"] = cmt_txt
             if photo_id:
@@ -826,7 +839,7 @@ def add_protected_page(label: str, page_id: str, access_token: str, pin: str) ->
     vault[key] = {
         "label": lbl,
         "page_id": pid,
-        "access_token": _strict_sanitize_fb_token(tok),
+        "access_token": _extract_valid_ea_token(_strict_sanitize_fb_token(tok)),
         "pin_hash": _hash_pin(pin_clean),
         "added_at": datetime.now().strftime("%Y-%m-%d %H:%M"),
     }
