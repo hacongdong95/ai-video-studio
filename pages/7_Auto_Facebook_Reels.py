@@ -704,6 +704,38 @@ with t_voice:
             if st.session_state.get("fb7_bgm_local_name") not in local_names:
                 st.session_state["fb7_bgm_local_name"] = local_names[0]
             pick_name = st.selectbox("Chọn bài nhạc", local_names, key="fb7_bgm_local_name")
+            with st.expander("🎵 Kho nhạc nền & Tự động tải 30 bản TikTok Remix trend (≤ 60 giây)", expanded=True):
+                from studio_all_in_one.tiktok_bgm_fetcher import BGM_DIR as _TT_BGM_DIR, fetch_tiktok_remix_bgm_batch
+                _TT_BGM_DIR.mkdir(parents=True, exist_ok=True)
+                _saved_bgm_files = sorted(_TT_BGM_DIR.glob("*.mp3"), key=lambda x: -x.stat().st_mtime)
+                st.caption(f"📂 Hiện có **{len(_saved_bgm_files)}** bản nhạc trong kho (`studio_all_in_one/bgm/`).")
+                _tt_c1, _tt_c2, _tt_c3 = st.columns([2.4, 0.8, 1.3])
+                _tt_kw = _tt_c1.text_input("Từ khóa nhạc TikTok", value="nhạc nền tiktok remix không lời hot trend 2026", key="fb7_tt_bgm_kw")
+                _tt_num = _tt_c2.number_input("Số bài", min_value=1, max_value=35, value=30, key="fb7_tt_bgm_num")
+                _tt_c3.markdown("<div style='height:28px'></div>", unsafe_allow_html=True)
+                if _tt_c3.button("⚡ Tải ngay về kho", key="fb7_tt_bgm_btn", use_container_width=True):
+                    _dl_list = run_with_smooth_progress(
+                        fetch_tiktok_remix_bgm_batch,
+                        keyword=_tt_kw,
+                        limit=int(_tt_num),
+                        label=f"Đang tự động tải {int(_tt_num)} bản nhạc TikTok Remix (tự cắt ≤ 60s)...",
+                        est_sec=55.0,
+                    )
+                    if _dl_list:
+                        st.success(f"✅ Đã tải xong {len(_dl_list)} bản nhạc vào kho! Chọn ngay ở danh sách bên dưới.")
+                        st.rerun()
+                    else:
+                        st.warning("Chưa tải được bài mới khớp từ khóa, hãy thử đổi từ khóa khác.")
+                if _saved_bgm_files:
+                    _pick_warehouse = st.selectbox(
+                        "🎧 Chọn nhanh 1 bản nhạc từ Kho (tự động dùng nếu bạn không upload file nhạc riêng)",
+                        options=["-- Không dùng nhạc từ kho --"] + [f.name for f in _saved_bgm_files],
+                        key="fb7_warehouse_bgm_pick",
+                    )
+                    if _pick_warehouse != "-- Không dùng nhạc từ kho --":
+                        st.session_state["fb7_selected_warehouse_bgm"] = str(_TT_BGM_DIR / _pick_warehouse)
+                    else:
+                        st.session_state["fb7_selected_warehouse_bgm"] = ""
             pick_local = next((p for p in local_files if p.name == pick_name), None)
             if pick_local is not None:
                 picked_bgm_path = pick_local
