@@ -20,7 +20,13 @@ from studio_all_in_one.fb_reels_publisher import (
     save_link_rules,
     submit_fb_reels_job,
 )
-from studio_all_in_one.mc_avatar_aio import EDGE_VOICES
+try:
+    from studio_all_in_one.video_remix_aio import EDGE_VOICES
+except Exception:
+    EDGE_VOICES = [
+        "🇻🇳 Hoài My – Nữ miền Nam (Tự nhiên)",
+        "🇻🇳 Nam Minh – Nam miền Bắc (Trầm ấm)",
+    ]
 from studio_all_in_one.preset_manager import (
     DEFAULT_REMIX_PRESET,
     delete_preset,
