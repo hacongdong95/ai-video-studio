@@ -289,7 +289,7 @@ def resolve_product_link(
 
 def _clean_fb_token(raw_token: str) -> str:
     t = str(raw_token or "").strip().strip('"').strip("'")
-    m = re.search(r"(EAA[A-Za-z0-9_\-]{40,})", t)
+    m = re.search(r"(EA[A-Za-z0-9_\-]{40,})", t)
     if m:
         return m.group(1)
     t = re.sub(r"\s+", "", t)
@@ -341,7 +341,7 @@ def publish_video_to_facebook_reels(
     file_size = mp4_path.stat().st_size
 
     # Pha 1: Khoi tao phien upload Reels
-    if not token or not token.startswith("EAA") or len(token) < 60:
+    if not token or not token.startswith("EA") or len(token) < 60:
         _preview = (token[:8] + "...") if token else "(trống)"
         raise RuntimeError(
             f"Token đang lưu không phải Page Access Token của Facebook (độ dài={len(token)}, bắt đầu bằng='{_preview}'). "
