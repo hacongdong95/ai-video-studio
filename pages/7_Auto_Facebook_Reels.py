@@ -225,6 +225,14 @@ def _collect_ui_script_and_caption() -> tuple[str, str]:
     return found_s, found_c
 
 
+def _jb_get(jb, *keys, default=""):
+    for k in keys:
+        val = jb.get(k) if isinstance(jb, dict) else getattr(jb, k, None)
+        if val not in (None, ""):
+            return val
+    return default
+
+
 def _job_pct(jb) -> int:
     if isinstance(jb, dict):
         return int(jb.get("progress_pct", jb.get("progress", 0)) or 0)
@@ -390,30 +398,30 @@ if _fb_jobs:
 
         for jb in _fb_jobs[:8]:
             c1, c2, c3 = st.columns([2.5, 1.2, 0.8])
-            ic = {"queued": "⏳", "running": "⚙️", "done": "✅", "error": "❌"}.get(jb.status, "•")
-            c1.markdown(f"{ic} **{jb.title}** (`{jb.created_at}`) | Link: `{jb.matched_rule}` — {jb.stage}")
-            if jb.status in ("queued", "running"):
+            ic = {"queued": "⏳", "running": "⚙️", "done": "✅", "error": "❌"}.get(_jb_get(jb, 'status', default='running'), "•")
+            c1.markdown(f"{ic} **{_jb_get(jb, 'title', default='Reels Video')}** (`{jb.created_at}`) | Link: `{_jb_get(jb, 'matched_rule', 'matched_rule_label', 'rule_name', default='Tự động')}` — {jb.stage}")
+            if _jb_get(jb, 'status', default='running') in ("queued", "running"):
                 c1.progress(max(5, min(99, int(jb.progress_pct))))
-            elif jb.status == "error" and jb.error:
-                c1.error(jb.error[:220])
-            elif jb.status == "done":
+            elif _jb_get(jb, 'status', default='running') == "error" and _jb_get(jb, 'error', 'error_msg', default=''):
+                c1.error(_jb_get(jb, 'error', 'error_msg', default='')[:220])
+            elif _jb_get(jb, 'status', default='running') == "done":
                 if jb.reel_url:
                     c1.markdown(f"🔗 **Link Reels đã đăng:** {jb.reel_url} ({jb.comment_note})")
                 if jb.product_url:
                     c1.caption(f"🛒 Link sản phẩm gắn kèm: {jb.product_url}")
 
-            if jb.status == "done" and jb.out_mp4 and Path(jb.out_mp4).exists():
+            if _jb_get(jb, 'status', default='running') == "done" and jb.out_mp4 and Path(jb.out_mp4).exists():
                 c2.download_button(
                     "⬇️ Tải MP4",
                     data=Path(jb.out_mp4).read_bytes(),
-                    file_name=f"fbreel_{jb.job_id}.mp4",
+                    file_name=f"fbreel_{_jb_get(jb, 'job_id', 'id', default='')}.mp4",
                     mime="video/mp4",
-                    key=f"fb7_dl_{jb.job_id}",
+                    key=f"fb7_dl_{_jb_get(jb, 'job_id', 'id', default='')}",
                     use_container_width=True,
                 )
-            if jb.status in ("done", "error"):
-                if c3.button("🗑️ Xóa", key=f"fb7_del_{jb.job_id}", use_container_width=True):
-                    delete_fb_job(jb.job_id)
+            if _jb_get(jb, 'status', default='running') in ("done", "error"):
+                if c3.button("🗑️ Xóa", key=f"fb7_del_{_jb_get(jb, 'job_id', 'id', default='')}", use_container_width=True):
+                    delete_fb_job(_jb_get(jb, 'job_id', 'id', default=''))
                     st.rerun()
 
 # --- KHO LINK THEO TEN THU MUC / TU KHOA ---
@@ -937,31 +945,31 @@ if jobs_list:
                 "running": "⚙️ Đang xử lý",
                 "done": "✅ Hoàn thành",
                 "error": "❌ Lỗi",
-            }.get(jb.status, jb.status)
-            c1.markdown(f"**#{jb.job_id} — {jb.title}** | {status_badge} ({_job_pct(jb)}%)")
+            }.get(_jb_get(jb, 'status', default='running'), _jb_get(jb, 'status', default='running'))
+            c1.markdown(f"**#{_jb_get(jb, 'job_id', 'id', default='')} — {_jb_get(jb, 'title', default='Reels Video')}** | {status_badge} ({_job_pct(jb)}%)")
             c1.progress(max(0, min(100, int(_job_pct(jb)))) / 100.0)
-            c1.caption(f"{jb.step_text} • Quy tắc link: `{jb.matched_rule}`")
+            c1.caption(f"{_jb_get(jb, 'step_text', 'status_text', 'message', default='Đang xử lý...')} • Quy tắc link: `{_jb_get(jb, 'matched_rule', 'matched_rule_label', 'rule_name', default='Tự động')}`")
             if jb.product_url:
                 c1.code(jb.product_url, language=None)
             if jb.comment_note:
                 c1.info(jb.comment_note)
-            if jb.error_msg:
-                c1.error(jb.error_msg)
+            if _jb_get(jb, 'error_msg', 'error', default=''):
+                c1.error(_jb_get(jb, 'error_msg', 'error', default=''))
 
-            if jb.status == "done" and jb.output_path and Path(jb.output_path).exists():
+            if _jb_get(jb, 'status', default='running') == "done" and _jb_get(jb, 'output_path', 'video_path', default='') and Path(_jb_get(jb, 'output_path', 'video_path', default='')).exists():
                 c2.download_button(
                     "⬇️ Tải MP4",
-                    data=Path(jb.output_path).read_bytes(),
-                    file_name=f"fb_reel_{jb.job_id}.mp4",
+                    data=Path(_jb_get(jb, 'output_path', 'video_path', default='')).read_bytes(),
+                    file_name=f"fb_reel_{_jb_get(jb, 'job_id', 'id', default='')}.mp4",
                     mime="video/mp4",
-                    key=f"dl_fb_{jb.job_id}",
+                    key=f"dl_fb_{_jb_get(jb, 'job_id', 'id', default='')}",
                     use_container_width=True,
                 )
                 if jb.reel_url:
                     c2.link_button("🔗 Mở Meta / Reels", jb.reel_url, use_container_width=True)
-            if jb.status in ("done", "error"):
-                if c2.button("🗑️ Xóa dòng", key=f"del_fb_{jb.job_id}", use_container_width=True):
-                    delete_fb_job(jb.job_id)
+            if _jb_get(jb, 'status', default='running') in ("done", "error"):
+                if c2.button("🗑️ Xóa dòng", key=f"del_fb_{_jb_get(jb, 'job_id', 'id', default='')}", use_container_width=True):
+                    delete_fb_job(_jb_get(jb, 'job_id', 'id', default=''))
                     st.rerun()
 
 # --- DANH SACH BAN NHAP DANG CHO TU DONG BINH LUAN KHI BAM DANG ---
