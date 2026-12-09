@@ -81,12 +81,12 @@ def fetch_tiktok_remix_bgm_batch(
             target_dir = _PathBgm(str(_loc[k_d]))
             break
     if target_dir is None:
-        for cand_d in [_PathBgm("data/bgm_library"), _PathBgm("data/bgm"), _PathBgm("bgm_library"), _PathBgm("uploads/bgm")]:
+        for cand_d in [_PathBgm("studio_all_in_one/bgm"), _PathBgm("data/bgm_library"), _PathBgm("data/bgm")]:
             if cand_d.exists():
                 target_dir = cand_d
                 break
         if target_dir is None:
-            target_dir = _PathBgm("data/bgm_library")
+            target_dir = _PathBgm("studio_all_in_one/bgm")
     target_dir.mkdir(parents=True, exist_ok=True)
 
     headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"}

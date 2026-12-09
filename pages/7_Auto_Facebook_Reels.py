@@ -866,11 +866,8 @@ with t_voice:
                     else:
                         st.warning("Chưa tải được bài mới khớp từ khóa, hãy thử đổi từ khóa khác.")
                 if _saved_bgm_files:
-                    _pick_warehouse = st.selectbox(
-                        "🎧 Chọn nhanh 1 bản nhạc từ Kho (tự động dùng nếu bạn không upload file nhạc riêng)",
-                        options=["-- Không dùng nhạc từ kho --"] + [f.name for f in _saved_bgm_files],
-                        key="fb7_warehouse_bgm_pick",
-                    )
+                    # Dong bo tu 1 o chon nhac duy nhat o tren
+                    _pick_warehouse = locals().get('_selected_bgm_name') or locals().get('selected_bgm') or ''
                     if _pick_warehouse != "-- Không dùng nhạc từ kho --":
                         st.session_state["fb7_selected_warehouse_bgm"] = str(_TT_BGM_DIR / _pick_warehouse)
                     else:
@@ -1534,7 +1531,7 @@ def _slice_bgm_clip_for_preview(audio_path: Path, start_sec: float, end_sec: flo
 
 
 def _resolve_and_render_bgm_preview(selected_val, fallback_path=None):
-    """Hien trinh chon doan cao trao / cat khoang thoi gian nhac nen va nghe thu dung khuc da cat."""
+    """Tim dung file nhac trong studio_all_in_one/bgm, cho phep crop doan cao trao va nghe thu ngay."""
     if not selected_val or str(selected_val).strip() in ("", "None", "Không dùng nhạc nền", "Tắt nhạc nền"):
         st.session_state.pop("_active_trimmed_bgm_path", None)
         return
@@ -1547,9 +1544,9 @@ def _resolve_and_render_bgm_preview(selected_val, fallback_path=None):
     cand_paths.extend([
         Path(raw_s),
         Path(clean_name),
+        Path("studio_all_in_one/bgm") / clean_name,
         Path("data/bgm_library") / clean_name,
         Path("data/bgm") / clean_name,
-        Path("bgm_library") / clean_name,
         Path("uploads/bgm") / clean_name,
     ])
 
@@ -1563,7 +1560,7 @@ def _resolve_and_render_bgm_preview(selected_val, fallback_path=None):
             continue
 
     if target_file is None:
-        for base_d in [Path("data"), Path("uploads")]:
+        for base_d in [Path("studio_all_in_one/bgm"), Path("data"), Path("uploads")]:
             if base_d.exists():
                 for found in base_d.rglob(Path(clean_name).name):
                     if found.is_file() and found.stat().st_size > 1000:
@@ -1578,9 +1575,8 @@ def _resolve_and_render_bgm_preview(selected_val, fallback_path=None):
     import hashlib
     track_uid = hashlib.md5(str(target_file.resolve()).encode()).hexdigest()[:10]
     range_key = f"bgm_trim_range_{track_uid}"
-
-    # Lay tong thoi luong bai nhac (cache theo track_uid de khong goi ffprobe nhieu lan)
     dur_key = f"bgm_total_dur_{track_uid}"
+
     if dur_key not in st.session_state:
         _, _, total_d = _detect_bgm_climax_window(target_file, window_sec=45.0)
         st.session_state[dur_key] = max(5.0, float(total_d))
@@ -1604,17 +1600,16 @@ def _resolve_and_render_bgm_preview(selected_val, fallback_path=None):
         cur_e = max(cur_s + 1.0, min(float(cur_e), total_dur))
 
         sel_s, sel_e = st.slider(
-            "✂️ Chọn khoảng thời gian nhạc muốn lấy (giây):",
+            "✂️ Crop khoảng thời gian nhạc muốn lấy (giây):",
             min_value=0.0,
             max_value=float(round(total_dur, 1)),
             value=(float(round(cur_s, 1)), float(round(cur_e, 1))),
             step=0.5,
             key=f"slider_{range_key}",
-            help="Kéo 2 đầu để cắt đúng đoạn hay / điệp khúc (ví dụ 30s - 60s). Video xuất ra sẽ dùng đúng đoạn nhạc này.",
+            help="Kéo 2 đầu để cắt đúng đoạn hay / cao trào muốn dùng cho video.",
         )
         st.session_state[range_key] = (sel_s, sel_e)
 
-        # Cat doan nhac theo khoang da chon va luu duong dan cho _render_remix
         if sel_s <= 0.2 and sel_e >= total_dur - 0.3:
             active_clip = target_file
         else:
@@ -1623,5 +1618,5 @@ def _resolve_and_render_bgm_preview(selected_val, fallback_path=None):
         st.session_state["_active_trimmed_bgm_path"] = str(active_clip)
         mm_s, ss_s = divmod(int(sel_s), 60)
         mm_e, ss_e = divmod(int(sel_e), 60)
-        st.caption(f"🎧 Đang nghe thử đoạn cắt: **{mm_s:02d}:{ss_s:02d} → {mm_e:02d}:{ss_e:02d}** *(Thời lượng lấy: {sel_e - sel_s:.1f}s)*")
+        st.caption(f"🎧 Nghe thử đoạn đã crop: **{mm_s:02d}:{ss_s:02d} → {mm_e:02d}:{ss_e:02d}** *(Thời lượng: {sel_e - sel_s:.1f}s)*")
         st.audio(active_clip.read_bytes(), format="audio/mp3")
