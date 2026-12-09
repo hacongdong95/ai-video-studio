@@ -1576,6 +1576,15 @@ try:
         except Exception:
             pass
     if _latest_rmx6_mp4 and _latest_rmx6_mp4.exists():
+        _stamped_flag = f"_sudo_stamped_{_latest_rmx6_mp4.name}_{_latest_rmx6_mp4.stat().st_mtime_ns}"
+        if not st.session_state.get(_stamped_flag):
+            try:
+                from studio_all_in_one.video_remix_aio import apply_sudo_logo_ffmpeg as _apply_lg
+                _apply_lg(str(_latest_rmx6_mp4))
+                st.session_state[_stamped_flag] = True
+            except Exception:
+                pass
+    if _latest_rmx6_mp4 and _latest_rmx6_mp4.exists():
         st.divider()
         st.subheader("🎬 Xem trước video thành quả (Tab 6 Remix AI)")
         _c_v6, _c_act6 = st.columns([1.15, 1])
