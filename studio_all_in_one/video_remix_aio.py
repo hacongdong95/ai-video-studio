@@ -1280,7 +1280,7 @@ def remix_videos_auto(
                     flt = (
                         f"[0:a]aresample=24000,aformat=channel_layouts=mono[v0];"
                         f"[1:a]aresample=24000,aformat=channel_layouts=mono,volume={float(bgm_volume):.3f}[b0];"
-                        f"[v0][b0]amix=inputs=2:duration=first:dropout_transition=2[out]"
+                        f"[v0][b0]amix=inputs=2:duration=first:dropout_transition=2:normalize=0[out]"
                     )
                     subprocess.run(
                         [FFMPEG, "-y", "-v", "error", "-i", str(joined_wav), "-stream_loop", "-1", "-i", str(bgm_path), "-filter_complex", flt, "-map", "[out]", "-c:a", "pcm_s16le", str(mixed_wav)],

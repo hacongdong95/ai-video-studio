@@ -1450,7 +1450,7 @@ if st.button("🚀 Bắt đầu Dựng Video & Đẩy Facebook Reels (Chạy ng�
                     "pitch_hz": int(pitch_hz),
                     "enable_tts": bool(tts_chk),
                     "existing_bgm_path": str(picked_bgm_path) if (bgm_source == "Thư mục có sẵn (bgm/)" and picked_bgm_path and not selected_bgm_bytes) else "",
-                    "bgm_volume": float(bgm_vol if bgm_source != "Không dùng" else 0.0),
+                    "bgm_volume": float(max(float(bgm_vol or 0.0), 0.25) if bgm_payload is not None else 0.0),
                     "shuffle_mode": shuffle_mode,
                     "reframe_mode": reframe_mode,
                     "transition_mode": transition_mode,

@@ -796,6 +796,7 @@ with t_voice:
         if st.button("✅ Xác nhận dùng bài & đoạn crop này", key=f"_btn_confirm_bgm_{_uid_b}", type="primary", use_container_width=True):
             st.session_state["_confirmed_bgm_path"] = str(_out_play)
             st.session_state["_confirmed_bgm_label"] = f"{_bgm_f.name} ({_s_t:.1f}s → {_e_t:.1f}s)"
+            (ROOT_DIR/"studio_all_in_one/bgm/_active_confirmed_bgm.json").write_text(__import__("json").dumps({"path":str(_out_play)}), encoding="utf-8")
 
         if st.session_state.get("_confirmed_bgm_path") == str(_out_play) and st.session_state.get("_confirmed_bgm_label"):
             st.success(f"Đã chốt nhạc nền cho video: **{st.session_state['_confirmed_bgm_label']}**")
@@ -1138,23 +1139,27 @@ run_sub_only = btn_col2.button(
 )
 
 
+def _resolve_active_bgm_path() -> Path | None:
+    for k in ("_confirmed_bgm_path","_active_trimmed_bgm_path","_selected_bgm_file_path"):
+        try:
+            v=str(st.session_state.get(k) or "").strip()
+            if v and Path(v).exists(): return Path(v)
+        except Exception: pass
+    try:
+        cfg=ROOT_DIR/"studio_all_in_one/bgm/_active_confirmed_bgm.json"
+        if cfg.exists():
+            fp=str(__import__("json").loads(cfg.read_text("utf-8")).get("path") or "").strip()
+            if fp and Path(fp).exists(): return Path(fp)
+    except Exception: pass
+    return None
+
 def _write_bgm_temp(work_dir: Path) -> Path | None:
-    _picked_p = str(
-        st.session_state.get("_confirmed_bgm_path")
-        or st.session_state.get("_active_trimmed_bgm_path")
-        or st.session_state.get("_selected_bgm_file_path")
-        or ""
-    ).strip()
-    if _picked_p and Path(_picked_p).exists():
-        _src = Path(_picked_p)
-        bp = work_dir / f"bgm_confirmed{_src.suffix or '.mp3'}"
-        bp.write_bytes(_src.read_bytes())
-        return bp
-    if not selected_bgm_bytes:
-        return None
-    bp = work_dir / f"bgm{selected_bgm_ext}"
-    bp.write_bytes(selected_bgm_bytes)
-    return bp
+    s=_resolve_active_bgm_path()
+    if s and s.exists():
+        bp=work_dir/f"bgm_confirmed{s.suffix or '.mp3'}"; bp.write_bytes(s.read_bytes()); return bp
+    if not selected_bgm_bytes: return None
+    bp=work_dir/f"bgm{selected_bgm_ext}"; bp.write_bytes(selected_bgm_bytes); return bp
+
 
 
 def _render_remix(v_paths: list[Path], subs_list: list[str], work_dir: Path) -> Path:
@@ -1198,7 +1203,7 @@ def _render_remix(v_paths: list[Path], subs_list: list[str], work_dir: Path) -> 
         sub_cfg=sub_cfg,
         wm_cfg=wm_cfg,
         bgm_path=_write_bgm_temp(work_dir),
-        bgm_volume=(max(float(bgm_vol or 0.0), 0.25) if (st.session_state.get("_confirmed_bgm_path") or st.session_state.get("_active_trimmed_bgm_path") or st.session_state.get("_selected_bgm_file_path")) else bgm_vol),
+        bgm_volume=(max(float(bgm_vol or 0.0), 0.25) if _resolve_active_bgm_path() else float(bgm_vol or 0.0)),
         out_size=RESOLUTION_PRESETS.get(out_res_label, (720, 1280)),
         sharpen=sharpen_chk,
         crop_gemini_logo=crop_gemini_chk,
