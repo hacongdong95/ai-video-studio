@@ -1598,6 +1598,11 @@ try:
                 except Exception:
                     pass
                 st.session_state["rmx6_last_rendered_mp4"] = str(_dest_mp46)
+                try:
+                    from studio_all_in_one.gsheet_webhook_sync import append_video_row_to_gsheet as _gs_append
+                    _gs_append(video_file=str(_dest_mp46), title=_t6, caption=_c6, product_ref=_p6_ref, status="Đã xuất (Tab 6 Remix AI)")
+                except Exception:
+                    pass
                 with st.spinner("Đang đồng bộ video thành quả lên GitHub..."):
                     from studio_all_in_one.github_video_sync import push_video_to_github as _push_gh_vid6
                     _ok_gh6, _msg_gh6, _raw_gh_url6 = _push_gh_vid6(str(_dest_mp46))

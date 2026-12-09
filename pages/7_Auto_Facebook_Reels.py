@@ -1974,6 +1974,11 @@ try:
                 except Exception:
                     pass
                 st.session_state["fb7_last_rendered_mp4"] = str(_dest_mp4)
+                try:
+                    from studio_all_in_one.gsheet_webhook_sync import append_video_row_to_gsheet as _gs_append
+                    _gs_append(video_file=str(_dest_mp4), title=_t7, caption=_c7, product_ref=_p7_ref, status="Đã xuất (Tab 7 Reels)")
+                except Exception:
+                    pass
                 with st.spinner("Đang đồng bộ video thành quả lên GitHub..."):
                     from studio_all_in_one.github_video_sync import push_video_to_github as _push_gh_vid
                     _ok_gh, _msg_gh, _raw_gh_url = _push_gh_vid(str(_dest_mp4))
