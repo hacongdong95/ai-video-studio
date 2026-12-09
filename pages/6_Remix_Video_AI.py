@@ -796,7 +796,7 @@ with t_voice:
         if st.button("✅ Xác nhận dùng bài & đoạn crop này", key=f"_btn_confirm_bgm_{_uid_b}", type="primary", use_container_width=True):
             st.session_state["_confirmed_bgm_path"] = str(_out_play)
             st.session_state["_confirmed_bgm_label"] = f"{_bgm_f.name} ({_s_t:.1f}s → {_e_t:.1f}s)"
-            (ROOT_DIR/"studio_all_in_one/bgm/_active_confirmed_bgm.json").write_text(__import__("json").dumps({"path":str(_out_play)}), encoding="utf-8")
+            (ROOT_DIR/"studio_all_in_one/bgm/_active_confirmed_bgm.json").write_text(__import__("json").dumps({"path": str(_out_play), "orig_path": str(_bgm_f), "start_sec": float(_s_t)}), encoding="utf-8")
 
         if st.session_state.get("_confirmed_bgm_path") == str(_out_play) and st.session_state.get("_confirmed_bgm_label"):
             st.success(f"Đã chốt nhạc nền cho video: **{st.session_state['_confirmed_bgm_label']}**")
@@ -1139,26 +1139,71 @@ run_sub_only = btn_col2.button(
 )
 
 
-def _resolve_active_bgm_path() -> Path | None:
-    for k in ("_confirmed_bgm_path","_active_trimmed_bgm_path","_selected_bgm_file_path"):
-        try:
-            v=str(st.session_state.get(k) or "").strip()
-            if v and Path(v).exists(): return Path(v)
-        except Exception: pass
+def _resolve_active_bgm_info() -> dict:
     try:
-        cfg=ROOT_DIR/"studio_all_in_one/bgm/_active_confirmed_bgm.json"
+        cfg = ROOT_DIR / "studio_all_in_one/bgm/_active_confirmed_bgm.json"
         if cfg.exists():
-            fp=str(__import__("json").loads(cfg.read_text("utf-8")).get("path") or "").strip()
-            if fp and Path(fp).exists(): return Path(fp)
-    except Exception: pass
+            return json.loads(cfg.read_text(encoding="utf-8"))
+    except Exception:
+        pass
+
+    for key in ("_confirmed_bgm_path", "_active_trimmed_bgm_path", "_selected_bgm_file_path"):
+        try:
+            val = str(st.session_state.get(key) or "").strip()
+            if val and Path(val).exists():
+                return {"path": val}
+        except Exception:
+            pass
+    return {}
+
+
+def _resolve_active_bgm_path() -> Path | None:
+    info = _resolve_active_bgm_info()
+    for key in ("orig_path", "path"):
+        fp = str(info.get(key) or "").strip()
+        if fp and Path(fp).exists():
+            return Path(fp)
     return None
 
+
 def _write_bgm_temp(work_dir: Path) -> Path | None:
-    s=_resolve_active_bgm_path()
+    info = _resolve_active_bgm_info()
+    orig = str(info.get("orig_path") or "").strip()
+    start_sec = float(info.get("start_sec") or 0.0)
+
+    # Cắt từ bài gốc bắt đầu tại mốc giây đã chọn, kéo dài đủ bằng thời lượng video
+    if orig and Path(orig).exists():
+        src = Path(orig)
+        bp = work_dir / f"bgm_cut{src.suffix or '.mp3'}"
+        dur = max(float(target_sec or 30.0) + 3.0, 15.0)
+        res = subprocess.run(
+            [
+                "ffmpeg", "-y", "-v", "error",
+                "-ss", f"{start_sec:.2f}",
+                "-i", str(src),
+                "-t", f"{dur:.2f}",
+                "-c:a", "libmp3lame", "-q:a", "2",
+                str(bp),
+            ],
+            capture_output=True,
+        )
+        if res.returncode == 0 and bp.exists() and bp.stat().st_size > 1000:
+            return bp
+
+    # Dự phòng nếu chỉ có file đã cắt sẵn
+    s = _resolve_active_bgm_path()
     if s and s.exists():
-        bp=work_dir/f"bgm_confirmed{s.suffix or '.mp3'}"; bp.write_bytes(s.read_bytes()); return bp
-    if not selected_bgm_bytes: return None
-    bp=work_dir/f"bgm{selected_bgm_ext}"; bp.write_bytes(selected_bgm_bytes); return bp
+        bp = work_dir / f"bgm_confirmed{s.suffix or '.mp3'}"
+        bp.write_bytes(s.read_bytes())
+        return bp
+
+    if not selected_bgm_bytes:
+        return None
+    bp = work_dir / f"bgm{selected_bgm_ext}"
+    bp.write_bytes(selected_bgm_bytes)
+    return bp
+
+
 
 
 
