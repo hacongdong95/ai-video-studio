@@ -20,31 +20,21 @@ def now_vn() -> datetime:
     return datetime.now(VN_TZ)
 
 
-def _has_real_video_stream(p: Path) -> bool:
+def _has_real_video_header(p: Path) -> bool:
     try:
-        # Kiem tra nhanh header file: file MP3 thuong bat dau bang ID3 hoac sync frame 0xFF 0xFB/0xF3/0xF2
         with p.open("rb") as f:
-            head = f.read(16)
-        if head.startswith(b"ID3") or (len(head) >= 2 and head[0] == 0xFF and (head[1] & 0xE0) == 0xE0):
+            head = f.read(32)
+        if len(head) < 12:
             return False
-        if b"ftyp" not in head and p.suffix.lower() == ".mp4":
+        # Loai bo file MP3 (ID3 hoac MPEG sync frame)
+        if head.startswith(b"ID3") or (head[0] == 0xFF and (head[1] & 0xE0) == 0xE0):
             return False
-        import subprocess
-        try:
-            import imageio_ffmpeg
-            ff_exe = imageio_ffmpeg.get_ffmpeg_exe()
-        except Exception:
-            ff_exe = "ffmpeg"
-        proc = subprocess.run(
-            [ff_exe, "-hide_banner", "-i", str(p)],
-            capture_output=True,
-            text=True,
-            timeout=6,
-        )
-        info = (proc.stderr or "") + (proc.stdout or "")
-        return "Video:" in info
+        # File MP4/MOV chuan luon co box 'ftyp' trong 16 byte dau
+        if p.suffix.lower() in {".mp4", ".mov"} and b"ftyp" not in head[:20]:
+            return False
+        return True
     except Exception:
-        return p.stat().st_size > 400_000
+        return False
 
 
 def is_valid_video_file(p: Path) -> bool:
@@ -53,7 +43,8 @@ def is_valid_video_file(p: Path) -> bool:
             return False
         if p.suffix.lower() not in VIDEO_EXTS:
             return False
-        if p.stat().st_size < 250_000:
+        # Video thanh pham thuong > 400KB (loai bo file audio ngan / file loi)
+        if p.stat().st_size < 400_000:
             return False
         parts_lower = {part.lower() for part in p.parts}
         if parts_lower & AUDIO_OR_TEMP_DIRS:
@@ -61,10 +52,9 @@ def is_valid_video_file(p: Path) -> bool:
         name_low = p.name.lower()
         if any(tok in name_low for tok in ("bgm", "tts", "voice", "audio", "trimmed_", "mp3", "sound", "music")):
             return False
-        return _has_real_video_stream(p)
+        return _has_real_video_header(p)
     except Exception:
         return False
-
 
 
 def _load_json(path: Path, default: Any) -> Any:
@@ -83,21 +73,11 @@ def _save_json(path: Path, data: Any) -> None:
 
 def load_publish_items() -> list[dict[str, Any]]:
     raw = _load_json(DB_FILE, [])
-    # Loc bo moi muc khong phai file video (.mp3, .wav, .m4a...)
-    cleaned = [
-        it for it in raw
-        if Path(str(it.get("video_path", ""))).suffix.lower() in VIDEO_EXTS
-    ]
-    if len(cleaned) != len(raw):
-        _save_json(DB_FILE, cleaned)
-    return cleaned
+    return [it for it in raw if Path(str(it.get("video_path", ""))).suffix.lower() in VIDEO_EXTS]
 
 
 def save_publish_items(items: list[dict[str, Any]]) -> None:
-    cleaned = [
-        it for it in items
-        if Path(str(it.get("video_path", ""))).suffix.lower() in VIDEO_EXTS
-    ]
+    cleaned = [it for it in items if Path(str(it.get("video_path", ""))).suffix.lower() in VIDEO_EXTS]
     _save_json(DB_FILE, cleaned)
 
 
@@ -113,7 +93,7 @@ def save_video_metadata(video_path: str | Path, title: str = "", caption: str = 
     if p.suffix.lower() not in VIDEO_EXTS:
         return {"title": "", "caption": "", "product_ref": "", "source_tab": ""}
     idx = _load_json(META_INDEX_FILE, {})
-    prev = idx.get(p.name) or (idx.get(str(p.resolve())) if p.exists() else None) or {}
+    prev = idx.get(p.name) or {}
     rec = {
         "video_path": str(p),
         "file_name": p.name,
@@ -124,8 +104,6 @@ def save_video_metadata(video_path: str | Path, title: str = "", caption: str = 
         "updated_at": now_vn().strftime("%Y-%m-%d %H:%M:%S"),
     }
     idx[p.name] = rec
-    if p.exists():
-        idx[str(p.resolve())] = rec
     _save_json(META_INDEX_FILE, idx)
     return rec
 
@@ -133,7 +111,7 @@ def save_video_metadata(video_path: str | Path, title: str = "", caption: str = 
 def lookup_video_metadata(video_path: str | Path) -> dict[str, str]:
     p = Path(str(video_path))
     idx = _load_json(META_INDEX_FILE, {})
-    found = idx.get(p.name) or (idx.get(str(p.resolve())) if p.exists() else None)
+    found = idx.get(p.name)
     if not found:
         for it in load_publish_items():
             if Path(str(it.get("video_path", ""))).name == p.name:
@@ -169,7 +147,7 @@ def add_publish_item(video_path: str, title: str, caption: str, product_ref: str
                 if source_tab: existing["source_tab"] = source_tab
                 existing["video_path"] = str(p)
                 items.insert(0, items.pop(idx_i))
-                save_publish_items(items)
+                save_publish_items(items[:30])
                 return existing
     item = {
         "id": uuid.uuid4().hex[:10],
@@ -184,7 +162,7 @@ def add_publish_item(video_path: str, title: str, caption: str, product_ref: str
         "tiktok_posted": False,
     }
     items.insert(0, item)
-    save_publish_items(items)
+    save_publish_items(items[:30])
     return item
 
 
@@ -206,15 +184,15 @@ def auto_register_exported_video(video_path: str | Path, title: str = "", captio
         return None
 
 
-def sync_all_recent_outputs_to_queue(limit: int = 35) -> int:
-    scan_dirs = [OUT_DIR, ROOT_DIR / "output", ROOT_DIR / "outputs", DATA_DIR / "uploaded_videos"]
+def sync_all_recent_outputs_to_queue(limit: int = 10) -> int:
+    scan_dirs = [OUT_DIR, DATA_DIR / "uploaded_videos"]
     found_files: list[Path] = []
     seen_names: set[str] = set()
     for d in scan_dirs:
         if not d.exists():
             continue
-        for f in d.rglob("*"):
-            if is_valid_video_file(f) and f.name not in seen_names:
+        for f in d.rglob("*.mp4"):
+            if f.name not in seen_names and is_valid_video_file(f):
                 seen_names.add(f.name)
                 found_files.append(f)
     found_files.sort(key=lambda x: x.stat().st_mtime, reverse=True)
@@ -233,7 +211,7 @@ def sync_all_recent_outputs_to_queue(limit: int = 35) -> int:
             "title": meta["title"] or _humanize_stem(f.stem),
             "caption": meta["caption"],
             "product_ref": meta["product_ref"],
-            "source_tab": meta["source_tab"] or "Tự động đồng bộ",
+            "source_tab": meta["source_tab"] or "Quét thủ công",
             "schedule_str": mtime_str,
             "created_at": mtime_str,
             "shopee_posted": False,
@@ -242,7 +220,7 @@ def sync_all_recent_outputs_to_queue(limit: int = 35) -> int:
         existing_names.add(f.name)
         added += 1
     if added > 0:
-        save_publish_items(items)
+        save_publish_items(items[:30])
     return added
 
 
