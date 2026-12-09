@@ -1050,6 +1050,59 @@ def _build_smart_segments(
     return out[:n_seg]
 
 
+
+def _apply_sudo_brand_logo(clip):
+    try:
+        from pathlib import Path as _P
+        import numpy as _np
+        from PIL import Image as _PILImage
+        from moviepy.editor import CompositeVideoClip as _CompClip, ImageClip as _ImgClip
+
+        _pos_choice = "Góc dưới bên phải (Mặc định)"
+        _scale_pct = 13
+        try:
+            import streamlit as _st_lg
+            _pos_choice = str(
+                _st_lg.session_state.get("rmx_sudo_logo_pos")
+                or _st_lg.session_state.get("fb7_sudo_logo_pos")
+                or _pos_choice
+            )
+            _scale_pct = int(
+                _st_lg.session_state.get("rmx_sudo_logo_scale")
+                or _st_lg.session_state.get("fb7_sudo_logo_scale")
+                or _scale_pct
+            )
+        except Exception:
+            pass
+
+        if "Tắt logo" in _pos_choice:
+            return clip
+
+        _logo_p = _P(__file__).resolve().parent / "brand_logo_sudo_clean.png"
+        if not _logo_p.exists():
+            return clip
+
+        vw, vh = int(clip.w), int(clip.h)
+        target_w = max(54, int(vw * (_scale_pct / 100.0)))
+        im = _PILImage.open(_logo_p).convert("RGBA").resize((target_w, target_w), _PILImage.LANCZOS)
+
+        margin_x = max(18, int(vw * 0.032))
+        margin_y = max(24, int(vh * 0.032))
+        if "Góc dưới bên trái" in _pos_choice:
+            pos_xy = (margin_x, vh - target_w - margin_y)
+        elif "Góc trên bên phải" in _pos_choice:
+            pos_xy = (vw - target_w - margin_x, margin_y)
+        elif "Góc trên bên trái" in _pos_choice:
+            pos_xy = (margin_x, margin_y)
+        else:
+            pos_xy = (vw - target_w - margin_x, vh - target_w - margin_y)
+
+        logo_clip = _ImgClip(_np.array(im)).set_duration(clip.duration).set_position(pos_xy)
+        return _CompClip([clip, logo_clip], size=(vw, vh)).set_duration(clip.duration)
+    except Exception:
+        return clip
+
+
 def remix_videos_auto(
     video_paths: list[Path],
     new_subs: list[str],
@@ -1331,6 +1384,7 @@ def remix_videos_auto(
             enc_preset = "faster" if is_1080p else "veryfast"
 
             out_mp4.parent.mkdir(parents=True, exist_ok=True)
+            final_clip = _apply_sudo_brand_logo(final_clip)
             final_clip.write_videofile(
                 str(out_mp4),
                 fps=30,
