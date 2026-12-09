@@ -11,6 +11,8 @@ if hasattr(_time_tz, "tzset"):
     except Exception:
         pass
 VN_TZ = _tz_tz(_td_tz(hours=7))
+
+
 def now_vn() -> _dt_tz:
     return _dt_tz.now(VN_TZ)
 # _END_VN_TZ_BOOTSTRAP_
@@ -58,6 +60,9 @@ from studio_all_in_one.preset_manager import (
     set_default_preset_name,
 )
 from studio_all_in_one.video_remix_aio import (
+
+    
+
     COLOR_PRESETS,
     RESOLUTION_PRESETS,
     REWRITE_STYLES,
@@ -88,6 +93,50 @@ v_labels = get_voice_labels()
 
 def _safe_choice(val, options: list, fallback_idx: int = 0):
     return val if val in options else options[fallback_idx]
+
+
+def _resolve_and_render_bgm_preview(selected_val, fallback_path=None):
+    """Tim dung file nhac nen theo bai dang chon va ep trinh duyet nap lai audio moi khi doi bai."""
+    if not selected_val or str(selected_val).strip() in ("", "None", "Không dùng nhạc nền", "Tắt nhạc nền"):
+        return
+    raw_s = str(selected_val).strip()
+    clean_name = raw_s.split(" | ")[0].strip()
+
+    cand_paths = []
+    if fallback_path:
+        cand_paths.append(Path(str(fallback_path)))
+    cand_paths.extend([
+        Path(raw_s),
+        Path(clean_name),
+        Path("data/bgm_library") / clean_name,
+        Path("data/bgm") / clean_name,
+        Path("bgm_library") / clean_name,
+        Path("uploads/bgm") / clean_name,
+    ])
+
+    target_file = None
+    for cp in cand_paths:
+        try:
+            if cp.exists() and cp.is_file() and cp.stat().st_size > 1000:
+                target_file = cp
+                break
+        except Exception:
+            continue
+
+    if target_file is None:
+        for base_d in [Path("data"), Path("uploads")]:
+            if base_d.exists():
+                for found in base_d.rglob(Path(clean_name).name):
+                    if found.is_file() and found.stat().st_size > 1000:
+                        target_file = found
+                        break
+            if target_file is not None:
+                break
+
+    if target_file is not None:
+        with st.container():
+            st.caption(f"🎵 Đang nghe thử: **{target_file.name}**")
+            st.audio(target_file.read_bytes(), format="audio/mp3")
 
 
 def _apply_preset_to_state(data: dict) -> None:
@@ -548,11 +597,8 @@ with t_voice:
             if st.session_state.get("rmx_bgm_local_name") not in local_names:
                 st.session_state["rmx_bgm_local_name"] = local_names[0]
             pick_name = st.selectbox("Chọn bài nhạc", local_names, key="rmx_bgm_local_name")
-            # _DIRECT_BGM_AUDIO_BOX_
-            if pick_name and str(pick_name) not in ('Không dùng nhạc nền', 'None', ''):
-                _cand_bgm = Path(str(pick_name)) if Path(str(pick_name)).exists() else (Path('data/bgm_library') / str(pick_name))
-                if _cand_bgm.exists() and _cand_bgm.is_file():
-                    st.audio(str(_cand_bgm))
+            # _DYNAMIC_BGM_PREVIEW_V2_
+            _resolve_and_render_bgm_preview(pick_name, locals().get('_preview_bgm_path'))
             with st.expander("🎵 Kho nhạc nền & Tự động tải 30 bản TikTok Remix trend (≤ 60 giây)", expanded=True):
                 from studio_all_in_one.tiktok_bgm_fetcher import BGM_DIR as _TT_BGM_DIR, fetch_tiktok_remix_bgm_batch
                 _TT_BGM_DIR.mkdir(parents=True, exist_ok=True)
@@ -603,6 +649,8 @@ with t_voice:
     elif bgm_source == "Tìm CC0 (Freesound API)":
         fc1, fc2, fc3 = st.columns([2, 2, 1])
         mood_pick = fc1.selectbox("Gợi ý mood review", list(BGM_MOOD_PRESETS.keys()))
+        # _DYNAMIC_BGM_PREVIEW_V2_
+        _resolve_and_render_bgm_preview(mood_pick, locals().get('_preview_bgm_path'))
         fs_query = fc2.text_input("Hoặc nhập từ khóa", value=BGM_MOOD_PRESETS[mood_pick])
         if fc3.button("🔍 Tìm nhạc", use_container_width=True):
             try:
