@@ -20,23 +20,51 @@ def now_vn() -> datetime:
     return datetime.now(VN_TZ)
 
 
+def _has_real_video_stream(p: Path) -> bool:
+    try:
+        # Kiem tra nhanh header file: file MP3 thuong bat dau bang ID3 hoac sync frame 0xFF 0xFB/0xF3/0xF2
+        with p.open("rb") as f:
+            head = f.read(16)
+        if head.startswith(b"ID3") or (len(head) >= 2 and head[0] == 0xFF and (head[1] & 0xE0) == 0xE0):
+            return False
+        if b"ftyp" not in head and p.suffix.lower() == ".mp4":
+            return False
+        import subprocess
+        try:
+            import imageio_ffmpeg
+            ff_exe = imageio_ffmpeg.get_ffmpeg_exe()
+        except Exception:
+            ff_exe = "ffmpeg"
+        proc = subprocess.run(
+            [ff_exe, "-hide_banner", "-i", str(p)],
+            capture_output=True,
+            text=True,
+            timeout=6,
+        )
+        info = (proc.stderr or "") + (proc.stdout or "")
+        return "Video:" in info
+    except Exception:
+        return p.stat().st_size > 400_000
+
+
 def is_valid_video_file(p: Path) -> bool:
     try:
         if not p.exists() or not p.is_file():
             return False
         if p.suffix.lower() not in VIDEO_EXTS:
             return False
-        if p.stat().st_size < 30_000:
+        if p.stat().st_size < 250_000:
             return False
         parts_lower = {part.lower() for part in p.parts}
         if parts_lower & AUDIO_OR_TEMP_DIRS:
             return False
         name_low = p.name.lower()
-        if name_low.startswith(("bgm_", "tts_", "voice_", "audio_", "trimmed_")):
+        if any(tok in name_low for tok in ("bgm", "tts", "voice", "audio", "trimmed_", "mp3", "sound", "music")):
             return False
-        return True
+        return _has_real_video_stream(p)
     except Exception:
         return False
+
 
 
 def _load_json(path: Path, default: Any) -> Any:
