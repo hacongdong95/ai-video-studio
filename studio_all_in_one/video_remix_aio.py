@@ -1486,7 +1486,7 @@ Trả về DUY NHẤT JSON hợp lệ theo mẫu sau (không markdown):
     }
 
 def ai_sort_video_clips_order(video_paths: list[Path], gemini_api_key: str, product_hint: str = "") -> list[Path]:
-    """AI xem khung hinh dai dien cua tung clip ngan de tu xep clip nao len truoc (Hook), clip nao o giua va cuoi."""
+    """AI Vision phan tich 2 khung hinh (25% & 65%) cua tung clip de xep dung mach: Hook -> Mo san pham -> Test -> Ket qua."""
     if len(video_paths) <= 1 or not (gemini_api_key or "").strip():
         return video_paths
     try:
@@ -1494,34 +1494,50 @@ def ai_sort_video_clips_order(video_paths: list[Path], gemini_api_key: str, prod
         media_thumbs: list[tuple[bytes, str]] = []
         valid_indices: list[int] = []
         for idx_v, vp in enumerate(video_paths[:8]):
-            thumb_p = vp.parent / f"_ai_sort_thumb_{idx_v}.jpg"
-            cmd = [
-                "ffmpeg", "-y", "-ss", "0.6", "-i", str(vp),
-                "-frames:v", "1", "-vf", "scale=360:-2", "-q:v", "5", str(thumb_p)
-            ]
-            subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=12)
-            if thumb_p.exists() and thumb_p.stat().st_size > 200:
-                media_thumbs.append((thumb_p.read_bytes(), "image/jpeg"))
+            dur_sec = 2.0
+            try:
+                pr = subprocess.run(
+                    ["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "default=noprint_wrappers=1:nokey=1", str(vp)],
+                    capture_output=True, text=True, timeout=8
+                )
+                if pr.stdout.strip():
+                    dur_sec = max(0.8, float(pr.stdout.strip()))
+            except Exception:
+                pass
+
+            got_any = False
+            for ratio_t, tag_t in [(0.25, "a"), (0.65, "b")]:
+                ts = round(dur_sec * ratio_t, 2)
+                thumb_p = vp.parent / f"_ai_sort_{idx_v}_{tag_t}.jpg"
+                cmd = [
+                    "ffmpeg", "-y", "-ss", str(ts), "-i", str(vp),
+                    "-frames:v", "1", "-vf", "scale=360:-2", "-q:v", "5", str(thumb_p)
+                ]
+                subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=12)
+                if thumb_p.exists() and thumb_p.stat().st_size > 200:
+                    media_thumbs.append((thumb_p.read_bytes(), "image/jpeg"))
+                    got_any = True
+            if got_any:
                 valid_indices.append(idx_v)
 
-        if len(media_thumbs) <= 1:
+        if len(valid_indices) <= 1:
             return video_paths
 
-        hint_txt = f"Ngữ cảnh sản phẩm/kênh: {product_hint}." if product_hint.strip() else ""
-        prompt_sort = f"""Tôi tải lên {len(media_thumbs)} video ngắn đánh số từ 0 đến {len(media_thumbs)-1} (ảnh đính kèm theo đúng thứ tự 0..{len(media_thumbs)-1}).
+        hint_txt = f"Thông tin sản phẩm / nội dung sub: {product_hint}." if product_hint.strip() else ""
+        prompt_sort = f"""Tôi tải lên {len(valid_indices)} clip video ngắn (đánh số từ 0 đến {len(valid_indices)-1}). Mỗi clip có 1-2 ảnh chụp nhanh theo đúng thứ tự từ clip 0 đến clip {len(valid_indices)-1}.
 {hint_txt}
-Hãy phân tích nội dung từng khung hình và sắp xếp lại thứ tự phát sao cho cuốn hút nhất chuẩn Reels/TikTok:
-- Đưa clip ấn tượng nhất, cận cảnh vấn đề hoặc bắt mắt nhất lên đầu (vị trí 1) để làm Hook giữ chân 3 giây đầu.
-- Các clip ở giữa là quá trình sử dụng, thử nghiệm, chi tiết sản phẩm.
-- Clip cuối cùng là thành quả sạch đẹp, tổng thể hoặc kêu gọi chốt đơn.
+Hãy quan sát hành động trong từng clip và sắp xếp lại thứ tự phát hợp lý nhất theo mạch review sản phẩm thực tế:
+1. Clip đầu tiên (Vị trí 1): Cảnh ấn tượng / vấn đề cần giải quyết hoặc giới thiệu tổng quan sản phẩm (Hook thu hút ngay 3 giây đầu).
+2. Các clip tiếp theo (Giai đoạn mở & chuẩn bị): Cảnh mở hộp, bóc tem, lấy sản phẩm ra hoặc cầm trên tay giới thiệu chi tiết.
+3. Các clip giữa (Giai đoạn test sản phẩm): Cảnh trực tiếp sử dụng, thao tác, thử nghiệm công dụng thực tế của sản phẩm.
+4. Clip cuối cùng (Kết quả & chốt đơn): Cảnh thành quả sau khi dùng (sạch đẹp, hiệu quả rõ rệt) hoặc tổng kết sản phẩm.
 
-Trả về DUY NHẤT JSON hợp lệ dạng: {{"order": [0, 2, 1]}} (chứa đầy đủ các chỉ số từ 0 đến {len(media_thumbs)-1}, không lặp)."""
+Trả về DUY NHẤT JSON hợp lệ dạng: {{"order": [1, 0, 2]}} (chứa đầy đủ các chỉ số từ 0 đến {len(valid_indices)-1}, không lặp)."""
 
         raw_ord = _call_gemini_multimodal_rest(gemini_api_key, prompt_sort, media_items=media_thumbs)
         raw_ord = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw_ord, flags=re.IGNORECASE | re.DOTALL).strip()
         parsed = json.loads(raw_ord)
         ord_list = [int(x) for x in (parsed.get("order") or []) if isinstance(x, (int, str)) and str(x).isdigit()]
-        # Loc hop le va bo sung cac index con thieu
         seen = set()
         clean_ord: list[int] = []
         for o_i in ord_list:
@@ -1534,3 +1550,4 @@ Trả về DUY NHẤT JSON hợp lệ dạng: {{"order": [0, 2, 1]}} (chứa đ�
         return [video_paths[i] for i in clean_ord]
     except Exception:
         return video_paths
+
