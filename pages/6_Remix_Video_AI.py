@@ -922,7 +922,7 @@ if run_auto_all:
                 w = Path(td)
                 v_paths = _save_uploaded_videos(uploaded_videos, w, prefix="auto")
                 if len(v_paths) > 1 and gem_key:
-                    v_paths = ai_sort_video_clips_order(v_paths, gem_key, product_hint=str(st.session_state.get("rmx_prod_brief_input", "")))
+                    v_paths = ai_sort_video_clips_order(v_paths, gem_key, product_hint=str(st.session_state.get('rmx_prod_brief_input', '')))
                 aud_mp3 = extract_combined_audio_mp3(v_paths, w / "combined.mp3", max_sec=90)
                 result = run_with_smooth_progress(_run_gemini_rewrite, aud_mp3, gem_key, style_pick, num_segs, extra_note, similarity_pct, channel_slogan, label="1/2 Đang tách tiếng gốc & nhờ Gemini tạo sub + caption mới...", est_sec=18.0)
                 st.session_state["remix_ai_data"] = result
@@ -947,7 +947,7 @@ if run_sub_only:
                 w = Path(td)
                 v_paths = _save_uploaded_videos(uploaded_videos, w, prefix="scan")
                 if len(v_paths) > 1 and gem_key:
-                    v_paths = ai_sort_video_clips_order(v_paths, gem_key, product_hint=str(st.session_state.get("rmx_prod_brief_input", "")))
+                    v_paths = ai_sort_video_clips_order(v_paths, gem_key, product_hint=str(st.session_state.get('rmx_prod_brief_input', '')))
                 aud_mp3 = extract_combined_audio_mp3(v_paths, w / "combined.mp3", max_sec=90)
                 result = _run_gemini_rewrite(aud_mp3, gem_key, style_pick, num_segs, extra_note, similarity_pct, channel_slogan)
         st.session_state["remix_ai_data"] = result
@@ -988,7 +988,7 @@ with st.expander("✏️ Xem / Sửa sub từng phân cảnh (đã tự điền 
                     _td = Path(tempfile.mkdtemp(prefix="remix_build_"))
                     _vp = _save_uploaded_videos(_u_vids, _td, prefix="src")
                     if len(_vp) > 1 and gem_key:
-                        _vp = ai_sort_video_clips_order(_vp, gem_key, product_hint=str(st.session_state.get("rmx_prod_brief_input", "")))
+                        _vp = ai_sort_video_clips_order(_vp, gem_key, product_hint=str(st.session_state.get('rmx_prod_brief_input', '')))
                     return _render_remix(_vp, _f_subs, _td)
                 out_file = run_with_smooth_progress(
                     _job_rebuild_keep_sub,

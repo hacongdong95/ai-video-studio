@@ -1,3 +1,15 @@
+
+def _apply_gemini_logo_crop(vf_chain: str) -> str:
+    import os
+    if os.environ.get("AIO_CROP_GEMINI_LOGO", "1") != "1":
+        return vf_chain
+    crop_filter = "crop=iw*0.92:ih*0.92:iw*0.02:ih*0.02,scale=1080:1920:flags=lanczos"
+    if not vf_chain:
+        return crop_filter
+    if "crop=iw*0.92" in vf_chain:
+        return vf_chain
+    return f"{crop_filter},{vf_chain}"
+
 import asyncio
 import re
 import subprocess
