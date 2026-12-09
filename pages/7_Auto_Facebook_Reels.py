@@ -7,6 +7,11 @@ from pathlib import Path
 from urllib.parse import quote
 
 import streamlit as st
+# _GUARD_BOOL_FB7_
+for _ck in ['fb7_burn_sub', 'fb7_chunk_sub', 'fb7_cover_old_sub', 'fb7_mirror', 'fb7_save_p_def', 'fb7_sharpen', 'fb7_sub_bg_on', 'fb7_sub_bold', 'fb7_sub_shadow', 'fb7_sub_upper', 'fb7_tts_chk', 'fb7_use_scene_detect', 'fb7_zoom']:
+    if _ck in st.session_state and not isinstance(st.session_state[_ck], bool):
+        st.session_state[_ck] = bool(st.session_state[_ck]) if isinstance(st.session_state[_ck], (int, float)) else True
+
 from studio_all_in_one.bg_worker import run_with_smooth_progress
 
 ROOT_DIR = Path(__file__).resolve().parent.parent

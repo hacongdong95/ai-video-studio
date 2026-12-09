@@ -5,6 +5,11 @@ from pathlib import Path
 from urllib.parse import quote
 
 import streamlit as st
+# _GUARD_BOOL_RMX_
+for _ck in ['rmx_burn_sub', 'rmx_chunk_sub', 'rmx_cover_old_sub', 'rmx_crop_gemini_logo', 'rmx_mirror', 'rmx_sharpen', 'rmx_sub_bg_on', 'rmx_sub_bold', 'rmx_sub_shadow', 'rmx_sub_upper', 'rmx_tts_chk', 'rmx_use_scene_detect', 'rmx_zoom']:
+    if _ck in st.session_state and not isinstance(st.session_state[_ck], bool):
+        st.session_state[_ck] = bool(st.session_state[_ck]) if isinstance(st.session_state[_ck], (int, float)) else True
+
 from studio_all_in_one.bg_worker import run_with_smooth_progress
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
