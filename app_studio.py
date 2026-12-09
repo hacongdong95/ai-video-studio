@@ -1208,6 +1208,16 @@ with tab_media:
             )
             if avatar_media_up is not None:
                 if Path(avatar_media_up.name).suffix.lower() in (".mp4", ".mov"):
+                    # _AUTO_SYNC_TO_TAB8_
+                    try:
+                        from studio_all_in_one.shopee_video_scheduler import auto_register_exported_video as _reg_tab8
+                        _t8_title = str(st.session_state.get('rmx_hook_title') or st.session_state.get('fb7_hook_title') or st.session_state.get('hook_title') or st.session_state.get('video_title') or '').strip()
+                        _t8_cap = str(st.session_state.get('rmx_caption') or st.session_state.get('fb7_caption') or st.session_state.get('fb7_post_caption') or st.session_state.get('post_caption') or st.session_state.get('caption_text') or st.session_state.get('script_input') or '').strip()
+                        _t8_prod = str(st.session_state.get('rmx_product_name') or st.session_state.get('fb7_product_name') or st.session_state.get('product_name') or st.session_state.get('affiliate_product') or '').strip()
+                        if isinstance((avatar_media_up), (str, Path)):
+                            _reg_tab8((avatar_media_up), title=_t8_title, caption=_t8_cap, product_ref=_t8_prod, source_tab='Affiliate Studio Pro')
+                    except Exception:
+                        pass
                     st.video(avatar_media_up)
                 else:
                     st.image(avatar_media_up, width=220, caption="Ảnh mẫu đầu vào")
@@ -1646,6 +1656,16 @@ if st.button("🚀 Bắt đầu tạo Video Hoàn Chỉnh", type="primary"):
     for i, fpath in enumerate(generated_files):
         with preview_cols[i % len(preview_cols)]:
             st.markdown(f"**Biến thể {i + 1}** (`{fpath.name}`)")
+            # _AUTO_SYNC_TO_TAB8_
+            try:
+                from studio_all_in_one.shopee_video_scheduler import auto_register_exported_video as _reg_tab8
+                _t8_title = str(st.session_state.get('rmx_hook_title') or st.session_state.get('fb7_hook_title') or st.session_state.get('hook_title') or st.session_state.get('video_title') or '').strip()
+                _t8_cap = str(st.session_state.get('rmx_caption') or st.session_state.get('fb7_caption') or st.session_state.get('fb7_post_caption') or st.session_state.get('post_caption') or st.session_state.get('caption_text') or st.session_state.get('script_input') or '').strip()
+                _t8_prod = str(st.session_state.get('rmx_product_name') or st.session_state.get('fb7_product_name') or st.session_state.get('product_name') or st.session_state.get('affiliate_product') or '').strip()
+                if isinstance((str(fpath)), (str, Path)):
+                    _reg_tab8((str(fpath)), title=_t8_title, caption=_t8_cap, product_ref=_t8_prod, source_tab='Affiliate Studio Pro')
+            except Exception:
+                pass
             st.video(str(fpath))
             st.download_button(
                 f"⬇️ Tải biến thể {i + 1}",

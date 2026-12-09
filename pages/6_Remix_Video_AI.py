@@ -1374,6 +1374,16 @@ if last_mp4 and Path(last_mp4).exists():
     st.markdown("---")
     st.subheader("🎥 Video mới đã xuất")
     data_b = Path(last_mp4).read_bytes()
+    # _AUTO_SYNC_TO_TAB8_
+    try:
+        from studio_all_in_one.shopee_video_scheduler import auto_register_exported_video as _reg_tab8
+        _t8_title = str(st.session_state.get('rmx_hook_title') or st.session_state.get('fb7_hook_title') or st.session_state.get('hook_title') or st.session_state.get('video_title') or '').strip()
+        _t8_cap = str(st.session_state.get('rmx_caption') or st.session_state.get('fb7_caption') or st.session_state.get('fb7_post_caption') or st.session_state.get('post_caption') or st.session_state.get('caption_text') or st.session_state.get('script_input') or '').strip()
+        _t8_prod = str(st.session_state.get('rmx_product_name') or st.session_state.get('fb7_product_name') or st.session_state.get('product_name') or st.session_state.get('affiliate_product') or '').strip()
+        if isinstance((data_b), (str, Path)):
+            _reg_tab8((data_b), title=_t8_title, caption=_t8_cap, product_ref=_t8_prod, source_tab='Tab 6: Remix Video AI')
+    except Exception:
+        pass
     st.video(data_b)
     st.download_button(
         "⬇️ Tải video mới (.mp4)",
