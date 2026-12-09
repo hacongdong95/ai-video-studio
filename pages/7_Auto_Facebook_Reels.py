@@ -1248,9 +1248,6 @@ with st.expander("👁️ Xem trước bố cục Sub & Watermark (9:16) trướ
     # _CONFIRMED_BGM_HOOK_V4_
     _c_bgm = st.session_state.get('_confirmed_bgm_path') or st.session_state.get('_active_trimmed_bgm_path') or st.session_state.get('_selected_bgm_file_path') or ''
     if _c_bgm and Path(str(_c_bgm)).exists():
-        for _pk in ['_active_trimmed_bgm_path', '_confirmed_bgm_path', '_selected_bgm_file_path', '_unified_bgm_pick', 'fb7_bgm_local_name', 'fb7_selected_warehouse_bgm', '_confirmed_bgm_path', '_active_trimmed_bgm_path', '_selected_bgm_file_path']:
-            if _pk in st.session_state:
-                st.session_state[_pk] = str(_c_bgm)
         for _bn in ('_preview_bgm_path', 'bgm_path', 'selected_bgm_path', 'bgm_file', 'music_path', 'audio_bg_path', 'chosen_bgm'):
             if _bn in locals(): locals()[_bn] = str(_c_bgm)
     prev_bytes = render_style_preview_png(
@@ -1533,9 +1530,6 @@ def _render_detail_fb_jobs_fragment() -> None:
 # _CONFIRMED_BGM_HOOK_V4_
 _c_bgm = st.session_state.get('_confirmed_bgm_path') or st.session_state.get('_active_trimmed_bgm_path') or st.session_state.get('_selected_bgm_file_path') or ''
 if _c_bgm and Path(str(_c_bgm)).exists():
-    for _pk in ['_active_trimmed_bgm_path', '_confirmed_bgm_path', '_selected_bgm_file_path', '_unified_bgm_pick', 'fb7_bgm_local_name', 'fb7_selected_warehouse_bgm', '_confirmed_bgm_path', '_active_trimmed_bgm_path', '_selected_bgm_file_path']:
-        if _pk in st.session_state:
-            st.session_state[_pk] = str(_c_bgm)
     for _bn in ('_preview_bgm_path', 'bgm_path', 'selected_bgm_path', 'bgm_file', 'music_path', 'audio_bg_path', 'chosen_bgm'):
         if _bn in locals(): locals()[_bn] = str(_c_bgm)
 _render_detail_fb_jobs_fragment()
