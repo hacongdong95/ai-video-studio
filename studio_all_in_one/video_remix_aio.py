@@ -1616,3 +1616,81 @@ Trả về DUY NHẤT JSON hợp lệ dạng: {{"order": [1, 0, 2]}} (chứa đ�
     except Exception:
         return video_paths
 
+
+# _SUDO_FFMPEG_OVERLAY_HELPER_
+def apply_sudo_logo_ffmpeg(video_path, pos_choice: str = "", scale_pct: int = 0):
+    try:
+        from pathlib import Path as _P
+        import shutil as _sh, subprocess as _sp
+        vp = _P(str(video_path))
+        if not vp.exists() or vp.suffix.lower() != ".mp4":
+            return video_path
+
+        try:
+            import streamlit as _st_lg
+            if not pos_choice:
+                pos_choice = str(
+                    _st_lg.session_state.get("rmx_sudo_logo_pos")
+                    or _st_lg.session_state.get("fb7_sudo_logo_pos")
+                    or "Góc dưới bên phải (Mặc định)"
+                )
+            if not scale_pct:
+                scale_pct = int(
+                    _st_lg.session_state.get("rmx_sudo_logo_scale")
+                    or _st_lg.session_state.get("fb7_sudo_logo_scale")
+                    or 13
+                )
+        except Exception:
+            pos_choice = pos_choice or "Góc dưới bên phải (Mặc định)"
+            scale_pct = scale_pct or 13
+
+        if "Tắt logo" in pos_choice:
+            return video_path
+
+        logo_p = _P(__file__).resolve().parent / "brand_logo_sudo_clean.png"
+        if not logo_p.exists():
+            return video_path
+
+        try:
+            import imageio_ffmpeg
+            ff_exe = imageio_ffmpeg.get_ffmpeg_exe()
+        except Exception:
+            ff_exe = "ffmpeg"
+
+        frac = max(0.08, min(0.24, float(scale_pct) / 100.0))
+        if "Góc dưới bên trái" in pos_choice:
+            xy_expr = "x=main_w*0.035:y=main_h-overlay_h-main_h*0.045"
+        elif "Góc trên bên phải" in pos_choice:
+            xy_expr = "x=main_w-overlay_w-main_w*0.035:y=main_h*0.04"
+        elif "Góc trên bên trái" in pos_choice:
+            xy_expr = "x=main_w*0.035:y=main_h*0.04"
+        else:
+            # Mac dinh: Goc duoi ben phai
+            xy_expr = "x=main_w-overlay_w-main_w*0.035:y=main_h-overlay_h-main_h*0.045"
+
+        tmp_out = vp.with_name(vp.stem + "_sudo_branded.mp4")
+        filter_str = (
+            f"[1:v][0:v]scale2ref=w=main_w*{frac:.3f}:h=ow/mdar[lg][base];"
+            f"[base][lg]overlay={xy_expr}:format=auto[vout]"
+        )
+        cmd = [
+            ff_exe, "-y", "-hide_banner", "-loglevel", "error",
+            "-i", str(vp),
+            "-i", str(logo_p),
+            "-filter_complex", filter_str,
+            "-map", "[vout]",
+            "-map", "0:a?",
+            "-c:v", "libx264", "-preset", "veryfast", "-crf", "21",
+            "-c:a", "copy",
+            "-movflags", "+faststart",
+            str(tmp_out),
+        ]
+        res = _sp.run(cmd, capture_output=True, text=True, timeout=180)
+        if res.returncode == 0 and tmp_out.exists() and tmp_out.stat().st_size > 20_000:
+            _sh.move(str(tmp_out), str(vp))
+        elif tmp_out.exists():
+            tmp_out.unlink(missing_ok=True)
+    except Exception:
+        pass
+    return video_path
+# _END_SUDO_FFMPEG_OVERLAY_
