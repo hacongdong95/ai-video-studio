@@ -2012,3 +2012,47 @@ try:
                 )
 except Exception:
     pass
+
+# _FB7_SUB_WM_LOGO_POSTFX_
+try:
+    with st.expander("✨ Phụ đề (Sub), Watermark & Logo Sudo tự động khi xuất Reels", expanded=True):
+        _fx1, _fx2, _fx3 = st.columns([1, 1, 1.4])
+        with _fx1:
+            _fb7_en_sub = st.checkbox("Chèn Phụ đề cứng (Sub)", value=True, key="fb7_enable_sub")
+        with _fx2:
+            _fb7_en_wm = st.checkbox("Chèn Watermark mờ", value=True, key="fb7_enable_wm")
+        with _fx3:
+            _fb7_wm_txt = st.text_input("Nội dung Watermark", value="@SudoStore", key="fb7_wm_text")
+
+    # Tu dong ap dung Sub + Watermark + Logo cho file video moi nhat cua Tab 7 neu chua xu ly
+    _cand_vids = []
+    for _vk in ("fb7_last_rendered_mp4", "fb7_video_path", "reels_video_path", "out_video_path"):
+        _vv = st.session_state.get(_vk)
+        if _vv and Path(str(_vv)).exists():
+            _cand_vids.append(Path(str(_vv)))
+    for _dir_c in (Path("output"), Path("shared_videos")):
+        if _dir_c.exists():
+            _mp4s = sorted(_dir_c.glob("fbreel_*.mp4"), key=lambda x: x.stat().st_mtime, reverse=True)
+            if _mp4s:
+                _cand_vids.append(_mp4s[0])
+    if _cand_vids:
+        _target_v = _cand_vids[0]
+        _fx_sig = f"_fb7_postfx_done_{_target_v.name}_{_target_v.stat().st_mtime_ns}"
+        if not st.session_state.get(_fx_sig):
+            _script_guess = ""
+            for _sk, _sv in st.session_state.items():
+                if any(w in _sk.lower() for w in ("script", "kich_ban", "noi_dung", "tts_text", "voice_text", "caption")) and isinstance(_sv, str) and len(_sv.strip()) > 12:
+                    _script_guess = _sv.strip()
+                    break
+            from studio_all_in_one.reels_postfx import apply_reels_sub_watermark_logo as _run_postfx
+            _run_postfx(
+                str(_target_v),
+                script_text=_script_guess,
+                watermark_text=str(st.session_state.get("fb7_wm_text", "@SudoStore")),
+                enable_sub=bool(st.session_state.get("fb7_enable_sub", True)),
+                enable_watermark=bool(st.session_state.get("fb7_enable_wm", True)),
+                enable_logo=True,
+            )
+            st.session_state[_fx_sig] = True
+except Exception:
+    pass
