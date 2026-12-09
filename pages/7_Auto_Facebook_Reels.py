@@ -1459,9 +1459,84 @@ if hist:
             )
 
 
+def _detect_bgm_climax_window(audio_path: Path, window_sec: float = 45.0) -> tuple[float, float, float]:
+    """Quet nang luong am thanh (RMS) bang ffmpeg de tim doan cao trao/soi dong nhat trong bai nhac."""
+    import subprocess
+    dur = 60.0
+    try:
+        pr = subprocess.run(
+            ["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "default=noprint_wrappers=1:nokey=1", str(audio_path)],
+            capture_output=True, text=True, timeout=8
+        )
+        if pr.stdout.strip():
+            dur = max(5.0, float(pr.stdout.strip()))
+    except Exception:
+        pass
+
+    win = min(float(window_sec), dur)
+    if dur <= win + 1.0:
+        return 0.0, round(dur, 1), round(dur, 1)
+
+    best_start = round(min(dur * 0.28, max(0.0, dur - win)), 1)
+    try:
+        # Lay muc am luong RMS moi 2 giay bang astats
+        cmd = [
+            "ffmpeg", "-i", str(audio_path),
+            "-af", "asetnsamples=n=44100:p=0,astats=metadata=1:reset=1,ametadata=print:key=lavfi.astats.Overall.RMS_level",
+            "-f", "null", "-"
+        ]
+        res = subprocess.run(cmd, capture_output=True, text=True, timeout=15)
+        rms_vals = []
+        for line in (res.stderr or "").splitlines():
+            if "RMS_level=" in line:
+                val_s = line.split("RMS_level=")[-1].strip()
+                try:
+                    v = float(val_s)
+                    rms_vals.append(v if v > -90.0 else -90.0)
+                except Exception:
+                    pass
+        w_int = max(1, int(round(win)))
+        if len(rms_vals) > w_int:
+            best_score = -1e9
+            for idx_s in range(0, len(rms_vals) - w_int + 1):
+                # Uu tien doan co nang luong cao va khong nam sat giay 0 (doan dao dau)
+                slice_avg = sum(rms_vals[idx_s : idx_s + w_int]) / w_int
+                if idx_s >= 5:
+                    slice_avg += 0.8
+                if slice_avg > best_score:
+                    best_score = slice_avg
+                    best_start = float(idx_s)
+    except Exception:
+        pass
+
+    best_end = round(min(dur, best_start + win), 1)
+    return round(best_start, 1), best_end, round(dur, 1)
+
+
+def _slice_bgm_clip_for_preview(audio_path: Path, start_sec: float, end_sec: float) -> Path:
+    """Cat nhanh doan nhac tu start_sec den end_sec de nghe thu va dung khi ghep video."""
+    import subprocess
+    import hashlib
+    s_val = max(0.0, float(start_sec))
+    e_val = max(s_val + 1.0, float(end_sec))
+    sig = hashlib.md5(f"{audio_path.resolve()}_{s_val:.1f}_{e_val:.1f}_{audio_path.stat().st_mtime}".encode()).hexdigest()[:12]
+    out_dir = Path("data/bgm_trimmed_cache")
+    out_dir.mkdir(parents=True, exist_ok=True)
+    out_mp3 = out_dir / f"trim_{sig}.mp3"
+    if out_mp3.exists() and out_mp3.stat().st_size > 2000:
+        return out_mp3
+    cmd = [
+        "ffmpeg", "-y", "-ss", f"{s_val:.2f}", "-to", f"{e_val:.2f}",
+        "-i", str(audio_path), "-vn", "-acodec", "libmp3lame", "-q:a", "4", str(out_mp3)
+    ]
+    subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=15)
+    return out_mp3 if (out_mp3.exists() and out_mp3.stat().st_size > 2000) else audio_path
+
+
 def _resolve_and_render_bgm_preview(selected_val, fallback_path=None):
-    """Tim dung file nhac nen theo bai dang chon va ep trinh duyet nap lai audio moi khi doi bai."""
+    """Hien trinh chon doan cao trao / cat khoang thoi gian nhac nen va nghe thu dung khuc da cat."""
     if not selected_val or str(selected_val).strip() in ("", "None", "Không dùng nhạc nền", "Tắt nhạc nền"):
+        st.session_state.pop("_active_trimmed_bgm_path", None)
         return
     raw_s = str(selected_val).strip()
     clean_name = raw_s.split(" | ")[0].strip()
@@ -1497,7 +1572,56 @@ def _resolve_and_render_bgm_preview(selected_val, fallback_path=None):
             if target_file is not None:
                 break
 
-    if target_file is not None:
-        with st.container():
-            st.caption(f"🎵 Đang nghe thử: **{target_file.name}**")
-            st.audio(target_file.read_bytes(), format="audio/mp3")
+    if target_file is None:
+        return
+
+    import hashlib
+    track_uid = hashlib.md5(str(target_file.resolve()).encode()).hexdigest()[:10]
+    range_key = f"bgm_trim_range_{track_uid}"
+
+    # Lay tong thoi luong bai nhac (cache theo track_uid de khong goi ffprobe nhieu lan)
+    dur_key = f"bgm_total_dur_{track_uid}"
+    if dur_key not in st.session_state:
+        _, _, total_d = _detect_bgm_climax_window(target_file, window_sec=45.0)
+        st.session_state[dur_key] = max(5.0, float(total_d))
+    total_dur = float(st.session_state[dur_key])
+
+    if range_key not in st.session_state:
+        st.session_state[range_key] = (0.0, min(60.0, total_dur))
+
+    with st.container():
+        c_title, c_climax = st.columns([2.2, 1.3])
+        with c_title:
+            st.caption(f"🎵 Bài đang chọn: **{target_file.name}** *(Tổng: {int(total_dur)}s)*")
+        with c_climax:
+            if st.button("🔥 Tự tìm đoạn cao trào", key=f"btn_climax_{track_uid}", use_container_width=True):
+                c_start, c_end, _ = _detect_bgm_climax_window(target_file, window_sec=min(45.0, total_dur))
+                st.session_state[range_key] = (c_start, c_end)
+                st.rerun()
+
+        cur_s, cur_e = st.session_state[range_key]
+        cur_s = max(0.0, min(float(cur_s), max(0.0, total_dur - 1.0)))
+        cur_e = max(cur_s + 1.0, min(float(cur_e), total_dur))
+
+        sel_s, sel_e = st.slider(
+            "✂️ Chọn khoảng thời gian nhạc muốn lấy (giây):",
+            min_value=0.0,
+            max_value=float(round(total_dur, 1)),
+            value=(float(round(cur_s, 1)), float(round(cur_e, 1))),
+            step=0.5,
+            key=f"slider_{range_key}",
+            help="Kéo 2 đầu để cắt đúng đoạn hay / điệp khúc (ví dụ 30s - 60s). Video xuất ra sẽ dùng đúng đoạn nhạc này.",
+        )
+        st.session_state[range_key] = (sel_s, sel_e)
+
+        # Cat doan nhac theo khoang da chon va luu duong dan cho _render_remix
+        if sel_s <= 0.2 and sel_e >= total_dur - 0.3:
+            active_clip = target_file
+        else:
+            active_clip = _slice_bgm_clip_for_preview(target_file, sel_s, sel_e)
+
+        st.session_state["_active_trimmed_bgm_path"] = str(active_clip)
+        mm_s, ss_s = divmod(int(sel_s), 60)
+        mm_e, ss_e = divmod(int(sel_e), 60)
+        st.caption(f"🎧 Đang nghe thử đoạn cắt: **{mm_s:02d}:{ss_s:02d} → {mm_e:02d}:{ss_e:02d}** *(Thời lượng lấy: {sel_e - sel_s:.1f}s)*")
+        st.audio(active_clip.read_bytes(), format="audio/mp3")
