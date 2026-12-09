@@ -62,7 +62,12 @@ selected_video_path: Path | None = None
 
 with col_src1:
     if recent_videos:
-        labels = [f"{v.name} ({v.stat().st_size / (1024*1024):.1f} MB • {datetime.fromtimestamp(v.stat().st_mtime, VN_TZ).strftime('%d/%m %H:%M')})" for v in recent_videos]
+        def _fmt_vid_label(v: Path) -> str:
+            m = lookup_video_metadata(v)
+            tag = m.get("product_ref") or m.get("title") or ""
+            tag_str = f" — {tag[:38]}" if tag and tag.lower() != v.stem.lower() else ""
+            return f"{v.name}{tag_str} ({v.stat().st_size / (1024*1024):.1f} MB • {datetime.fromtimestamp(v.stat().st_mtime, VN_TZ).strftime('%d/%m %H:%M')})"
+        labels = [_fmt_vid_label(v) for v in recent_videos]
         idx_pick = st.selectbox("Chọn video đã xuất trên máy tính", range(len(recent_videos)), format_func=lambda i: labels[i], key="sh8_pick_existing")
         selected_video_path = recent_videos[idx_pick]
     else:
@@ -77,7 +82,7 @@ with col_src2:
         selected_video_path = save_up
         st.success(f"Đã nạp video: {up_vid.name}")
 
-_active_vid_key = str(selected_video_path) if (selected_video_path and selected_video_path.exists()) else ""
+_active_vid_key = str(selected_video_path.resolve()) if (selected_video_path and selected_video_path.exists()) else ""
 if _active_vid_key and st.session_state.get("sh8_last_loaded_vid") != _active_vid_key:
     _meta = lookup_video_metadata(selected_video_path)
     st.session_state["sh8_form_title"] = _meta.get("title", "")

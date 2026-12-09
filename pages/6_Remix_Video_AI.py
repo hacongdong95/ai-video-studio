@@ -1375,6 +1375,16 @@ if last_mp4 and Path(last_mp4).exists():
     st.subheader("🎥 Video mới đã xuất")
     data_b = Path(last_mp4).read_bytes()
     st.video(data_b)
+    # _SAVE_VIDEO_META_ONCE_
+    try:
+        if isinstance(data_b, (str, Path)) and st.session_state.get('_meta_saved_for') != str(data_b):
+            from studio_all_in_one.shopee_video_scheduler import save_video_metadata as _sv_meta
+            _m_title = str(st.session_state.get('rmx_hook_title') or st.session_state.get('rmx_hook_title') or st.session_state.get('fb7_hook_title') or '').strip()
+            _m_cap = str(st.session_state.get('rmx_caption') or st.session_state.get('rmx_post_caption') or st.session_state.get('rmx_caption') or st.session_state.get('fb7_caption') or '').strip()
+            _m_prod = str(st.session_state.get('rmx_product_name') or st.session_state.get('rmx_prod_name') or st.session_state.get('rmx_product_name') or st.session_state.get('fb7_product_name') or '').strip()
+            _sv_meta(data_b, title=_m_title, caption=_m_cap, product_ref=_m_prod, source_tab='Tab 6: Remix Video AI')
+            st.session_state['_meta_saved_for'] = str(data_b)
+    except Exception: pass
     st.download_button(
         "⬇️ Tải video mới (.mp4)",
         data=data_b,
