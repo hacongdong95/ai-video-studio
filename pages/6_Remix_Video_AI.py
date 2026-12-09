@@ -1495,3 +1495,56 @@ try:
             st.audio(str(_cur_ref))
 except Exception:
     pass
+
+# _VOICE_CLONE_AND_VOL_SINGLE_UI_
+try:
+    from studio_all_in_one.voice_cloner_studio import (
+        EXTENDED_VI_VOICES as _EXT_VOICES,
+        save_user_voice_sample as _save_v_sample,
+        get_saved_voice_sample as _get_v_sample,
+        synthesize_with_cloned_or_preset_voice as _synth_v_preview,
+    )
+    with st.expander("🎙️ Kho Giọng Đọc AI Mới & Nhân Bản Giọng Của Bạn (Voice Clone)", expanded=True):
+        _vc_c1, _vc_c2 = st.columns([1.35, 1])
+        with _vc_c1:
+            _v_labels = [v["label"] for v in _EXT_VOICES]
+            _picked_v_label = st.selectbox("Chọn phong cách giọng đọc Sub", _v_labels, index=1, key="rmx_ext_voice_style_sel")
+            _picked_v_cfg = next((v for v in _EXT_VOICES if v["label"] == _picked_v_label), _EXT_VOICES[1])
+            st.session_state["_active_ext_voice_cfg"] = _picked_v_cfg
+        with _vc_c2:
+            _tts_sub_vol = st.slider("🔊 Âm lượng giọng đọc Sub (TTS)", 0.5, 2.5, 1.35, step=0.05, key="rmx_tts_voice_vol_unique")
+            st.session_state["_active_tts_voice_vol"] = float(_tts_sub_vol)
+
+        _pv_col1, _pv_col2 = st.columns([1.2, 1.3])
+        with _pv_col1:
+            _sample_phrase = st.text_input(
+                "Câu đọc thử nghiệm",
+                value="Xin chào cả nhà, hôm nay mình review một món đồ siêu tiện lợi mà giá lại cực kỳ hời nhé!",
+                key="rmx_voice_preview_text",
+            )
+        with _pv_col2:
+            st.write("")
+            if st.button("🔊 Nghe thử giọng đang chọn", key="rmx_btn_preview_voice", use_container_width=True):
+                with st.spinner("Đang tạo âm thanh nghe thử..."):
+                    _prev_mp3 = f"studio_all_in_one/custom_voice_sample/preview_rmx.mp3"
+                    _out_prev = _synth_v_preview(_sample_phrase, _prev_mp3, _picked_v_cfg)
+                    if Path(_out_prev).exists() and Path(_out_prev).stat().st_size > 500:
+                        st.session_state["rmx_last_voice_preview_file"] = str(_out_prev)
+                    else:
+                        st.warning("Chưa tạo được file nghe thử, kiểm tra lại kết nối hoặc mẫu giọng.")
+
+        _last_prev_f = st.session_state.get("rmx_last_voice_preview_file", "")
+        if _last_prev_f and Path(_last_prev_f).exists():
+            st.audio(_last_prev_f, format="audio/mp3")
+
+        st.markdown("**🧬 Tự học & đọc theo giọng mẫu của bạn (5–30 giây giọng nói rõ, ít tạp âm):**")
+        _up_v_sample = st.file_uploader("Tải lên file thu âm giọng mẫu của bạn (.wav, .mp3, .m4a)", type=["wav", "mp3", "m4a", "ogg"], key="rmx_voice_clone_uploader")
+        if _up_v_sample is not None:
+            _saved_ref = _save_v_sample(_up_v_sample.getvalue(), _up_v_sample.name)
+            st.success(f"Đã học và lưu giọng mẫu của bạn tại `{_saved_ref}`! Chọn mục đầu tiên **🎙️ Giọng nhân bản của tôi** ở trên rồi bấm **🔊 Nghe thử giọng đang chọn**.")
+        _cur_ref = _get_v_sample()
+        if _cur_ref:
+            st.caption("✅ Đang lưu sẵn mẫu giọng gốc của bạn:")
+            st.audio(str(_cur_ref))
+except Exception:
+    pass
