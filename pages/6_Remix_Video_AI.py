@@ -963,11 +963,17 @@ with st.expander("✏️ Xem / Sửa sub từng phân cảnh (đã tự điền 
                     (edited_subs[i].strip() or (default_subs[i].strip() if i < len(default_subs) else ""))
                     for i in range(num_segs)
                 ]
-                with st.spinner("Đang dựng lại video theo sub & tùy biến hiện tại..."):
-                    with tempfile.TemporaryDirectory(prefix="remix_build_") as td:
-                        w = Path(td)
-                        v_paths = _save_uploaded_videos(uploaded_videos, w, prefix="src")
-                        out_file = _render_remix(v_paths, final_subs, w)
+                def _job_rebuild_keep_sub(_u_vids, _f_subs):
+                    _td = Path(tempfile.mkdtemp(prefix="remix_build_"))
+                    _vp = _save_uploaded_videos(_u_vids, _td, prefix="src")
+                    return _render_remix(_vp, _f_subs, _td)
+                out_file = run_with_smooth_progress(
+                    _job_rebuild_keep_sub,
+                    uploaded_videos,
+                    final_subs,
+                    label="Đang dựng lại video theo sub & tùy biến hiện tại...",
+                    est_sec=max(18.0, float(len(final_subs)) * 4.5),
+                )
                 st.session_state["remix_last_mp4"] = str(out_file)
                 st.success("Đã dựng lại video thành công!")
             except Exception as e:
