@@ -1626,6 +1626,9 @@ def apply_sudo_logo_ffmpeg(video_path, pos_choice: str = "", scale_pct: int = 0)
         if not vp.exists() or vp.suffix.lower() != ".mp4":
             return video_path
 
+        x_pct = 84
+        y_pct = 86
+        crop_zoom = 100
         try:
             import streamlit as _st_lg
             if not pos_choice:
@@ -1640,6 +1643,21 @@ def apply_sudo_logo_ffmpeg(video_path, pos_choice: str = "", scale_pct: int = 0)
                     or _st_lg.session_state.get("fb7_sudo_logo_scale")
                     or 13
                 )
+            x_pct = int(
+                _st_lg.session_state.get("rmx_sudo_logo_x_pct")
+                if _st_lg.session_state.get("rmx_sudo_logo_x_pct") is not None
+                else (_st_lg.session_state.get("fb7_sudo_logo_x_pct") if _st_lg.session_state.get("fb7_sudo_logo_x_pct") is not None else 84)
+            )
+            y_pct = int(
+                _st_lg.session_state.get("rmx_sudo_logo_y_pct")
+                if _st_lg.session_state.get("rmx_sudo_logo_y_pct") is not None
+                else (_st_lg.session_state.get("fb7_sudo_logo_y_pct") if _st_lg.session_state.get("fb7_sudo_logo_y_pct") is not None else 86)
+            )
+            crop_zoom = int(
+                _st_lg.session_state.get("rmx_sudo_logo_crop_zoom")
+                or _st_lg.session_state.get("fb7_sudo_logo_crop_zoom")
+                or 100
+            )
         except Exception:
             pos_choice = pos_choice or "Góc dưới bên phải (Mặc định)"
             scale_pct = scale_pct or 13
@@ -1651,21 +1669,44 @@ def apply_sudo_logo_ffmpeg(video_path, pos_choice: str = "", scale_pct: int = 0)
         if not logo_p.exists():
             return video_path
 
+        # Xu ly crop thu phong ben trong vong tron neu crop_zoom > 100
+        active_logo_p = logo_p
+        tmp_cropped_logo = None
+        if crop_zoom > 100:
+            try:
+                from PIL import Image as _PILImg, ImageDraw as _PILDraw
+                im = _PILImg.open(logo_p).convert("RGBA")
+                pw, ph = im.size
+                cw = max(48, int(pw * (100.0 / float(crop_zoom))))
+                x0 = (pw - cw) // 2
+                im = im.crop((x0, x0, x0 + cw, x0 + cw)).resize((pw, ph), _PILImg.LANCZOS)
+                mk = _PILImg.new("L", (pw, ph), 0)
+                _PILDraw.Draw(mk).ellipse((1, 1, pw - 2, ph - 2), fill=255)
+                im.putalpha(mk)
+                tmp_cropped_logo = vp.with_name(vp.stem + "_tmp_logo_crop.png")
+                im.save(tmp_cropped_logo, "PNG")
+                active_logo_p = tmp_cropped_logo
+            except Exception:
+                active_logo_p = logo_p
+
         try:
             import imageio_ffmpeg
             ff_exe = imageio_ffmpeg.get_ffmpeg_exe()
         except Exception:
             ff_exe = "ffmpeg"
 
-        frac = max(0.08, min(0.24, float(scale_pct) / 100.0))
-        if "Góc dưới bên trái" in pos_choice:
+        frac = max(0.06, min(0.30, float(scale_pct) / 100.0))
+        if "Kéo tay" in pos_choice:
+            fx = max(0.0, min(1.0, float(x_pct) / 100.0))
+            fy = max(0.0, min(1.0, float(y_pct) / 100.0))
+            xy_expr = f"x=(main_w-overlay_w)*{fx:.3f}:y=(main_h-overlay_h)*{fy:.3f}"
+        elif "Góc dưới bên trái" in pos_choice:
             xy_expr = "x=main_w*0.035:y=main_h-overlay_h-main_h*0.045"
         elif "Góc trên bên phải" in pos_choice:
             xy_expr = "x=main_w-overlay_w-main_w*0.035:y=main_h*0.04"
         elif "Góc trên bên trái" in pos_choice:
             xy_expr = "x=main_w*0.035:y=main_h*0.04"
         else:
-            # Mac dinh: Goc duoi ben phai
             xy_expr = "x=main_w-overlay_w-main_w*0.035:y=main_h-overlay_h-main_h*0.045"
 
         tmp_out = vp.with_name(vp.stem + "_sudo_branded.mp4")
@@ -1676,7 +1717,7 @@ def apply_sudo_logo_ffmpeg(video_path, pos_choice: str = "", scale_pct: int = 0)
         cmd = [
             ff_exe, "-y", "-hide_banner", "-loglevel", "error",
             "-i", str(vp),
-            "-i", str(logo_p),
+            "-i", str(active_logo_p),
             "-filter_complex", filter_str,
             "-map", "[vout]",
             "-map", "0:a?",
@@ -1690,6 +1731,8 @@ def apply_sudo_logo_ffmpeg(video_path, pos_choice: str = "", scale_pct: int = 0)
             _sh.move(str(tmp_out), str(vp))
         elif tmp_out.exists():
             tmp_out.unlink(missing_ok=True)
+        if tmp_cropped_logo and tmp_cropped_logo.exists():
+            tmp_cropped_logo.unlink(missing_ok=True)
     except Exception:
         pass
     return video_path

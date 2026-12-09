@@ -1317,17 +1317,48 @@ with st.expander("✏️ Xem / Sửa sub từng phân cảnh (đã tự điền 
         edited_subs.append(cols_sub[i % 2].text_input(f"Sub phân đoạn {i + 1}", key=k))
 
     # _SUDO_LOGO_POS_UI_
-    with st.expander("🏷️ Logo thương hiệu Gia Đình Su Đô (Chọn góc hiển thị)", expanded=False):
+    with st.expander("🏷️ Logo thương hiệu Gia Đình Su Đô (Vị trí kéo tay & Crop to/nhỏ)", expanded=False):
         _logo_pos_opt = st.radio(
-            "Vị trí đặt logo trên video",
-            ["Góc dưới bên phải (Mặc định)", "Góc dưới bên trái", "Góc trên bên phải", "Góc trên bên trái", "Tắt logo"],
+            "Chế độ vị trí logo trên video",
+            [
+                "Góc dưới bên phải (Mặc định)",
+                "Góc dưới bên trái",
+                "Góc trên bên phải",
+                "Góc trên bên trái",
+                "🎯 Kéo tay tự do (Tọa độ X%, Y%)",
+                "Tắt logo",
+            ],
             index=0,
             horizontal=True,
             key="rmx_sudo_logo_pos",
         )
-        _logo_scale_pct = st.slider("Kích thước logo (% chiều ngang video)", 8, 22, 13, key="rmx_sudo_logo_scale")
-        if Path("studio_all_in_one/brand_logo_sudo_clean.png").exists():
-            st.image("studio_all_in_one/brand_logo_sudo_clean.png", width=84, caption="Logo đã xóa viền trắng")
+        if "Kéo tay" in str(_logo_pos_opt):
+            _c_xy1, _c_xy2 = st.columns(2)
+            with _c_xy1:
+                st.slider("↔️ Tọa độ ngang X (0% trái → 100% phải)", 0, 100, 84, key="rmx_sudo_logo_x_pct")
+            with _c_xy2:
+                st.slider("↕️ Tọa độ dọc Y (0% trên → 100% dưới)", 0, 100, 86, key="rmx_sudo_logo_y_pct")
+        _c_sz1, _c_sz2 = st.columns(2)
+        with _c_sz1:
+            _logo_scale_pct = st.slider("📐 Kích thước logo trên video (% chiều ngang)", 6, 28, 13, key="rmx_sudo_logo_scale")
+        with _c_sz2:
+            _logo_crop_zoom = st.slider("✂️ Crop thu phóng trong vòng tròn (%)", 100, 165, 100, step=5, key="rmx_sudo_logo_crop_zoom")
+        _clean_lg_p = Path("studio_all_in_one/brand_logo_sudo_clean.png")
+        if _clean_lg_p.exists():
+            try:
+                from PIL import Image as _PILPrev, ImageDraw as _PILDrawPrev
+                _im_p = _PILPrev.open(_clean_lg_p).convert("RGBA")
+                if int(_logo_crop_zoom) > 100:
+                    _pw, _ph = _im_p.size
+                    _cw = max(32, int(_pw * (100.0 / float(_logo_crop_zoom))))
+                    _x0 = (_pw - _cw) // 2
+                    _im_p = _im_p.crop((_x0, _x0, _x0 + _cw, _x0 + _cw)).resize((_pw, _ph), _PILPrev.LANCZOS)
+                    _mk = _PILPrev.new("L", (_pw, _ph), 0)
+                    _PILDrawPrev.Draw(_mk).ellipse((1, 1, _pw - 2, _ph - 2), fill=255)
+                    _im_p.putalpha(_mk)
+                st.image(_im_p, width=92, caption=f"Xem trước (Size {_logo_scale_pct}% • Crop {_logo_crop_zoom}%)")
+            except Exception:
+                st.image(str(_clean_lg_p), width=92)
     if st.button("🎬 Dựng lại video (giữ nguyên sub đang hiện — không gọi AI viết lại)", use_container_width=True) or st.session_state.pop("rmx_trigger_aio_now", False):
         if not uploaded_videos:
             st.error("Vui lòng tải lên ít nhất 1 video gốc ở trên.")
