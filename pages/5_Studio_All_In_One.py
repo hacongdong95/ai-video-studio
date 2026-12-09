@@ -183,11 +183,12 @@ with tab2:
         # _AUTO_SYNC_TO_TAB8_
         try:
             from studio_all_in_one.shopee_video_scheduler import auto_register_exported_video as _reg_tab8
-            _t8_title = str(st.session_state.get('rmx_hook_title') or st.session_state.get('fb7_hook_title') or st.session_state.get('hook_title') or st.session_state.get('video_title') or '').strip()
-            _t8_cap = str(st.session_state.get('rmx_caption') or st.session_state.get('fb7_caption') or st.session_state.get('fb7_post_caption') or st.session_state.get('post_caption') or st.session_state.get('caption_text') or st.session_state.get('script_input') or '').strip()
-            _t8_prod = str(st.session_state.get('rmx_product_name') or st.session_state.get('fb7_product_name') or st.session_state.get('product_name') or st.session_state.get('affiliate_product') or '').strip()
-            if isinstance((v_bytes), (str, Path)):
-                _reg_tab8((v_bytes), title=_t8_title, caption=_t8_cap, product_ref=_t8_prod, source_tab='Tab 5: Studio All-In-One')
+            _t8_cand = (v_bytes)
+            if isinstance(_t8_cand, (str, Path)) and Path(str(_t8_cand)).suffix.lower() in {'.mp4', '.mov', '.mkv', '.webm'}:
+                _t8_title = str(st.session_state.get('rmx_hook_title') or st.session_state.get('fb7_hook_title') or st.session_state.get('hook_title') or st.session_state.get('video_title') or '').strip()
+                _t8_cap = str(st.session_state.get('rmx_caption') or st.session_state.get('fb7_caption') or st.session_state.get('fb7_post_caption') or st.session_state.get('post_caption') or st.session_state.get('caption_text') or st.session_state.get('script_input') or '').strip()
+                _t8_prod = str(st.session_state.get('rmx_product_name') or st.session_state.get('fb7_product_name') or st.session_state.get('product_name') or st.session_state.get('affiliate_product') or '').strip()
+                _reg_tab8(_t8_cand, title=_t8_title, caption=_t8_cap, product_ref=_t8_prod, source_tab='Tab 5: Studio All-In-One')
         except Exception:
             pass
         st.video(v_bytes)
@@ -246,11 +247,12 @@ with tab3:
         # _AUTO_SYNC_TO_TAB8_
         try:
             from studio_all_in_one.shopee_video_scheduler import auto_register_exported_video as _reg_tab8
-            _t8_title = str(st.session_state.get('rmx_hook_title') or st.session_state.get('fb7_hook_title') or st.session_state.get('hook_title') or st.session_state.get('video_title') or '').strip()
-            _t8_cap = str(st.session_state.get('rmx_caption') or st.session_state.get('fb7_caption') or st.session_state.get('fb7_post_caption') or st.session_state.get('post_caption') or st.session_state.get('caption_text') or st.session_state.get('script_input') or '').strip()
-            _t8_prod = str(st.session_state.get('rmx_product_name') or st.session_state.get('fb7_product_name') or st.session_state.get('product_name') or st.session_state.get('affiliate_product') or '').strip()
-            if isinstance((mb), (str, Path)):
-                _reg_tab8((mb), title=_t8_title, caption=_t8_cap, product_ref=_t8_prod, source_tab='Tab 5: Studio All-In-One')
+            _t8_cand = (mb)
+            if isinstance(_t8_cand, (str, Path)) and Path(str(_t8_cand)).suffix.lower() in {'.mp4', '.mov', '.mkv', '.webm'}:
+                _t8_title = str(st.session_state.get('rmx_hook_title') or st.session_state.get('fb7_hook_title') or st.session_state.get('hook_title') or st.session_state.get('video_title') or '').strip()
+                _t8_cap = str(st.session_state.get('rmx_caption') or st.session_state.get('fb7_caption') or st.session_state.get('fb7_post_caption') or st.session_state.get('post_caption') or st.session_state.get('caption_text') or st.session_state.get('script_input') or '').strip()
+                _t8_prod = str(st.session_state.get('rmx_product_name') or st.session_state.get('fb7_product_name') or st.session_state.get('product_name') or st.session_state.get('affiliate_product') or '').strip()
+                _reg_tab8(_t8_cand, title=_t8_title, caption=_t8_cap, product_ref=_t8_prod, source_tab='Tab 5: Studio All-In-One')
         except Exception:
             pass
         st.video(mb)
