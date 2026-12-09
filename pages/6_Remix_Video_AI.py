@@ -1268,6 +1268,15 @@ with st.expander("✏️ Xem / Sửa sub từng phân cảnh (đã tự điền 
                     if _c_bgm and Path(str(_c_bgm)).exists():
                         for _bn in ('_preview_bgm_path', 'bgm_path', 'selected_bgm_path', 'bgm_file', 'music_path', 'audio_bg_path', 'chosen_bgm'):
                             if _bn in locals(): locals()[_bn] = str(_c_bgm)
+                    # _FORCE_CONFIRMED_BGM_RENDER_
+                    _bgm_pick_final = st.session_state.get('_confirmed_bgm_path') or st.session_state.get('_active_trimmed_bgm_path') or st.session_state.get('_selected_bgm_file_path') or ''
+                    if _bgm_pick_final and Path(str(_bgm_pick_final)).exists():
+                        st.session_state['_resolved_bgm_for_render'] = str(_bgm_pick_final)
+                        for _k_bgm in ('_preview_bgm_path', 'bgm_path', 'selected_bgm_path', 'bgm_file', 'music_path', 'audio_bg_path', 'bgm_track'):
+                            if _k_bgm in locals(): locals()[_k_bgm] = str(_bgm_pick_final)
+                        for _k_vol in ('bgm_vol', 'bgm_volume', 'music_vol', 'music_volume', '_bgm_vol'):
+                            if _k_vol in locals() and float(locals()[_k_vol] or 0.0) <= 0.001:
+                                locals()[_k_vol] = 0.25
                     return _render_remix(_vp, _f_subs, _td)
                 out_file = run_with_smooth_progress(
                     _job_rebuild_keep_sub,
