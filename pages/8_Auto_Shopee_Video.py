@@ -48,28 +48,48 @@ def _on_pick_existing_video_tab8() -> None:
 
 
 def _list_recent_videos():
+    import tempfile
     found = {}
+    # 1. Uu tien cac video vua xuat trong phien lam viec (Tab 6 / Tab 7)
+    try:
+        for s_path in (st.session_state.get("_global_latest_rendered_videos") or []):
+            p = Path(str(s_path))
+            if p.exists() and p.is_file() and p.stat().st_size > 20_000:
+                found[str(p.resolve())] = p
+    except Exception:
+        pass
+
+    # 2. Quet tat ca thu muc du an + thu muc tam he thong (/tmp)
     search_dirs = [
         Path("output"),
         Path("shared_videos"),
         Path("outputs"),
         Path("fb_reels_out"),
-        Path("studio_all_in_one/output"),
-        Path("studio_all_in_one/outputs"),
-        Path("studio_all_in_one/fb_reels"),
+        Path("studio_all_in_one"),
+        Path(tempfile.gettempdir()),
     ]
     for d in search_dirs:
         if not d.exists():
             continue
-        for p in d.rglob("*.mp4"):
+        # Neu la thu muc tmp he thong thi chi quet do sau 2 cap de nhanh
+        it = d.glob("*.mp4") if d == Path(tempfile.gettempdir()) else d.rglob("*.mp4")
+        for p in it:
             try:
                 if p.is_file() and p.stat().st_size > 20_000 and "_tmp" not in p.name.lower():
                     found[str(p.resolve())] = p
             except Exception:
                 continue
+        if d == Path(tempfile.gettempdir()):
+            for p in d.glob("*/*.mp4"):
+                try:
+                    if p.is_file() and p.stat().st_size > 20_000 and "_tmp" not in p.name.lower():
+                        found[str(p.resolve())] = p
+                except Exception:
+                    continue
+
     vids = list(found.values())
     vids.sort(key=lambda x: x.stat().st_mtime, reverse=True)
-    return vids[:80]
+    return vids[:100]
 
 st.title("📱 Tab 8: Trạm Đồng Bộ Video AI sang Điện Thoại (Shopee & TikTok)")
 st.caption("Tự động cập nhật video mới xuất từ các tab • Tự điền Tiêu đề, Caption, Mã SP • Nhẹ & mượt trên điện thoại.")

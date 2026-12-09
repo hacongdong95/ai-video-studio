@@ -1528,7 +1528,9 @@ except Exception:
 try:
     import shutil as _rmx6_sh
     _rmx6_cands = []
-    for _d_name in ["output", "outputs", "shared_videos", "studio_all_in_one/output"]:
+    import tempfile as _tf_scan
+    _scan_roots = ["output", "outputs", "shared_videos", "studio_all_in_one/output", _tf_scan.gettempdir()]
+    for _d_name in _scan_roots:
         _dp = Path(_d_name)
         if _dp.exists():
             _rmx6_cands.extend([p for p in _dp.rglob("*.mp4") if p.is_file() and p.stat().st_size > 20_000 and "_tmp" not in p.name.lower()])
@@ -1541,6 +1543,20 @@ try:
     else:
         _latest_rmx6_mp4 = None
 
+    if _latest_rmx6_mp4 and _latest_rmx6_mp4.exists():
+        try:
+            Path("output").mkdir(parents=True, exist_ok=True)
+            _auto_out = Path("output") / _latest_rmx6_mp4.name
+            if _latest_rmx6_mp4.resolve() != _auto_out.resolve() and not _auto_out.exists():
+                import shutil as _sh_auto
+                _sh_auto.copy2(str(_latest_rmx6_mp4), str(_auto_out))
+            _gl_list = list(st.session_state.get("_global_latest_rendered_videos") or [])
+            for _cand_p in [str(_auto_out.resolve()), str(_latest_rmx6_mp4.resolve())]:
+                if Path(_cand_p).exists() and _cand_p not in _gl_list:
+                    _gl_list.insert(0, _cand_p)
+            st.session_state["_global_latest_rendered_videos"] = _gl_list[:30]
+        except Exception:
+            pass
     if _latest_rmx6_mp4 and _latest_rmx6_mp4.exists():
         st.divider()
         st.subheader("🎬 Xem trước video thành quả (Tab 6 Remix AI)")
