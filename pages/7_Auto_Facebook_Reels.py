@@ -1,4 +1,20 @@
 import os
+
+# _VN_TZ_BOOTSTRAP_
+import os as _os_tz
+import time as _time_tz
+from datetime import datetime as _dt_tz, timezone as _tz_tz, timedelta as _td_tz
+_os_tz.environ["TZ"] = "Asia/Ho_Chi_Minh"
+if hasattr(_time_tz, "tzset"):
+    try:
+        _time_tz.tzset()
+    except Exception:
+        pass
+VN_TZ = _tz_tz(_td_tz(hours=7))
+def now_vn() -> _dt_tz:
+    return _dt_tz.now(VN_TZ)
+# _END_VN_TZ_BOOTSTRAP_
+
 import sys
 import tempfile
 import time
@@ -53,6 +69,7 @@ from studio_all_in_one.video_remix_aio import (
     WM_MODES,
     extract_combined_audio_mp3,
     generate_sub_from_product_or_images,
+    ai_sort_video_clips_order,
     render_style_preview_png,
     transcribe_and_rewrite_subs,
 )

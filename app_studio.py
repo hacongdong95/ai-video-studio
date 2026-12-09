@@ -1,4 +1,20 @@
 import hashlib
+
+# _VN_TZ_BOOTSTRAP_
+import os as _os_tz
+import time as _time_tz
+from datetime import datetime as _dt_tz, timezone as _tz_tz, timedelta as _td_tz
+_os_tz.environ["TZ"] = "Asia/Ho_Chi_Minh"
+if hasattr(_time_tz, "tzset"):
+    try:
+        _time_tz.tzset()
+    except Exception:
+        pass
+VN_TZ = _tz_tz(_td_tz(hours=7))
+def now_vn() -> _dt_tz:
+    return _dt_tz.now(VN_TZ)
+# _END_VN_TZ_BOOTSTRAP_
+
 import io
 import json
 import shutil
@@ -83,6 +99,24 @@ DEFAULTS = SITE_CFG["defaults"]
 PRESETS_DATA = load_presets()
 
 st.set_page_config(page_title=SITE_CFG["site_title"], layout="wide")
+
+# --- BAO MAT GIAO DIEN: AN MANAGE APP / TOOLBAR / VIEW SOURCE ---
+st.markdown(
+    """
+    <style>
+    [data-testid="stToolbar"] {display: none !important; visibility: hidden !important;}
+    [data-testid="stDecoration"] {display: none !important;}
+    [data-testid="stStatusWidget"] {display: none !important;}
+    #MainMenu {visibility: hidden !important; display: none !important;}
+    footer {visibility: hidden !important; display: none !important;}
+    .stAppDeployButton {display: none !important;}
+    div[class*="viewerBadge_container"] {display: none !important;}
+    div[class*="styles_viewerBadge"] {display: none !important;}
+    button[title="Manage app"] {display: none !important;}
+    </style>
+    """,
+    unsafe_allow_html=True,
+)
 
 # =====================================================================
 # DANH SÁCH LỰA CHỌN CHUẨN & KHỞI TẠO SESSION STATE AN TOÀN
@@ -1027,7 +1061,7 @@ with tab_design:
             ck2.write("")
             if ck2.button("💾 Lưu Bộ Chốt Đơn", use_container_width=True, key="save_conv_only_btn"):
                 try:
-                    save_section_preset("conversion", new_ch_name or f"BoChotDon_{datetime.now().strftime('%H%M')}", full_conversion_payload)
+                    save_section_preset("conversion", new_ch_name or f"BoChotDon_{datetime.now(VN_TZ).strftime('%H%M')}", full_conversion_payload)
                     st.toast("Đã lưu trọn bộ Chốt Đơn!", icon="💾")
                     st.rerun()
                 except Exception as e:
@@ -1498,7 +1532,7 @@ if st.button("🚀 Bắt đầu tạo Video Hoàn Chỉnh", type="primary"):
             if cues:
                 st.success(f"✅ Đã đồng bộ {len(cues)} nhịp phụ đề Karaoke")
 
-        timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+        timestamp = datetime.now(VN_TZ).strftime("%Y%m%d_%H%M%S")
         generated_files: list[Path] = []
         compositor = OverlayCompositor(
             cues=cues,

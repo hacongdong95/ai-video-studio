@@ -11,6 +11,22 @@ def _apply_gemini_logo_crop(vf_chain: str) -> str:
     return f"{crop_filter},{vf_chain}"
 
 import base64
+
+# _VN_TZ_BOOTSTRAP_
+import os as _os_tz
+import time as _time_tz
+from datetime import datetime as _dt_tz, timezone as _tz_tz, timedelta as _td_tz
+_os_tz.environ["TZ"] = "Asia/Ho_Chi_Minh"
+if hasattr(_time_tz, "tzset"):
+    try:
+        _time_tz.tzset()
+    except Exception:
+        pass
+VN_TZ = _tz_tz(_td_tz(hours=7))
+def now_vn() -> _dt_tz:
+    return _dt_tz.now(VN_TZ)
+# _END_VN_TZ_BOOTSTRAP_
+
 import json
 import math
 import random
@@ -1468,3 +1484,53 @@ Trả về DUY NHẤT JSON hợp lệ theo mẫu sau (không markdown):
         "caption": str(data.get("caption") or "").strip(),
         "_error": str(data.get("_error") or "").strip(),
     }
+
+def ai_sort_video_clips_order(video_paths: list[Path], gemini_api_key: str, product_hint: str = "") -> list[Path]:
+    """AI xem khung hinh dai dien cua tung clip ngan de tu xep clip nao len truoc (Hook), clip nao o giua va cuoi."""
+    if len(video_paths) <= 1 or not (gemini_api_key or "").strip():
+        return video_paths
+    try:
+        import subprocess
+        media_thumbs: list[tuple[bytes, str]] = []
+        valid_indices: list[int] = []
+        for idx_v, vp in enumerate(video_paths[:8]):
+            thumb_p = vp.parent / f"_ai_sort_thumb_{idx_v}.jpg"
+            cmd = [
+                "ffmpeg", "-y", "-ss", "0.6", "-i", str(vp),
+                "-frames:v", "1", "-vf", "scale=360:-2", "-q:v", "5", str(thumb_p)
+            ]
+            subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=12)
+            if thumb_p.exists() and thumb_p.stat().st_size > 200:
+                media_thumbs.append((thumb_p.read_bytes(), "image/jpeg"))
+                valid_indices.append(idx_v)
+
+        if len(media_thumbs) <= 1:
+            return video_paths
+
+        hint_txt = f"Ngữ cảnh sản phẩm/kênh: {product_hint}." if product_hint.strip() else ""
+        prompt_sort = f"""Tôi tải lên {len(media_thumbs)} video ngắn đánh số từ 0 đến {len(media_thumbs)-1} (ảnh đính kèm theo đúng thứ tự 0..{len(media_thumbs)-1}).
+{hint_txt}
+Hãy phân tích nội dung từng khung hình và sắp xếp lại thứ tự phát sao cho cuốn hút nhất chuẩn Reels/TikTok:
+- Đưa clip ấn tượng nhất, cận cảnh vấn đề hoặc bắt mắt nhất lên đầu (vị trí 1) để làm Hook giữ chân 3 giây đầu.
+- Các clip ở giữa là quá trình sử dụng, thử nghiệm, chi tiết sản phẩm.
+- Clip cuối cùng là thành quả sạch đẹp, tổng thể hoặc kêu gọi chốt đơn.
+
+Trả về DUY NHẤT JSON hợp lệ dạng: {{"order": [0, 2, 1]}} (chứa đầy đủ các chỉ số từ 0 đến {len(media_thumbs)-1}, không lặp)."""
+
+        raw_ord = _call_gemini_multimodal_rest(gemini_api_key, prompt_sort, media_items=media_thumbs)
+        raw_ord = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw_ord, flags=re.IGNORECASE | re.DOTALL).strip()
+        parsed = json.loads(raw_ord)
+        ord_list = [int(x) for x in (parsed.get("order") or []) if isinstance(x, (int, str)) and str(x).isdigit()]
+        # Loc hop le va bo sung cac index con thieu
+        seen = set()
+        clean_ord: list[int] = []
+        for o_i in ord_list:
+            if 0 <= o_i < len(valid_indices) and o_i not in seen:
+                seen.add(o_i)
+                clean_ord.append(valid_indices[o_i])
+        for rem_i in range(len(video_paths)):
+            if rem_i not in clean_ord:
+                clean_ord.append(rem_i)
+        return [video_paths[i] for i in clean_ord]
+    except Exception:
+        return video_paths

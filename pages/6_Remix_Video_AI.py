@@ -1,4 +1,20 @@
 import sys
+
+# _VN_TZ_BOOTSTRAP_
+import os as _os_tz
+import time as _time_tz
+from datetime import datetime as _dt_tz, timezone as _tz_tz, timedelta as _td_tz
+_os_tz.environ["TZ"] = "Asia/Ho_Chi_Minh"
+if hasattr(_time_tz, "tzset"):
+    try:
+        _time_tz.tzset()
+    except Exception:
+        pass
+VN_TZ = _tz_tz(_td_tz(hours=7))
+def now_vn() -> _dt_tz:
+    return _dt_tz.now(VN_TZ)
+# _END_VN_TZ_BOOTSTRAP_
+
 import tempfile
 import time
 from pathlib import Path
@@ -51,6 +67,7 @@ from studio_all_in_one.video_remix_aio import (
     WM_MODES,
     extract_combined_audio_mp3,
     generate_sub_from_product_or_images,
+    ai_sort_video_clips_order,
     remix_videos_auto,
     render_style_preview_png,
     transcribe_and_rewrite_subs,
@@ -904,6 +921,8 @@ if run_auto_all:
             with tempfile.TemporaryDirectory(prefix="remix_auto_") as td:
                 w = Path(td)
                 v_paths = _save_uploaded_videos(uploaded_videos, w, prefix="auto")
+                if len(v_paths) > 1 and gem_key:
+                    v_paths = ai_sort_video_clips_order(v_paths, gem_key, product_hint=str(st.session_state.get("rmx_prod_brief_input", "")))
                 aud_mp3 = extract_combined_audio_mp3(v_paths, w / "combined.mp3", max_sec=90)
                 result = run_with_smooth_progress(_run_gemini_rewrite, aud_mp3, gem_key, style_pick, num_segs, extra_note, similarity_pct, channel_slogan, label="1/2 Đang tách tiếng gốc & nhờ Gemini tạo sub + caption mới...", est_sec=18.0)
                 st.session_state["remix_ai_data"] = result
@@ -927,6 +946,8 @@ if run_sub_only:
             with tempfile.TemporaryDirectory(prefix="remix_scan_") as td:
                 w = Path(td)
                 v_paths = _save_uploaded_videos(uploaded_videos, w, prefix="scan")
+                if len(v_paths) > 1 and gem_key:
+                    v_paths = ai_sort_video_clips_order(v_paths, gem_key, product_hint=str(st.session_state.get("rmx_prod_brief_input", "")))
                 aud_mp3 = extract_combined_audio_mp3(v_paths, w / "combined.mp3", max_sec=90)
                 result = _run_gemini_rewrite(aud_mp3, gem_key, style_pick, num_segs, extra_note, similarity_pct, channel_slogan)
         st.session_state["remix_ai_data"] = result
@@ -966,6 +987,8 @@ with st.expander("✏️ Xem / Sửa sub từng phân cảnh (đã tự điền 
                 def _job_rebuild_keep_sub(_u_vids, _f_subs):
                     _td = Path(tempfile.mkdtemp(prefix="remix_build_"))
                     _vp = _save_uploaded_videos(_u_vids, _td, prefix="src")
+                    if len(_vp) > 1 and gem_key:
+                        _vp = ai_sort_video_clips_order(_vp, gem_key, product_hint=str(st.session_state.get("rmx_prod_brief_input", "")))
                     return _render_remix(_vp, _f_subs, _td)
                 out_file = run_with_smooth_progress(
                     _job_rebuild_keep_sub,
