@@ -139,6 +139,13 @@ def _apply_preset_to_state(data: dict) -> None:
     st.session_state["rmx_crop_gemini_logo"] = bool(d.get("crop_gemini_logo", False))
 
 
+
+# _PENDING_PRESET_HOOK_RMX_
+_pend_preset = st.session_state.pop("rmx_pending_preset_payload", None)
+if isinstance(_pend_preset, dict):
+    _apply_preset_to_state(_pend_preset)
+# _END_PENDING_PRESET_HOOK_
+
 def _collect_current_preset(logo_bytes: bytes | None) -> dict:
     return {
         "voice_pick": st.session_state.get("rmx_voice_pick", DEFAULT_REMIX_VALUES["voice_pick"]),
@@ -359,7 +366,8 @@ with st.container(border=True):
         if pc2.button("📥 Nạp mẫu", use_container_width=True):
             pdata = get_preset_data(picked_preset)
             if pdata is not None:
-                _apply_preset_to_state(pdata)
+                st.session_state["rmx_pending_preset_payload"] = pdata
+                st.rerun()
                 st.session_state["rmx_active_preset"] = picked_preset
                 _set_url_preset(picked_preset)
                 st.toast(f"Đã nạp mẫu: {picked_preset}", icon="✅")
@@ -391,7 +399,8 @@ with st.container(border=True):
                 )
                 if st.button("↩️ Khôi phục bản này", use_container_width=True):
                     if restore_preset_version(active_p_name, int(_h_idx)):
-                        _apply_preset_to_state(get_preset_data(active_p_name) or DEFAULT_REMIX_VALUES)
+                        st.session_state["rmx_pending_preset_payload"] = get_preset_data(active_p_name) or DEFAULT_REMIX_VALUES
+                        st.rerun()
                         st.toast("Đã khôi phục phiên bản cũ!", icon="↩️")
                         st.rerun()
 
@@ -793,7 +802,8 @@ with st.container(border=True):
         use_container_width=True,
     )
     if ex2.button("🔄 Khôi phục mặc định gốc", use_container_width=True):
-        _apply_preset_to_state(DEFAULT_REMIX_VALUES)
+        st.session_state["rmx_pending_preset_payload"] = DEFAULT_REMIX_VALUES
+        st.rerun()
         st.session_state["rmx_active_preset"] = ""
         _set_url_preset("")
         st.rerun()
@@ -803,7 +813,8 @@ with st.container(border=True):
             try:
                 imp_name, imp_data, imp_owner = import_preset_json(imp_file.getvalue())
                 saved_k = save_preset(imp_name, imp_data, owner=imp_owner)
-                _apply_preset_to_state(imp_data)
+                st.session_state["rmx_pending_preset_payload"] = imp_data
+                st.rerun()
                 st.session_state["rmx_active_preset"] = saved_k
                 _set_url_preset(saved_k)
                 st.toast(f"Đã nhập mẫu '{saved_k}'!", icon="✅")
