@@ -776,11 +776,8 @@ with t_voice:
                 st.warning(str(e))
         fs_res = st.session_state.get("fs_results") or []
         if fs_res:
-            chosen_tr = st.selectbox(
-                "Chọn kết quả CC0",
-                fs_res,
-                format_func=lambda x: f"{x['name']} ({x['duration']}s) – {x['author']}",
-            )
+            # Da gop thanh 1 o chon nhac duy nhat (dong bo voi pick_name o tren)
+            chosen_tr = locals().get('pick_name') or st.session_state.get('_unified_bgm_pick') or ''
             fa1, fa2 = st.columns(2)
             if fa1.button("⬇️ Nạp & nghe thử bài này", use_container_width=True):
                 try:
