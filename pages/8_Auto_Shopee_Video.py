@@ -92,6 +92,71 @@ def _list_recent_videos():
     return vids[:100]
 
 st.title("📱 Tab 8: Trạm Đồng Bộ Video AI sang Điện Thoại (Shopee & TikTok)")
+
+# _TAB8_DIRECT_BRIDGE_FROM_TAB6_TAB7_
+try:
+    import tempfile as _t8_tf, shutil as _t8_sh
+    from datetime import datetime as _t8_dt
+    _t8_found = {}
+    for _s_p in (st.session_state.get("_global_latest_rendered_videos") or []):
+        _pp = Path(str(_s_p))
+        if _pp.exists() and _pp.is_file() and _pp.stat().st_size > 20_000:
+            _t8_found[str(_pp.resolve())] = _pp
+    for _r_dir in [Path("."), Path(_t8_tf.gettempdir())]:
+        if not _r_dir.exists():
+            continue
+        _iter_p = _r_dir.rglob("*.mp4") if _r_dir == Path(".") else _r_dir.glob("*/*.mp4")
+        for _pp in _iter_p:
+            try:
+                if ".venv" in _pp.parts or ".git" in _pp.parts:
+                    continue
+                if _pp.is_file() and _pp.stat().st_size > 20_000 and "_tmp" not in _pp.name.lower():
+                    _t8_found[str(_pp.resolve())] = _pp
+            except Exception:
+                continue
+
+    _t8_vids = sorted(_t8_found.values(), key=lambda x: x.stat().st_mtime, reverse=True)[:40]
+    with st.expander("⚡ Chọn nhanh Video vừa dựng xong ở Tab 6 (Remix) & Tab 7 (Reels)", expanded=True):
+        if not _t8_vids:
+            st.info("Chưa phát hiện file .mp4 mới nào trong phiên hiện tại. Nếu bạn chạy trên Streamlit Cloud, hãy bấm nút **💾 Lưu thành quả & Đẩy lên GitHub** ở cuối Tab 6 / Tab 7 để đồng bộ video sang đây.")
+        else:
+            _v_opts = {
+                f"{v.name}  |  {v.stat().st_size/(1024*1024):.1f} MB  |  {_t8_dt.fromtimestamp(v.stat().st_mtime).strftime('%H:%M:%S %d/%m')}  ({v.parent})": v
+                for v in _t8_vids
+            }
+            _sel_label = st.selectbox("Danh sách video mới nhất tìm thấy trên hệ thống:", list(_v_opts.keys()), key="tab8_direct_picked_video_sel")
+            _sel_vid = _v_opts[_sel_label]
+            _c8_1, _c8_2 = st.columns([1.1, 1])
+            with _c8_1:
+                st.video(str(_sel_vid))
+            with _c8_2:
+                st.caption(f"Đường dẫn gốc: `{_sel_vid}`")
+                if st.button("✅ Nạp Video này vào Form Đăng Shopee Video", key="tab8_btn_load_direct_vid", type="primary", use_container_width=True):
+                    Path("output").mkdir(parents=True, exist_ok=True)
+                    _out_copy = Path("output") / _sel_vid.name
+                    if _sel_vid.resolve() != _out_copy.resolve():
+                        _t8_sh.copy2(str(_sel_vid), str(_out_copy))
+                    st.session_state["tab8_selected_video_path"] = str(_out_copy)
+                    st.session_state["selected_video_path"] = str(_out_copy)
+                    st.session_state["shopee_video_path"] = str(_out_copy)
+                    for _k8 in list(st.session_state.keys()):
+                        if any(w in _k8.lower() for w in ("video_path", "vid_path", "picked_video", "local_video", "recent_video")):
+                            st.session_state[_k8] = str(_out_copy)
+                    try:
+                        from studio_all_in_one.shopee_video_scheduler import load_video_metadata as _ld_m8
+                        _meta8 = _ld_m8(str(_out_copy)) or {}
+                        if _meta8.get("title"):
+                            st.session_state["tab8_video_title"] = _meta8["title"]
+                        if _meta8.get("caption"):
+                            st.session_state["tab8_video_caption"] = _meta8["caption"]
+                        if _meta8.get("product_ref"):
+                            st.session_state["tab8_product_ref"] = _meta8["product_ref"]
+                    except Exception:
+                        pass
+                    st.success(f"Đã nạp `{_out_copy.name}` vào Tab 8! Kéo xuống form bên dưới để hẹn giờ / đăng ngay.")
+except Exception:
+    pass
+
 st.caption("Tự động cập nhật video mới xuất từ các tab • Tự điền Tiêu đề, Caption, Mã SP • Nhẹ & mượt trên điện thoại.")
 
 lan_ip = _get_lan_ip()
@@ -209,64 +274,3 @@ else:
                 with b3:
                     if st.button("🗑️ Xóa", key=f"del_{item_id}", use_container_width=True):
                         delete_publish_item(item_id); st.rerun()
-
-# _TAB8_DIRECT_BRIDGE_FROM_TAB6_TAB7_
-try:
-    import tempfile as _t8_tf, shutil as _t8_sh
-    from datetime import datetime as _t8_dt
-    _t8_found = {}
-    for _s_p in (st.session_state.get("_global_latest_rendered_videos") or []):
-        _pp = Path(str(_s_p))
-        if _pp.exists() and _pp.is_file() and _pp.stat().st_size > 20_000:
-            _t8_found[str(_pp.resolve())] = _pp
-    for _r_dir in [Path("."), Path(_t8_tf.gettempdir())]:
-        if not _r_dir.exists():
-            continue
-        _iter_p = _r_dir.rglob("*.mp4") if _r_dir == Path(".") else _r_dir.glob("*/*.mp4")
-        for _pp in _iter_p:
-            try:
-                if ".venv" in _pp.parts or ".git" in _pp.parts:
-                    continue
-                if _pp.is_file() and _pp.stat().st_size > 20_000 and "_tmp" not in _pp.name.lower():
-                    _t8_found[str(_pp.resolve())] = _pp
-            except Exception:
-                continue
-
-    _t8_vids = sorted(_t8_found.values(), key=lambda x: x.stat().st_mtime, reverse=True)[:40]
-    with st.expander("⚡ Chọn nhanh Video vừa dựng xong ở Tab 6 (Remix) & Tab 7 (Reels)", expanded=True):
-        if not _t8_vids:
-            st.info("Chưa phát hiện file .mp4 mới nào trong phiên hiện tại. Nếu bạn chạy trên Streamlit Cloud, hãy bấm nút **💾 Lưu thành quả & Đẩy lên GitHub** ở cuối Tab 6 / Tab 7 để đồng bộ video sang đây.")
-        else:
-            _v_opts = {
-                f"{v.name}  |  {v.stat().st_size/(1024*1024):.1f} MB  |  {_t8_dt.fromtimestamp(v.stat().st_mtime).strftime('%H:%M:%S %d/%m')}  ({v.parent})": v
-                for v in _t8_vids
-            }
-            _sel_label = st.selectbox("Danh sách video mới nhất tìm thấy trên hệ thống:", list(_v_opts.keys()), key="tab8_direct_picked_video_sel")
-            _sel_vid = _v_opts[_sel_label]
-            _c8_1, _c8_2 = st.columns([1.1, 1])
-            with _c8_1:
-                st.video(str(_sel_vid))
-            with _c8_2:
-                st.caption(f"Đường dẫn gốc: `{_sel_vid}`")
-                if st.button("✅ Nạp Video này vào Form Đăng Shopee Video", key="tab8_btn_load_direct_vid", type="primary", use_container_width=True):
-                    Path("output").mkdir(parents=True, exist_ok=True)
-                    _out_copy = Path("output") / _sel_vid.name
-                    if _sel_vid.resolve() != _out_copy.resolve():
-                        _t8_sh.copy2(str(_sel_vid), str(_out_copy))
-                    st.session_state["tab8_selected_video_path"] = str(_out_copy)
-                    st.session_state["selected_video_path"] = str(_out_copy)
-                    st.session_state["shopee_video_path"] = str(_out_copy)
-                    try:
-                        from studio_all_in_one.shopee_video_scheduler import load_video_metadata as _ld_m8
-                        _meta8 = _ld_m8(str(_out_copy)) or {}
-                        if _meta8.get("title"):
-                            st.session_state["tab8_video_title"] = _meta8["title"]
-                        if _meta8.get("caption"):
-                            st.session_state["tab8_video_caption"] = _meta8["caption"]
-                        if _meta8.get("product_ref"):
-                            st.session_state["tab8_product_ref"] = _meta8["product_ref"]
-                    except Exception:
-                        pass
-                    st.success(f"Đã nạp `{_out_copy.name}` vào Tab 8! Kéo xuống form bên dưới để hẹn giờ / đăng ngay.")
-except Exception:
-    pass
