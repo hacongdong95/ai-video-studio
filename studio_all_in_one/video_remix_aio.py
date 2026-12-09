@@ -1334,12 +1334,12 @@ def generate_sub_from_product_or_images(
     channel_slogan: str = "",
 ) -> dict[str, Any]:
     """Tao kich ban sub + caption + hook title tu ten san pham, y chinh hoac anh san pham (cho video khong tieng)."""
-    import google.generativeai as genai
+    import base64
+    import urllib.request
 
     key = (gemini_api_key or "").strip()
     if not key:
         raise RuntimeError("Thiếu GEMINI_API_KEY để tạo sub từ sản phẩm/ảnh.")
-    genai.configure(api_key=key)
 
     brief = (product_brief or "").strip()
     imgs = image_bytes_list or []
@@ -1370,15 +1370,39 @@ Trả về DUY NHẤT JSON hợp lệ theo mẫu sau (không markdown):
   "caption": "Nội dung caption kèm hashtag..."
 }}"""
 
-    contents: list[Any] = []
-    for raw_bytes, mime in imgs[:3]:
-        if raw_bytes:
-            contents.append({"mime_type": mime or "image/jpeg", "data": raw_bytes})
-    contents.append(prompt)
+    raw = ""
+    try:
+        from google import genai
+        from google.genai import types
 
-    model = genai.GenerativeModel("gemini-2.5-flash")
-    resp = model.generate_content(contents)
-    raw = (getattr(resp, "text", "") or "").strip()
+        client = genai.Client(api_key=key)
+        parts: list[Any] = []
+        for raw_bytes, mime in imgs[:3]:
+            if raw_bytes:
+                parts.append(types.Part.from_bytes(data=raw_bytes, mime_type=mime or "image/jpeg"))
+        parts.append(prompt)
+        resp = client.models.generate_content(model="gemini-2.5-flash", contents=parts)
+        raw = (getattr(resp, "text", "") or "").strip()
+    except ImportError:
+        api_parts: list[dict[str, Any]] = []
+        for raw_bytes, mime in imgs[:3]:
+            if raw_bytes:
+                api_parts.append({
+                    "inline_data": {
+                        "mime_type": mime or "image/jpeg",
+                        "data": base64.b64encode(raw_bytes).decode("ascii"),
+                    }
+                })
+        api_parts.append({"text": prompt})
+        payload = json.dumps({"contents": [{"parts": api_parts}]}).encode("utf-8")
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key={key}"
+        req = urllib.request.Request(url, data=payload, headers={"Content-Type": "application/json"}, method="POST")
+        with urllib.request.urlopen(req, timeout=60) as r:
+            body = json.loads(r.read().decode("utf-8"))
+        cands = body.get("candidates") or []
+        p_out = ((cands[0].get("content") or {}).get("parts") or []) if cands else []
+        raw = "".join(str(x.get("text") or "") for x in p_out).strip()
+
     raw = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw, flags=re.IGNORECASE | re.DOTALL).strip()
     try:
         data = json.loads(raw)
