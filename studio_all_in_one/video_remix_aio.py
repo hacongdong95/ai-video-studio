@@ -1323,3 +1323,74 @@ def remix_videos_auto(
                         obj.close()
                     except Exception:
                         pass
+
+
+def generate_sub_from_product_or_images(
+    gemini_api_key: str,
+    product_brief: str = "",
+    image_bytes_list: list[tuple[bytes, str]] | None = None,
+    style: str = "Review chân thật, cuốn hút",
+    num_segments: int = 4,
+    channel_slogan: str = "",
+) -> dict[str, Any]:
+    """Tao kich ban sub + caption + hook title tu ten san pham, y chinh hoac anh san pham (cho video khong tieng)."""
+    import google.generativeai as genai
+
+    key = (gemini_api_key or "").strip()
+    if not key:
+        raise RuntimeError("Thiếu GEMINI_API_KEY để tạo sub từ sản phẩm/ảnh.")
+    genai.configure(api_key=key)
+
+    brief = (product_brief or "").strip()
+    imgs = image_bytes_list or []
+    if not brief and not imgs:
+        raise RuntimeError("Vui lòng nhập tên/mô tả sản phẩm hoặc tải lên ít nhất 1 ảnh sản phẩm.")
+
+    n_seg = max(1, int(num_segments or 4))
+    slogan_note = f"Cuối danh sách sub hoặc caption có thể lồng ghép tự nhiên câu chốt kênh: {channel_slogan}" if channel_slogan.strip() else ""
+    brief_block = f"Thông tin sản phẩm / ý chính bắt buộc phải có trong sub:\n{brief}" if brief else "Hãy quan sát kỹ hình ảnh sản phẩm đính kèm để viết lời review cuốn hút."
+
+    prompt = f"""Bạn là chuyên gia viết kịch bản video ngắn (Facebook Reels / TikTok / Shorts) tỷ lệ chuyển đổi cao.
+Nhiệm vụ: Viết kịch bản lồng tiếng & phụ đề gồm đúng {n_seg} câu ngắn gọn (mỗi câu khoảng 10-18 từ, đọc tự nhiên như người thật chia sẻ, không sáo rỗng) cho video quay sản phẩm chưa có lời thoại.
+Phong cách thể hiện: {style}
+{brief_block}
+{slogan_note}
+
+Yêu cầu cấu trúc {n_seg} câu:
+- Câu 1: Hook gây tò mò hoặc đánh trúng nỗi đau/nhu cầu người xem ngay 3 giây đầu.
+- Các câu giữa: Nêu rõ điểm ăn tiền, công dụng thực tế hoặc trải nghiệm nổi bật của sản phẩm.
+- Câu cuối: Kêu gọi hành động tự nhiên (tham khảo giỏ hàng / bình luận / link bên dưới).
+
+Đồng thời viết 1 caption đăng Facebook Reels hấp dẫn (kèm 4-5 hashtag liên quan) và 1 tiêu đề hook ngắn (4-7 từ).
+
+Trả về DUY NHẤT JSON hợp lệ theo mẫu sau (không markdown):
+{{
+  "hook_title": "Tiêu đề ngắn gọn",
+  "segments": ["Câu 1...", "Câu 2..."],
+  "caption": "Nội dung caption kèm hashtag..."
+}}"""
+
+    contents: list[Any] = []
+    for raw_bytes, mime in imgs[:3]:
+        if raw_bytes:
+            contents.append({"mime_type": mime or "image/jpeg", "data": raw_bytes})
+    contents.append(prompt)
+
+    model = genai.GenerativeModel("gemini-2.5-flash")
+    resp = model.generate_content(contents)
+    raw = (getattr(resp, "text", "") or "").strip()
+    raw = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw, flags=re.IGNORECASE | re.DOTALL).strip()
+    try:
+        data = json.loads(raw)
+    except Exception:
+        m = re.search(r"\{.*\}", raw, flags=re.DOTALL)
+        data = json.loads(m.group(0)) if m else {"segments": [], "caption": raw, "hook_title": ""}
+
+    segs = [str(x).strip() for x in (data.get("segments") or [])]
+    if len(segs) < n_seg:
+        segs.extend([""] * (n_seg - len(segs)))
+    return {
+        "hook_title": str(data.get("hook_title") or "").strip(),
+        "segments": segs[:n_seg],
+        "caption": str(data.get("caption") or "").strip(),
+    }
