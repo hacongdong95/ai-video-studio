@@ -1210,11 +1210,6 @@ with st.container(border=True):
             st.warning(str(e))
 
     ex1, ex2, ex3 = st.columns([1.2, 1.2, 2.0])
-    # _CONFIRMED_BGM_HOOK_V3_
-    _c_bgm = st.session_state.get('_confirmed_bgm_path') or st.session_state.get('_active_trimmed_bgm_path') or st.session_state.get('_selected_bgm_file_path') or ''
-    if _c_bgm and Path(str(_c_bgm)).exists():
-        for _bn in ('_preview_bgm_path', 'bgm_path', 'selected_bgm_path', 'bgm_file', 'music_path', 'audio_bg_path'):
-            if _bn in locals(): locals()[_bn] = str(_c_bgm)
     cur_export_bytes = export_preset_json(
         save_name or active_p_name or "remix_preset",
         _collect_current_preset_fb7(wm_logo_bytes if wm_type == "Ảnh Logo" else None),
@@ -1250,10 +1245,13 @@ with st.container(border=True):
 with st.expander("👁️ Xem trước bố cục Sub & Watermark (9:16) trước khi render", expanded=False):
     pv_t = st.slider("Kéo thử thời điểm (giây) để xem Watermark di chuyển", 0.0, 15.0, 2.0, 0.5, key="fb7_pv_wm_t")
     sample_sub = (edited_subs[0] if edited_subs and edited_subs[0].strip() else "") or "Ví dụ phụ đề mới hiển thị cực rõ trên khung dọc 9:16!"
-    # _CONFIRMED_BGM_HOOK_V3_
+    # _CONFIRMED_BGM_HOOK_V4_
     _c_bgm = st.session_state.get('_confirmed_bgm_path') or st.session_state.get('_active_trimmed_bgm_path') or st.session_state.get('_selected_bgm_file_path') or ''
     if _c_bgm and Path(str(_c_bgm)).exists():
-        for _bn in ('_preview_bgm_path', 'bgm_path', 'selected_bgm_path', 'bgm_file', 'music_path', 'audio_bg_path'):
+        for _pk in ['_active_trimmed_bgm_path', '_confirmed_bgm_path', '_selected_bgm_file_path', '_unified_bgm_pick', 'fb7_bgm_local_name', 'fb7_selected_warehouse_bgm', '_confirmed_bgm_path', '_active_trimmed_bgm_path', '_selected_bgm_file_path']:
+            if _pk in st.session_state:
+                st.session_state[_pk] = str(_c_bgm)
+        for _bn in ('_preview_bgm_path', 'bgm_path', 'selected_bgm_path', 'bgm_file', 'music_path', 'audio_bg_path', 'chosen_bgm'):
             if _bn in locals(): locals()[_bn] = str(_c_bgm)
     prev_bytes = render_style_preview_png(
         sample_sub,
@@ -1532,6 +1530,14 @@ def _render_detail_fb_jobs_fragment() -> None:
                     delete_fb_job(_jid_val)
                     st.rerun()
 
+# _CONFIRMED_BGM_HOOK_V4_
+_c_bgm = st.session_state.get('_confirmed_bgm_path') or st.session_state.get('_active_trimmed_bgm_path') or st.session_state.get('_selected_bgm_file_path') or ''
+if _c_bgm and Path(str(_c_bgm)).exists():
+    for _pk in ['_active_trimmed_bgm_path', '_confirmed_bgm_path', '_selected_bgm_file_path', '_unified_bgm_pick', 'fb7_bgm_local_name', 'fb7_selected_warehouse_bgm', '_confirmed_bgm_path', '_active_trimmed_bgm_path', '_selected_bgm_file_path']:
+        if _pk in st.session_state:
+            st.session_state[_pk] = str(_c_bgm)
+    for _bn in ('_preview_bgm_path', 'bgm_path', 'selected_bgm_path', 'bgm_file', 'music_path', 'audio_bg_path', 'chosen_bgm'):
+        if _bn in locals(): locals()[_bn] = str(_c_bgm)
 _render_detail_fb_jobs_fragment()
 
 # --- DANH SACH BAN NHAP DANG CHO TU DONG BINH LUAN KHI BAM DANG ---
