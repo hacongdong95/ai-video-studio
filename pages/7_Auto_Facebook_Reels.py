@@ -913,6 +913,15 @@ with t_voice:
             _m2, _s2 = divmod(int(_e_t), 60)
             st.caption(f"🎧 Nghe thử đoạn đã crop: **{_m1:02d}:{_s1:02d} → {_m2:02d}:{_s2:02d}** *({_e_t - _s_t:.1f}s)*")
             st.audio(_out_play.read_bytes(), format="audio/mp3")
+
+        if st.button("✅ Xác nhận dùng bài & đoạn crop này", key=f"_btn_confirm_bgm_{_uid_b}", type="primary", use_container_width=True):
+            st.session_state["_confirmed_bgm_path"] = str(_out_play)
+            st.session_state["_confirmed_bgm_label"] = f"{_bgm_f.name} ({_s_t:.1f}s → {_e_t:.1f}s)"
+
+        if st.session_state.get("_confirmed_bgm_path") == str(_out_play) and st.session_state.get("_confirmed_bgm_label"):
+            st.success(f"Đã chốt nhạc nền cho video: **{st.session_state['_confirmed_bgm_label']}**")
+        else:
+            st.caption("💡 Bấm **Xác nhận dùng bài & đoạn crop này** để khóa đoạn nhạc này trước khi xuất video.")
     bgm_vol = float(bm2.slider("Âm lượng nhạc nền", min_value=0.0, max_value=0.45, step=0.02, key="fb7_bgm_vol"))
 
     selected_bgm_bytes: bytes | None = None
@@ -1201,6 +1210,11 @@ with st.container(border=True):
             st.warning(str(e))
 
     ex1, ex2, ex3 = st.columns([1.2, 1.2, 2.0])
+    # _CONFIRMED_BGM_HOOK_V3_
+    _c_bgm = st.session_state.get('_confirmed_bgm_path') or st.session_state.get('_active_trimmed_bgm_path') or st.session_state.get('_selected_bgm_file_path') or ''
+    if _c_bgm and Path(str(_c_bgm)).exists():
+        for _bn in ('_preview_bgm_path', 'bgm_path', 'selected_bgm_path', 'bgm_file', 'music_path', 'audio_bg_path'):
+            if _bn in locals(): locals()[_bn] = str(_c_bgm)
     cur_export_bytes = export_preset_json(
         save_name or active_p_name or "remix_preset",
         _collect_current_preset_fb7(wm_logo_bytes if wm_type == "Ảnh Logo" else None),
@@ -1236,6 +1250,11 @@ with st.container(border=True):
 with st.expander("👁️ Xem trước bố cục Sub & Watermark (9:16) trước khi render", expanded=False):
     pv_t = st.slider("Kéo thử thời điểm (giây) để xem Watermark di chuyển", 0.0, 15.0, 2.0, 0.5, key="fb7_pv_wm_t")
     sample_sub = (edited_subs[0] if edited_subs and edited_subs[0].strip() else "") or "Ví dụ phụ đề mới hiển thị cực rõ trên khung dọc 9:16!"
+    # _CONFIRMED_BGM_HOOK_V3_
+    _c_bgm = st.session_state.get('_confirmed_bgm_path') or st.session_state.get('_active_trimmed_bgm_path') or st.session_state.get('_selected_bgm_file_path') or ''
+    if _c_bgm and Path(str(_c_bgm)).exists():
+        for _bn in ('_preview_bgm_path', 'bgm_path', 'selected_bgm_path', 'bgm_file', 'music_path', 'audio_bg_path'):
+            if _bn in locals(): locals()[_bn] = str(_c_bgm)
     prev_bytes = render_style_preview_png(
         sample_sub,
         sub_cfg=sub_cfg,

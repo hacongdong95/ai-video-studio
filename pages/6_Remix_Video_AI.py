@@ -792,6 +792,15 @@ with t_voice:
             _m2, _s2 = divmod(int(_e_t), 60)
             st.caption(f"🎧 Nghe thử đoạn đã crop: **{_m1:02d}:{_s1:02d} → {_m2:02d}:{_s2:02d}** *({_e_t - _s_t:.1f}s)*")
             st.audio(_out_play.read_bytes(), format="audio/mp3")
+
+        if st.button("✅ Xác nhận dùng bài & đoạn crop này", key=f"_btn_confirm_bgm_{_uid_b}", type="primary", use_container_width=True):
+            st.session_state["_confirmed_bgm_path"] = str(_out_play)
+            st.session_state["_confirmed_bgm_label"] = f"{_bgm_f.name} ({_s_t:.1f}s → {_e_t:.1f}s)"
+
+        if st.session_state.get("_confirmed_bgm_path") == str(_out_play) and st.session_state.get("_confirmed_bgm_label"):
+            st.success(f"Đã chốt nhạc nền cho video: **{st.session_state['_confirmed_bgm_label']}**")
+        else:
+            st.caption("💡 Bấm **Xác nhận dùng bài & đoạn crop này** để khóa đoạn nhạc này trước khi xuất video.")
     bgm_vol = float(bm2.slider("Âm lượng nhạc nền", min_value=0.0, max_value=0.45, step=0.02, key="rmx_bgm_vol"))
 
     selected_bgm_bytes: bytes | None = None
@@ -1070,6 +1079,11 @@ with st.container(border=True):
             st.warning(str(e))
 
     ex1, ex2, ex3 = st.columns([1.2, 1.2, 2.0])
+    # _CONFIRMED_BGM_HOOK_V3_
+    _c_bgm = st.session_state.get('_confirmed_bgm_path') or st.session_state.get('_active_trimmed_bgm_path') or st.session_state.get('_selected_bgm_file_path') or ''
+    if _c_bgm and Path(str(_c_bgm)).exists():
+        for _bn in ('_preview_bgm_path', 'bgm_path', 'selected_bgm_path', 'bgm_file', 'music_path', 'audio_bg_path'):
+            if _bn in locals(): locals()[_bn] = str(_c_bgm)
     cur_export_bytes = export_preset_json(
         save_name or active_p_name or "remix_preset",
         _collect_current_preset(wm_logo_bytes if wm_type == "Ảnh Logo" else None),
@@ -1106,6 +1120,11 @@ with st.container(border=True):
 with st.expander("👁️ Xem trước bố cục Sub & Watermark (9:16) trước khi render", expanded=False):
     pv_t = st.slider("Kéo thử thời điểm (giây) để xem Watermark di chuyển", 0.0, 15.0, 2.0, 0.5)
     sample_sub = st.session_state.get("remix_sub_0") or "Ví dụ phụ đề mới hiển thị cực rõ trên khung dọc 9:16!"
+    # _CONFIRMED_BGM_HOOK_V3_
+    _c_bgm = st.session_state.get('_confirmed_bgm_path') or st.session_state.get('_active_trimmed_bgm_path') or st.session_state.get('_selected_bgm_file_path') or ''
+    if _c_bgm and Path(str(_c_bgm)).exists():
+        for _bn in ('_preview_bgm_path', 'bgm_path', 'selected_bgm_path', 'bgm_file', 'music_path', 'audio_bg_path'):
+            if _bn in locals(): locals()[_bn] = str(_c_bgm)
     prev_bytes = render_style_preview_png(
         sample_sub,
         sub_cfg=sub_cfg,
@@ -1143,6 +1162,11 @@ def _write_bgm_temp(work_dir: Path) -> Path | None:
 
 def _render_remix(v_paths: list[Path], subs_list: list[str], work_dir: Path) -> Path:
     out_file = ROOT_DIR / "studio_all_in_one" / "output" / f"remix_ai_{int(time.time())}.mp4"
+    # _CONFIRMED_BGM_HOOK_V3_
+    _c_bgm = st.session_state.get('_confirmed_bgm_path') or st.session_state.get('_active_trimmed_bgm_path') or st.session_state.get('_selected_bgm_file_path') or ''
+    if _c_bgm and Path(str(_c_bgm)).exists():
+        for _bn in ('_preview_bgm_path', 'bgm_path', 'selected_bgm_path', 'bgm_file', 'music_path', 'audio_bg_path'):
+            if _bn in locals(): locals()[_bn] = str(_c_bgm)
     return remix_videos_auto(
         video_paths=v_paths,
         new_subs=subs_list,
@@ -1253,6 +1277,11 @@ with st.expander("✏️ Xem / Sửa sub từng phân cảnh (đã tự điền 
                     _vp = _save_uploaded_videos(_u_vids, _td, prefix="src")
                     if len(_vp) > 1 and gem_key:
                         _vp = ai_sort_video_clips_order(_vp, gem_key, product_hint=str(st.session_state.get('rmx_prod_brief_input', '')))
+                    # _CONFIRMED_BGM_HOOK_V3_
+                    _c_bgm = st.session_state.get('_confirmed_bgm_path') or st.session_state.get('_active_trimmed_bgm_path') or st.session_state.get('_selected_bgm_file_path') or ''
+                    if _c_bgm and Path(str(_c_bgm)).exists():
+                        for _bn in ('_preview_bgm_path', 'bgm_path', 'selected_bgm_path', 'bgm_file', 'music_path', 'audio_bg_path'):
+                            if _bn in locals(): locals()[_bn] = str(_c_bgm)
                     return _render_remix(_vp, _f_subs, _td)
                 out_file = run_with_smooth_progress(
                     _job_rebuild_keep_sub,
