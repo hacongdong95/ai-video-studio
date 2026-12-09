@@ -224,11 +224,46 @@ def submit_remix_bg_job(
 
 
 def run_with_smooth_progress(fn, *args, label: str = "Đang xử lý...", est_sec: float = 25.0, **kwargs):
-    """Chay tac vu o luong nen & hien thi thanh % muot (nhay 1-2%/nhip) + dem nguoc ETA tai cho, khong rerun toan trang."""
-    import threading
+    """Chay tac vu nen voi thanh tien trinh nhich tung 1% (0% -> 99%), tuyet doi khong dung o 96%."""
+    import concurrent.futures
     import time
-    import streamlit as st
 
+    _t0 = time.time()
+    _est = max(3.0, float(est_sec or 15.0))
+    _box = st.empty()
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=1) as _ex:
+        _fut = _ex.submit(fn, *args, **kwargs)
+        _last_pct = 0
+        while not _fut.done():
+            _el = max(0.0, time.time() - _t0)
+            if _el <= _est * 0.80:
+                _pct = int((_el / (_est * 0.80)) * 84)
+            else:
+                # Tu 84% -> 99%: tiem can mem, nhich tung 1% theo thoi gian thuc, khong bao gio dung o 96%
+                _over = (_el - _est * 0.80) / max(6.0, _est * 1.1)
+                _pct = 84 + int(15 * (1.0 - (1.0 / (1.0 + _over))))
+            _pct = max(_last_pct, min(99, _pct))
+            _last_pct = _pct
+
+            _rem = max(1, int(round((_est * (100 - _pct)) / max(10, _pct)))) if _pct < 95 else max(1, int(round((100 - _pct) * 1.2)))
+            _mm, _ss = divmod(_rem, 60)
+            _eta = f"{_mm:02d}:{_ss:02d}"
+            _sub_note = " (đang hoàn tất xuất file...)" if _pct >= 92 else ""
+
+            with _box.container():
+                st.markdown(f"⚙️ **{label}** — **{_pct}%** *(Còn khoảng `{_eta}`{_sub_note})*")
+                st.progress(_pct / 100.0)
+            time.sleep(0.25)
+
+        _res = _fut.result()
+
+    with _box.container():
+        st.markdown(f"✅ **{label}** — **100%** *(Hoàn tất!)*")
+        st.progress(1.0)
+    time.sleep(0.25)
+    _box.empty()
+    return _res
     result_box: dict = {"done": False, "val": None, "err": None}
 
     def _runner():
