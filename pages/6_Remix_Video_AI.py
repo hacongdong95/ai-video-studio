@@ -865,7 +865,7 @@ with t_voice:
         fc1, fc2, fc3 = st.columns([2, 2, 1])
         # Da gop thanh 1 o chon nhac duy nhat (dong bo voi pick_name o tren)
         mood_pick = locals().get('pick_name') or st.session_state.get('_unified_bgm_pick') or ''
-        fs_query = fc2.text_input("Hoặc nhập từ khóa", value=BGM_MOOD_PRESETS[mood_pick])
+        fs_query = fc2.text_input("Hoặc nhập từ khóa", value=BGM_MOOD_PRESETS.get(mood_pick, ""))
         if fc3.button("🔍 Tìm nhạc", use_container_width=True):
             try:
                 st.session_state["fs_results"] = run_with_smooth_progress(search_freesound_cc0, fs_query, fs_key, limit=8, label="Đang tìm nhạc CC0 trên Freesound...", est_sec=35.0)
