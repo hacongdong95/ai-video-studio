@@ -1325,6 +1325,66 @@ def remix_videos_auto(
                         pass
 
 
+def _call_gemini_multimodal_rest(
+    api_key: str,
+    prompt: str,
+    media_items: list[tuple[bytes, str]] | None = None,
+) -> str:
+    """Goi Gemini REST API da model du phong (2.5-flash -> 2.0-flash -> 1.5-flash), bao loi chi tiet."""
+    import base64
+    import urllib.error
+    import urllib.request
+
+    key = (api_key or "").strip()
+    if not key:
+        raise RuntimeError("Thiếu GEMINI_API_KEY.")
+
+    parts: list[dict[str, Any]] = []
+    for raw_bytes, mime in (media_items or [])[:3]:
+        if raw_bytes:
+            parts.append({
+                "inline_data": {
+                    "mime_type": mime or "image/jpeg",
+                    "data": base64.b64encode(raw_bytes).decode("ascii"),
+                }
+            })
+    parts.append({"text": prompt})
+    payload = json.dumps({
+        "contents": [{"parts": parts}],
+        "generationConfig": {"temperature": 0.7},
+    }).encode("utf-8")
+
+    models_to_try = ["gemini-2.5-flash", "gemini-2.0-flash", "gemini-1.5-flash"]
+    last_err = ""
+    for m_name in models_to_try:
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/{m_name}:generateContent?key={key}"
+        req = urllib.request.Request(url, data=payload, headers={"Content-Type": "application/json"}, method="POST")
+        try:
+            with urllib.request.urlopen(req, timeout=60) as r:
+                body = json.loads(r.read().decode("utf-8"))
+            cands = body.get("candidates") or []
+            p_out = ((cands[0].get("content") or {}).get("parts") or []) if cands else []
+            txt = "".join(str(x.get("text") or "") for x in p_out).strip()
+            if txt:
+                return txt
+        except urllib.error.HTTPError as he:
+            err_body = ""
+            try:
+                err_body = he.read().decode("utf-8", errors="ignore")
+            except Exception:
+                pass
+            last_err = f"HTTP {he.code} ({m_name}): {err_body[:260]}"
+            # Neu key sai hoac het quota (400/403) thi khong can thu them model khac neu loi API_KEY_INVALID
+            if "API_KEY_INVALID" in err_body or he.code == 403:
+                raise RuntimeError(f"GEMINI_API_KEY không hợp lệ hoặc bị từ chối quyền: {last_err}")
+            continue
+        except Exception as ex:
+            last_err = f"{m_name}: {ex}"
+            continue
+
+    raise RuntimeError(f"Không gọi được Gemini API ({last_err}). Hãy kiểm tra GEMINI_API_KEY trong mục Admin.")
+
+
 def generate_sub_from_product_or_images(
     gemini_api_key: str,
     product_brief: str = "",
@@ -1334,9 +1394,6 @@ def generate_sub_from_product_or_images(
     channel_slogan: str = "",
 ) -> dict[str, Any]:
     """Tao kich ban sub + caption + hook title tu ten san pham, y chinh hoac anh san pham (cho video khong tieng)."""
-    import base64
-    import urllib.request
-
     key = (gemini_api_key or "").strip()
     if not key:
         raise RuntimeError("Thiếu GEMINI_API_KEY để tạo sub từ sản phẩm/ảnh.")
@@ -1370,39 +1427,7 @@ Trả về DUY NHẤT JSON hợp lệ theo mẫu sau (không markdown):
   "caption": "Nội dung caption kèm hashtag..."
 }}"""
 
-    raw = ""
-    try:
-        from google import genai
-        from google.genai import types
-
-        client = genai.Client(api_key=key)
-        parts: list[Any] = []
-        for raw_bytes, mime in imgs[:3]:
-            if raw_bytes:
-                parts.append(types.Part.from_bytes(data=raw_bytes, mime_type=mime or "image/jpeg"))
-        parts.append(prompt)
-        resp = client.models.generate_content(model="gemini-2.5-flash", contents=parts)
-        raw = (getattr(resp, "text", "") or "").strip()
-    except ImportError:
-        api_parts: list[dict[str, Any]] = []
-        for raw_bytes, mime in imgs[:3]:
-            if raw_bytes:
-                api_parts.append({
-                    "inline_data": {
-                        "mime_type": mime or "image/jpeg",
-                        "data": base64.b64encode(raw_bytes).decode("ascii"),
-                    }
-                })
-        api_parts.append({"text": prompt})
-        payload = json.dumps({"contents": [{"parts": api_parts}]}).encode("utf-8")
-        url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key={key}"
-        req = urllib.request.Request(url, data=payload, headers={"Content-Type": "application/json"}, method="POST")
-        with urllib.request.urlopen(req, timeout=60) as r:
-            body = json.loads(r.read().decode("utf-8"))
-        cands = body.get("candidates") or []
-        p_out = ((cands[0].get("content") or {}).get("parts") or []) if cands else []
-        raw = "".join(str(x.get("text") or "") for x in p_out).strip()
-
+    raw = _call_gemini_multimodal_rest(key, prompt, media_items=imgs)
     raw = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw, flags=re.IGNORECASE | re.DOTALL).strip()
     try:
         data = json.loads(raw)
