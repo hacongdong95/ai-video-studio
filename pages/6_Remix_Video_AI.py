@@ -1472,39 +1472,13 @@ if last_mp4 and Path(last_mp4).exists():
 
 # _VOICE_CLONE_AND_VOL_SINGLE_UI_
 try:
-    from studio_all_in_one.voice_cloner_studio import EXTENDED_VI_VOICES as _EXT_VOICES, save_user_voice_sample as _save_v_sample, get_saved_voice_sample as _get_v_sample
-    with st.expander("🎙️ Kho Giọng Đọc AI Mới & Nhân Bản Giọng Của Bạn (Voice Clone)", expanded=False):
-        _vc_c1, _vc_c2 = st.columns([1.3, 1])
-        with _vc_c1:
-            _v_labels = [v["label"] for v in _EXT_VOICES]
-            _picked_v_label = st.selectbox("Chọn phong cách giọng đọc Sub", _v_labels, index=1, key="rmx_ext_voice_style_sel")
-            _picked_v_cfg = next((v for v in _EXT_VOICES if v["label"] == _picked_v_label), _EXT_VOICES[1])
-            st.session_state["_active_ext_voice_cfg"] = _picked_v_cfg
-        with _vc_c2:
-            _tts_sub_vol = st.slider("🔊 Âm lượng giọng đọc Sub (TTS)", 0.5, 2.5, 1.35, step=0.05, key="rmx_tts_voice_vol_unique")
-            st.session_state["_active_tts_voice_vol"] = float(_tts_sub_vol)
-
-        st.markdown("**🧬 Tự học & đọc theo giọng mẫu của bạn (5–30 giây giọng nói rõ, ít tạp âm):**")
-        _up_v_sample = st.file_uploader("Tải lên file thu âm giọng mẫu của bạn (.wav, .mp3, .m4a)", type=["wav", "mp3", "m4a", "ogg"], key="rmx_voice_clone_uploader")
-        if _up_v_sample is not None:
-            _saved_ref = _save_v_sample(_up_v_sample.getvalue(), _up_v_sample.name)
-            st.success(f"Đã học và lưu giọng mẫu của bạn tại `{_saved_ref}`! Hãy chọn mục đầu tiên **🎙️ Giọng nhân bản của tôi** ở trên để đọc theo giọng này.")
-        _cur_ref = _get_v_sample()
-        if _cur_ref:
-            st.caption("✅ Đang lưu sẵn mẫu giọng của bạn — nghe thử mẫu gốc:")
-            st.audio(str(_cur_ref))
-except Exception:
-    pass
-
-# _VOICE_CLONE_AND_VOL_SINGLE_UI_
-try:
     from studio_all_in_one.voice_cloner_studio import (
         EXTENDED_VI_VOICES as _EXT_VOICES,
         save_user_voice_sample as _save_v_sample,
         get_saved_voice_sample as _get_v_sample,
         synthesize_with_cloned_or_preset_voice as _synth_v_preview,
     )
-    with st.expander("🎙️ Kho Giọng Đọc AI Mới & Nhân Bản Giọng Của Bạn (Voice Clone)", expanded=True):
+    with st.expander("🎙️ Kho Giọng Đọc AI Mới & Nhân Bản Giọng Của Bạn (Voice Clone)", expanded=False):
         _vc_c1, _vc_c2 = st.columns([1.35, 1])
         with _vc_c1:
             _v_labels = [v["label"] for v in _EXT_VOICES]

@@ -1846,88 +1846,6 @@ def _resolve_and_render_bgm_preview(selected_val, fallback_path=None):
         st.caption(f"🎧 Nghe thử đoạn đã crop: **{mm_s:02d}:{ss_s:02d} → {mm_e:02d}:{ss_e:02d}** *(Thời lượng: {sel_e - sel_s:.1f}s)*")
         st.audio(active_clip.read_bytes(), format="audio/mp3")
 
-
-
-# _VOICE_CLONE_AND_VOL_SINGLE_UI_
-try:
-    from studio_all_in_one.voice_cloner_studio import EXTENDED_VI_VOICES as _EXT_VOICES, save_user_voice_sample as _save_v_sample, get_saved_voice_sample as _get_v_sample
-    with st.expander("🎙️ Kho Giọng Đọc AI Mới & Nhân Bản Giọng Của Bạn (Voice Clone)", expanded=False):
-        _vc_c1, _vc_c2 = st.columns([1.3, 1])
-        with _vc_c1:
-            _v_labels = [v["label"] for v in _EXT_VOICES]
-            _picked_v_label = st.selectbox("Chọn phong cách giọng đọc Sub", _v_labels, index=1, key="fb7_ext_voice_style_sel")
-            _picked_v_cfg = next((v for v in _EXT_VOICES if v["label"] == _picked_v_label), _EXT_VOICES[1])
-            st.session_state["_active_ext_voice_cfg"] = _picked_v_cfg
-        with _vc_c2:
-            _tts_sub_vol = st.slider("🔊 Âm lượng giọng đọc Sub (TTS)", 0.5, 2.5, 1.35, step=0.05, key="fb7_tts_voice_vol_unique")
-            st.session_state["_active_tts_voice_vol"] = float(_tts_sub_vol)
-
-        st.markdown("**🧬 Tự học & đọc theo giọng mẫu của bạn (5–30 giây giọng nói rõ, ít tạp âm):**")
-        _up_v_sample = st.file_uploader("Tải lên file thu âm giọng mẫu của bạn (.wav, .mp3, .m4a)", type=["wav", "mp3", "m4a", "ogg"], key="fb7_voice_clone_uploader")
-        if _up_v_sample is not None:
-            _saved_ref = _save_v_sample(_up_v_sample.getvalue(), _up_v_sample.name)
-            st.success(f"Đã học và lưu giọng mẫu của bạn tại `{_saved_ref}`! Hãy chọn mục đầu tiên **🎙️ Giọng nhân bản của tôi** ở trên để đọc theo giọng này.")
-        _cur_ref = _get_v_sample()
-        if _cur_ref:
-            st.caption("✅ Đang lưu sẵn mẫu giọng của bạn — nghe thử mẫu gốc:")
-            st.audio(str(_cur_ref))
-except Exception:
-    pass
-
-# _FB7_PREVIEW_AND_SAVE_TO_TAB8_
-try:
-    import shutil as _fb7_sh
-    from datetime import datetime as _fb7_dt
-    _fb7_cands = []
-    for _d_name in ["output", "outputs", "fb_reels_out", "studio_all_in_one/output", "studio_all_in_one/fb_reels"]:
-        _dp = Path(_d_name)
-        if _dp.exists():
-            _fb7_cands.extend([p for p in _dp.rglob("*.mp4") if p.is_file() and p.stat().st_size > 20_000 and "_tmp" not in p.name.lower()])
-    _ss_vid = st.session_state.get("fb7_last_rendered_mp4") or st.session_state.get("last_rendered_video") or st.session_state.get("final_video_path")
-    if _ss_vid and Path(str(_ss_vid)).exists():
-        _latest_fb7_mp4 = Path(str(_ss_vid))
-    elif _fb7_cands:
-        _fb7_cands.sort(key=lambda x: x.stat().st_mtime, reverse=True)
-        _latest_fb7_mp4 = _fb7_cands[0]
-    else:
-        _latest_fb7_mp4 = None
-
-    if _latest_fb7_mp4 and _latest_fb7_mp4.exists():
-        st.divider()
-        st.subheader("🎬 Xem trước video thành quả (Tab Reels)")
-        _c_v7, _c_act7 = st.columns([1.15, 1])
-        with _c_v7:
-            st.video(str(_latest_fb7_mp4))
-        with _c_act7:
-            st.caption(f"File hiện tại: `{_latest_fb7_mp4.name}` ({_latest_fb7_mp4.stat().st_size / (1024*1024):.1f} MB)")
-            if st.button("💾 Lưu thành quả & Gửi sang Tab 8 (Shopee Video)", key="fb7_btn_save_to_tab8", type="primary", use_container_width=True):
-                _out_shared = Path("output")
-                _out_shared.mkdir(parents=True, exist_ok=True)
-                _dest_mp4 = _out_shared / _latest_fb7_mp4.name
-                if _latest_fb7_mp4.resolve() != _dest_mp4.resolve():
-                    _fb7_sh.copy2(str(_latest_fb7_mp4), str(_dest_mp4))
-                try:
-                    from studio_all_in_one.shopee_video_scheduler import save_video_metadata as _sv_m7
-                    _t7 = str(st.session_state.get("fb7_hook_title") or st.session_state.get("rmx_hook_title") or _dest_mp4.stem).strip()
-                    _c7 = str(st.session_state.get("fb7_caption") or st.session_state.get("fb7_post_caption") or st.session_state.get("rmx_caption") or "").strip()
-                    _p7_ref = str(st.session_state.get("fb7_product_name") or st.session_state.get("fb7_prod_name") or st.session_state.get("rmx_product_name") or "").strip()
-                    _sv_m7(str(_dest_mp4), title=_t7, caption=_c7, product_ref=_p7_ref, source_tab="pages/7_Auto_Facebook_Reels.py")
-                except Exception:
-                    pass
-                st.session_state["fb7_last_rendered_mp4"] = str(_dest_mp4)
-                st.success(f"Đã lưu thành quả vào `{_dest_mp4}` và đồng bộ sang Tab 8!")
-            with open(_latest_fb7_mp4, "rb") as _f_dl7:
-                st.download_button(
-                    "⬇️ Tải video MP4 về máy",
-                    data=_f_dl7.read(),
-                    file_name=_latest_fb7_mp4.name,
-                    mime="video/mp4",
-                    key="fb7_dl_rendered_mp4",
-                    use_container_width=True,
-                )
-except Exception:
-    pass
-
 # _VOICE_CLONE_AND_VOL_SINGLE_UI_
 try:
     from studio_all_in_one.voice_cloner_studio import (
@@ -1936,7 +1854,7 @@ try:
         get_saved_voice_sample as _get_v_sample,
         synthesize_with_cloned_or_preset_voice as _synth_v_preview,
     )
-    with st.expander("🎙️ Kho Giọng Đọc AI Mới & Nhân Bản Giọng Của Bạn (Voice Clone)", expanded=True):
+    with st.expander("🎙️ Kho Giọng Đọc AI Mới & Nhân Bản Giọng Của Bạn (Voice Clone)", expanded=False):
         _vc_c1, _vc_c2 = st.columns([1.35, 1])
         with _vc_c1:
             _v_labels = [v["label"] for v in _EXT_VOICES]
@@ -1986,7 +1904,7 @@ except Exception:
 try:
     import shutil as _fb7_sh
     _fb7_cands = []
-    for _d_name in ["output", "outputs", "fb_reels_out", "studio_all_in_one/output", "studio_all_in_one/fb_reels"]:
+    for _d_name in ["output", "outputs", "shared_videos", "fb_reels_out", "studio_all_in_one/output", "studio_all_in_one/fb_reels"]:
         _dp = Path(_d_name)
         if _dp.exists():
             _fb7_cands.extend([p for p in _dp.rglob("*.mp4") if p.is_file() and p.stat().st_size > 20_000 and "_tmp" not in p.name.lower()])
@@ -2007,7 +1925,7 @@ try:
             st.video(str(_latest_fb7_mp4))
         with _c_act7:
             st.caption(f"File hiện tại: `{_latest_fb7_mp4.name}` ({_latest_fb7_mp4.stat().st_size / (1024*1024):.1f} MB)")
-            if st.button("💾 Lưu thành quả & Gửi sang Tab 8 (Shopee Video)", key="fb7_btn_save_to_tab8", type="primary", use_container_width=True):
+            if st.button("💾 Lưu thành quả & Đẩy lên GitHub (Tải về ĐT / Tab 8)", key="fb7_btn_save_to_tab8", type="primary", use_container_width=True):
                 _out_shared = Path("output")
                 _out_shared.mkdir(parents=True, exist_ok=True)
                 _dest_mp4 = _out_shared / _latest_fb7_mp4.name
@@ -2022,7 +1940,19 @@ try:
                 except Exception:
                     pass
                 st.session_state["fb7_last_rendered_mp4"] = str(_dest_mp4)
-                st.success(f"Đã lưu thành quả vào `{_dest_mp4}` và đồng bộ sang Tab 8!")
+                with st.spinner("Đang đồng bộ video thành quả lên GitHub..."):
+                    from studio_all_in_one.github_video_sync import push_video_to_github as _push_gh_vid
+                    _ok_gh, _msg_gh, _raw_gh_url = _push_gh_vid(str(_dest_mp4))
+                if _ok_gh:
+                    st.success(f"{_msg_gh} Đã sẵn sàng ở Tab 8 và tải trên điện thoại!")
+                    if _raw_gh_url:
+                        st.session_state["fb7_last_gh_raw_url"] = _raw_gh_url
+                else:
+                    st.warning(f"Đã lưu cục bộ sang Tab 8 (`{_dest_mp4}`). {_msg_gh}")
+
+            if st.session_state.get("fb7_last_gh_raw_url"):
+                st.text_input("🔗 Link tải trực tiếp trên điện thoại (GitHub Raw):", value=st.session_state["fb7_last_gh_raw_url"], key="fb7_gh_url_box")
+
             with open(_latest_fb7_mp4, "rb") as _f_dl7:
                 st.download_button(
                     "⬇️ Tải video MP4 về máy",

@@ -51,6 +51,7 @@ def _list_recent_videos():
     found = {}
     search_dirs = [
         Path("output"),
+        Path("shared_videos"),
         Path("outputs"),
         Path("fb_reels_out"),
         Path("studio_all_in_one/output"),
