@@ -1150,6 +1150,13 @@ def _render_remix(v_paths: list[Path], subs_list: list[str], work_dir: Path) -> 
     out_file = ROOT_DIR / "studio_all_in_one" / "output" / f"remix_ai_{int(time.time())}.mp4"
     # _CONFIRMED_BGM_HOOK_V4_
     _c_bgm = st.session_state.get('_confirmed_bgm_path') or st.session_state.get('_active_trimmed_bgm_path') or st.session_state.get('_selected_bgm_file_path') or ''
+    # _OVERRIDE_INNER_BGM_VARS_
+    _forced_bgm = str(st.session_state.get('_confirmed_bgm_path') or st.session_state.get('_active_trimmed_bgm_path') or st.session_state.get('_selected_bgm_file_path') or '').strip()
+    if _forced_bgm and Path(_forced_bgm).exists():
+        for _vname in ('bgm_path', '_preview_bgm_path', 'selected_bgm_path', 'bgm_file', 'music_path', 'audio_bg_path', 'bgm_src_path'):
+            if _vname in locals(): locals()[_vname] = _forced_bgm
+        for _vvol in ('bgm_vol', 'bgm_volume', 'music_vol', 'music_volume'):
+            if _vvol in locals() and float(locals()[_vvol] or 0.0) <= 0.001: locals()[_vvol] = 0.25
     if _c_bgm and Path(str(_c_bgm)).exists():
         for _bn in ('_preview_bgm_path', 'bgm_path', 'selected_bgm_path', 'bgm_file', 'music_path', 'audio_bg_path', 'chosen_bgm'):
             if _bn in locals(): locals()[_bn] = str(_c_bgm)
