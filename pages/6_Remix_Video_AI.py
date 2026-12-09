@@ -1469,3 +1469,11 @@ if last_mp4 and Path(last_mp4).exists():
         mime="video/mp4",
         use_container_width=True,
     )
+
+# _TTS_SUB_VOL_UI_
+_tts_sub_vol = st.slider("🔊 Âm lượng giọng đọc Sub (TTS)", 0.5, 2.5, 1.35, step=0.05, key="rmx_tts_voice_vol")
+st.session_state["_active_tts_voice_vol"] = float(_tts_sub_vol)
+
+# _TTS_SUB_VOL_UI_
+_tts_sub_vol = st.slider("🔊 Âm lượng giọng đọc Sub (TTS)", 0.5, 2.5, 1.35, step=0.05, key="rmx_tts_voice_vol")
+st.session_state["_active_tts_voice_vol"] = float(_tts_sub_vol)

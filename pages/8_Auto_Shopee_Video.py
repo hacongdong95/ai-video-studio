@@ -32,17 +32,43 @@ def _get_lan_ip() -> str:
         return "127.0.0.1"
 
 
-def _list_recent_videos() -> list[Path]:
-    vids, seen = [], set()
-    for folder in (OUT_DIR, UPLOAD_DIR):
-        if folder.exists():
-            for f in folder.rglob("*.mp4"):
-                if f.name not in seen and is_valid_video_file(f):
-                    seen.add(f.name)
-                    vids.append(f)
-    vids.sort(key=lambda p: p.stat().st_mtime, reverse=True)
-    return vids[:25]
+def _on_pick_existing_video_tab8() -> None:
+    try:
+        vids = _list_recent_videos()
+        idx = int(st.session_state.get("sh8_pick_existing", 0))
+        if 0 <= idx < len(vids):
+            vp = vids[idx]
+            meta = lookup_video_metadata(vp)
+            st.session_state["sh8_form_title"] = meta.get("title", "")
+            st.session_state["sh8_form_caption"] = meta.get("caption", "")
+            st.session_state["sh8_form_product"] = meta.get("product_ref", "")
+            st.session_state["sh8_last_loaded_vid"] = str(vp.resolve())
+    except Exception:
+        pass
 
+
+def _list_recent_videos():
+    found = {}
+    search_dirs = [
+        Path("output"),
+        Path("outputs"),
+        Path("fb_reels_out"),
+        Path("studio_all_in_one/output"),
+        Path("studio_all_in_one/outputs"),
+        Path("studio_all_in_one/fb_reels"),
+    ]
+    for d in search_dirs:
+        if not d.exists():
+            continue
+        for p in d.rglob("*.mp4"):
+            try:
+                if p.is_file() and p.stat().st_size > 20_000 and "_tmp" not in p.name.lower():
+                    found[str(p.resolve())] = p
+            except Exception:
+                continue
+    vids = list(found.values())
+    vids.sort(key=lambda x: x.stat().st_mtime, reverse=True)
+    return vids[:80]
 
 st.title("📱 Tab 8: Trạm Đồng Bộ Video AI sang Điện Thoại (Shopee & TikTok)")
 st.caption("Tự động cập nhật video mới xuất từ các tab • Tự điền Tiêu đề, Caption, Mã SP • Nhẹ & mượt trên điện thoại.")
@@ -68,7 +94,7 @@ with col_src1:
             tag_str = f" — {tag[:38]}" if tag and tag.lower() != v.stem.lower() else ""
             return f"{v.name}{tag_str} ({v.stat().st_size / (1024*1024):.1f} MB • {datetime.fromtimestamp(v.stat().st_mtime, VN_TZ).strftime('%d/%m %H:%M')})"
         labels = [_fmt_vid_label(v) for v in recent_videos]
-        idx_pick = st.selectbox("Chọn video đã xuất trên máy tính", range(len(recent_videos)), format_func=lambda i: labels[i], key="sh8_pick_existing")
+        idx_pick = st.selectbox("Chọn video đã xuất trên máy tính", range(len(recent_videos)), format_func=lambda i: labels[i], key="sh8_pick_existing", on_change=_on_pick_existing_video_tab8)
         selected_video_path = recent_videos[idx_pick]
     else:
         st.info("Chưa có video thành phẩm mới nào trong thư mục output.")
