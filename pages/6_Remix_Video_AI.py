@@ -1317,48 +1317,71 @@ with st.expander("✏️ Xem / Sửa sub từng phân cảnh (đã tự điền 
         edited_subs.append(cols_sub[i % 2].text_input(f"Sub phân đoạn {i + 1}", key=k))
 
     # _SUDO_LOGO_POS_UI_
-    with st.expander("🏷️ Logo thương hiệu Gia Đình Su Đô (Vị trí kéo tay & Crop to/nhỏ)", expanded=False):
-        _logo_pos_opt = st.radio(
-            "Chế độ vị trí logo trên video",
-            [
-                "Góc dưới bên phải (Mặc định)",
-                "Góc dưới bên trái",
-                "Góc trên bên phải",
-                "Góc trên bên trái",
-                "🎯 Kéo tay tự do (Tọa độ X%, Y%)",
-                "Tắt logo",
-            ],
-            index=0,
-            horizontal=True,
-            key="rmx_sudo_logo_pos",
-        )
-        if "Kéo tay" in str(_logo_pos_opt):
-            _c_xy1, _c_xy2 = st.columns(2)
-            with _c_xy1:
-                st.slider("↔️ Tọa độ ngang X (0% trái → 100% phải)", 0, 100, 84, key="rmx_sudo_logo_x_pct")
-            with _c_xy2:
-                st.slider("↕️ Tọa độ dọc Y (0% trên → 100% dưới)", 0, 100, 86, key="rmx_sudo_logo_y_pct")
-        _c_sz1, _c_sz2 = st.columns(2)
-        with _c_sz1:
+    with st.expander("🏷️ Logo thương hiệu Gia Đình Su Đô (Kéo tay, Crop & Xem trước khung hình 9:16)", expanded=True):
+        _c_ctrl, _c_prev = st.columns([1.45, 1])
+        with _c_ctrl:
+            _logo_pos_opt = st.radio(
+                "Chế độ vị trí logo trên video",
+                [
+                    "Góc dưới bên phải (Mặc định)",
+                    "Góc dưới bên trái",
+                    "Góc trên bên phải",
+                    "Góc trên bên trái",
+                    "🎯 Kéo tay tự do (Tọa độ X%, Y%)",
+                    "Tắt logo",
+                ],
+                index=0,
+                key="rmx_sudo_logo_pos",
+            )
+            if "Kéo tay" in str(_logo_pos_opt):
+                _lx_pct = st.slider("↔️ Tọa độ ngang X (0% trái → 100% phải)", 0, 100, 84, key="rmx_sudo_logo_x_pct")
+                _ly_pct = st.slider("↕️ Tọa độ dọc Y (0% trên → 100% dưới)", 0, 100, 86, key="rmx_sudo_logo_y_pct")
+            else:
+                _lx_pct, _ly_pct = 84, 86
             _logo_scale_pct = st.slider("📐 Kích thước logo trên video (% chiều ngang)", 6, 28, 13, key="rmx_sudo_logo_scale")
-        with _c_sz2:
             _logo_crop_zoom = st.slider("✂️ Crop thu phóng trong vòng tròn (%)", 100, 165, 100, step=5, key="rmx_sudo_logo_crop_zoom")
-        _clean_lg_p = Path("studio_all_in_one/brand_logo_sudo_clean.png")
-        if _clean_lg_p.exists():
+        with _c_prev:
+            _clean_lg_p = Path("studio_all_in_one/brand_logo_sudo_clean.png")
             try:
                 from PIL import Image as _PILPrev, ImageDraw as _PILDrawPrev
-                _im_p = _PILPrev.open(_clean_lg_p).convert("RGBA")
-                if int(_logo_crop_zoom) > 100:
-                    _pw, _ph = _im_p.size
-                    _cw = max(32, int(_pw * (100.0 / float(_logo_crop_zoom))))
-                    _x0 = (_pw - _cw) // 2
-                    _im_p = _im_p.crop((_x0, _x0, _x0 + _cw, _x0 + _cw)).resize((_pw, _ph), _PILPrev.LANCZOS)
-                    _mk = _PILPrev.new("L", (_pw, _ph), 0)
-                    _PILDrawPrev.Draw(_mk).ellipse((1, 1, _pw - 2, _ph - 2), fill=255)
-                    _im_p.putalpha(_mk)
-                st.image(_im_p, width=92, caption=f"Xem trước (Size {_logo_scale_pct}% • Crop {_logo_crop_zoom}%)")
-            except Exception:
-                st.image(str(_clean_lg_p), width=92)
+                # Ve khung hinh mo phong 9:16 (270x480) de xem truoc dung vi tri & kich thuoc logo
+                _fw, _fh = 270, 480
+                _canvas = _PILPrev.new("RGBA", (_fw, _fh), (30, 35, 45, 255))
+                _drw = _PILDrawPrev.Draw(_canvas)
+                # Luoi chia 3x3 va khung an toan TikTok/Shopee Video
+                _drw.line([(_fw // 3, 0), (_fw // 3, _fh)], fill=(65, 75, 92, 255), width=1)
+                _drw.line([(2 * _fw // 3, 0), (2 * _fw // 3, _fh)], fill=(65, 75, 92, 255), width=1)
+                _drw.line([(0, _fh // 3), (_fw, _fh // 3)], fill=(65, 75, 92, 255), width=1)
+                _drw.line([(0, 2 * _fh // 3), (_fw, 2 * _fh // 3)], fill=(65, 75, 92, 255), width=1)
+                _drw.rectangle([10, 20, _fw - 10, _fh - 22], outline=(95, 115, 140, 255), width=1)
+                if _clean_lg_p.exists() and "Tắt logo" not in str(_logo_pos_opt):
+                    _im_p = _PILPrev.open(_clean_lg_p).convert("RGBA")
+                    if int(_logo_crop_zoom) > 100:
+                        _pw, _ph = _im_p.size
+                        _cw = max(32, int(_pw * (100.0 / float(_logo_crop_zoom))))
+                        _x0 = (_pw - _cw) // 2
+                        _im_p = _im_p.crop((_x0, _x0, _x0 + _cw, _x0 + _cw)).resize((_pw, _ph), _PILPrev.LANCZOS)
+                        _mk = _PILPrev.new("L", (_pw, _ph), 0)
+                        _PILDrawPrev.Draw(_mk).ellipse((1, 1, _pw - 2, _ph - 2), fill=255)
+                        _im_p.putalpha(_mk)
+                    _lw = max(16, int(_fw * (float(_logo_scale_pct) / 100.0)))
+                    _im_p = _im_p.resize((_lw, _lw), _PILPrev.LANCZOS)
+                    if "Kéo tay" in str(_logo_pos_opt):
+                        _px = int((_fw - _lw) * (float(_lx_pct) / 100.0))
+                        _py = int((_fh - _lw) * (float(_ly_pct) / 100.0))
+                    elif "Góc dưới bên trái" in str(_logo_pos_opt):
+                        _px, _py = int(_fw * 0.035), int(_fh - _lw - _fh * 0.045)
+                    elif "Góc trên bên phải" in str(_logo_pos_opt):
+                        _px, _py = int(_fw - _lw - _fw * 0.035), int(_fh * 0.04)
+                    elif "Góc trên bên trái" in str(_logo_pos_opt):
+                        _px, _py = int(_fw * 0.035), int(_fh * 0.04)
+                    else:
+                        _px, _py = int(_fw - _lw - _fw * 0.035), int(_fh - _lw - _fh * 0.045)
+                    _canvas.alpha_composite(_im_p, (max(0, min(_fw - _lw, _px)), max(0, min(_fh - _lw, _py))))
+                st.image(_canvas, caption=f"Xem trước khung 9:16 (Size {_logo_scale_pct}% • Crop {_logo_crop_zoom}%)", use_container_width=False)
+            except Exception as _e_prev:
+                if _clean_lg_p.exists():
+                    st.image(str(_clean_lg_p), width=110)
     if st.button("🎬 Dựng lại video (giữ nguyên sub đang hiện — không gọi AI viết lại)", use_container_width=True) or st.session_state.pop("rmx_trigger_aio_now", False):
         if not uploaded_videos:
             st.error("Vui lòng tải lên ít nhất 1 video gốc ở trên.")
