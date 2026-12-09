@@ -468,29 +468,31 @@ with t_voice:
                 st.session_state["rmx_keep_orig_voice"] = False
                 st.session_state["rmx_keep_custom_sub"] = True
                 _new_segs = _p_res.get("segments", [])
-                for _lk in ['rmx_chunk_sub', 'rmx_scenes', 'rmx_script_segments', 'rmx_segments']:
+                for _lk in ['rmx_cuts', 'rmx_scenes', 'rmx_segments', 'rmx_splits']:
+                    if any(_skip in _lk for _skip in ("chk", "color", "pos", "align", "anim", "font", "bg", "bold", "upper", "shadow", "chunk", "cover", "old_sub", "preset", "pct", "op", "radius", "sp", "w")):
+                        continue
                     _cur_v = st.session_state.get(_lk)
                     if isinstance(_cur_v, list) and len(_cur_v) > 0:
                         _updated_list = []
-                        for _idx_i in range(max(len(_cur_v), len(_new_segs))):
-                            _s_txt = _new_segs[_idx_i] if _idx_i < len(_new_segs) else ""
-                            _old_item = _cur_v[_idx_i] if _idx_i < len(_cur_v) else {}
+                        for _idx_i in range(len(_new_segs)):
+                            _s_txt = _new_segs[_idx_i]
+                            _old_item = _cur_v[_idx_i] if _idx_i < len(_cur_v) else (dict(_cur_v[-1]) if isinstance(_cur_v[-1], dict) else "")
                             if isinstance(_old_item, dict):
                                 _cp = dict(_old_item)
-                                for _dk in ("sub", "text", "script", "voice_text", "content", "vi"):
+                                for _dk in ['content', 'script', 'sub', 'text', 'vi', 'voice_text']:
                                     if _dk in _cp:
                                         _cp[_dk] = _s_txt
-                                if not any(_dk in _cp for _dk in ("sub", "text", "script", "voice_text", "content", "vi")):
-                                    _cp["sub"] = _s_txt
+                                _cp["sub"] = _s_txt
+                                _cp["text"] = _s_txt
                                 _updated_list.append(_cp)
                             else:
                                 _updated_list.append(_s_txt)
                         st.session_state[_lk] = _updated_list
-                    else:
-                        st.session_state[_lk] = list(_new_segs)
+                    elif _lk in [] or _lk in ("rmx_segments", "rmx_scenes", "rmx_cuts"):
+                        st.session_state[_lk] = [{"sub": _s, "text": _s, "script": _s} for _s in _new_segs] if any(isinstance(st.session_state.get(_k), list) for _k in []) else list(_new_segs)
                 st.session_state["rmx_script_text"] = "\n".join(_new_segs)
                 for _si, _stxt in enumerate(_new_segs):
-                    for _wp in ['rmx_scene_sub_', 'rmx_seg_', 'rmx_split_sub_', 'rmx_sub_']:
+                    for _wp in ['rmx_cut_sub_', 'rmx_scene_sub_', 'rmx_seg_']:
                         st.session_state[f"{_wp}{_si}"] = _stxt
                         st.session_state[f"{_wp}{_si + 1}"] = _stxt
                 if _p_res.get("caption"):
