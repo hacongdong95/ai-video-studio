@@ -443,23 +443,22 @@ with t_voice:
                 st.warning("Vui lòng nhập tên/mô tả sản phẩm hoặc tải lên ít nhất 1 ảnh sản phẩm.")
             else:
                 _img_payload = [(f.getvalue(), f.type or "image/jpeg") for f in (_prod_imgs or [])[:3]]
-                _detected_n = 0
-                for _lk in ['chunk_sub', 'original_transcript', 'rmx_chunk_sub', 'rmx_scenes', 'rmx_script_segments', 'rmx_script_text', 'rmx_segments', 'rmx_sub_lines', 'rmx_use_scene_detect', 'rmx_words_per_chunk', 'segments', 'use_scene_detect', 'words_per_chunk']:
+                _target_n = int(locals().get("num_segs") or st.session_state.get("rmx_num_segs") or st.session_state.get("rmx_n_scenes") or locals().get("num_segs") or locals().get("n_scenes") or 4)
+                for _lk in ['rmx_chunk_sub', 'rmx_scenes', 'rmx_script_segments', 'rmx_segments']:
                     _v = st.session_state.get(_lk)
                     if isinstance(_v, list) and len(_v) > 0:
-                        _detected_n = len(_v)
+                        _target_n = len(_v)
                         break
-                if _detected_n <= 0:
-                    _detected_n = int(st.session_state.get("rmx_num_segs") or st.session_state.get("num_segs") or 4)
+                _target_n = max(1, int(_target_n))
                 _p_res = run_with_smooth_progress(
                     generate_sub_from_product_or_images,
                     gem_key,
                     product_brief=_prod_brief,
                     image_bytes_list=_img_payload,
                     style=locals().get("style_pick", "Review chân thật, cuốn hút"),
-                    num_segments=max(1, _detected_n),
+                    num_segments=_target_n,
                     channel_slogan=st.session_state.get("rmx_channel_slogan", ""),
-                    label="Đang phân tích sản phẩm / hình ảnh & chia sub xuống từng đoạn...",
+                    label=f"Đang viết đúng {_target_n} câu sub & đổ xuống từng phân đoạn...",
                     est_sec=14.0,
                 )
                 if _p_res.get("_error"):
@@ -470,12 +469,13 @@ with t_voice:
                 st.session_state["rmx_keep_orig_voice"] = False
                 st.session_state["rmx_keep_custom_sub"] = True
                 _new_segs = _p_res.get("segments", [])
-                for _lk in ['chunk_sub', 'original_transcript', 'rmx_chunk_sub', 'rmx_scenes', 'rmx_script_segments', 'rmx_script_text', 'rmx_segments', 'rmx_sub_lines', 'rmx_use_scene_detect', 'rmx_words_per_chunk', 'segments', 'use_scene_detect', 'words_per_chunk']:
+                for _lk in ['rmx_chunk_sub', 'rmx_scenes', 'rmx_script_segments', 'rmx_segments']:
                     _cur_v = st.session_state.get(_lk)
                     if isinstance(_cur_v, list) and len(_cur_v) > 0:
                         _updated_list = []
-                        for _idx_i, _old_item in enumerate(_cur_v):
+                        for _idx_i in range(max(len(_cur_v), len(_new_segs))):
                             _s_txt = _new_segs[_idx_i] if _idx_i < len(_new_segs) else ""
+                            _old_item = _cur_v[_idx_i] if _idx_i < len(_cur_v) else {}
                             if isinstance(_old_item, dict):
                                 _cp = dict(_old_item)
                                 for _dk in ("sub", "text", "script", "voice_text", "content", "vi"):
@@ -487,17 +487,18 @@ with t_voice:
                             else:
                                 _updated_list.append(_s_txt)
                         st.session_state[_lk] = _updated_list
-                    elif _lk in ("rmx_segments", "rmx_script_segments"):
+                    else:
                         st.session_state[_lk] = list(_new_segs)
                 st.session_state["rmx_script_text"] = "\n".join(_new_segs)
                 for _si, _stxt in enumerate(_new_segs):
-                    for _wp in ['remix_sub_', 'rmx_line_', 'rmx_scene_sub_', 'rmx_seg_', 'rmx_segment_', 'rmx_sub_', 'rmx_txt_', 'seg_txt_']:
+                    for _wp in ['rmx_scene_sub_', 'rmx_seg_', 'rmx_split_sub_', 'rmx_sub_']:
                         st.session_state[f"{_wp}{_si}"] = _stxt
+                        st.session_state[f"{_wp}{_si + 1}"] = _stxt
                 if _p_res.get("caption"):
                     st.session_state["rmx_caption"] = _p_res["caption"]
                 if _p_res.get("hook_title"):
                     st.session_state["rmx_hook_title"] = _p_res["hook_title"]
-                st.toast("Đã đổ sub mới xuống phần chia đoạn & tự bật lồng tiếng AI!", icon="🛍️")
+                st.toast(f"Đã tạo {len(_new_segs)} câu sub & đổ xuống các phân đoạn!", icon="🛍️")
                 st.rerun()
 
     tts_chk = st.checkbox("Thay bằng giọng đọc TTS theo sub mới (tự khớp 1–1 độ dài cảnh)", key="rmx_tts_chk")
