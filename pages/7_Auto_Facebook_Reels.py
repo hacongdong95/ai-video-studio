@@ -1409,6 +1409,10 @@ if st.button("🚀 Bắt đầu Dựng Video & Đẩy Facebook Reels (Chạy ng�
         if auth_ok:
             up_payload = [(f.name, f.getvalue()) for f in uploaded]
             bgm_payload = (f"bgm{selected_bgm_ext}", selected_bgm_bytes) if (selected_bgm_bytes and bgm_source != "Không dùng") else None
+            # _DIRECT_CONFIRMED_BGM_PAYLOAD_
+            _c_bgm7 = str(st.session_state.get('_confirmed_bgm_path') or st.session_state.get('_active_trimmed_bgm_path') or st.session_state.get('_selected_bgm_file_path') or '').strip()
+            if _c_bgm7 and Path(_c_bgm7).exists():
+                bgm_payload = Path(_c_bgm7).read_bytes() if isinstance(bgm_payload, (bytes, bytearray)) else _c_bgm7
             cmt_img_payload = (manual_cmt_img.name, manual_cmt_img.getvalue()) if manual_cmt_img is not None else None
             job_title = (str(st.session_state.get("fb7_caption") or "").splitlines()[0] if str(st.session_state.get("fb7_caption") or "").strip() else up_names[0])[:65]
 
