@@ -456,6 +456,9 @@ with t_voice:
                     st.session_state["rmx_caption"] = _p_res["caption"]
                 if _p_res.get("hook_title"):
                     st.session_state["rmx_hook_title"] = _p_res["hook_title"]
+                if _p_res.get("_error"):
+                    st.error(f"Lỗi Gemini API: {_p_res['_error']}")
+                    st.stop()
                 st.toast("Đã tạo sub từ sản phẩm & tự bật lồng tiếng AI!", icon="🛍️")
                 st.rerun()
 

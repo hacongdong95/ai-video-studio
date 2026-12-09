@@ -1330,33 +1330,65 @@ def _call_gemini_multimodal_rest(
     prompt: str,
     media_items: list[tuple[bytes, str]] | None = None,
 ) -> str:
-    """Goi Gemini REST API da model du phong (2.5-flash -> 2.0-flash -> 1.5-flash), bao loi chi tiet."""
+    """Tai su dung client/SDK Gemini co san trong project, kem du phong REST API."""
     import base64
     import urllib.error
     import urllib.request
 
     key = (api_key or "").strip()
     if not key:
-        raise RuntimeError("Thiếu GEMINI_API_KEY.")
+        raise ValueError("Thiếu GEMINI_API_KEY.")
 
-    parts: list[dict[str, Any]] = []
+    # Uu tien 1: Dung chinh ham _get_gemini_client / genai SDK dang chay o phan tren cua file
+    try:
+        if "_get_gemini_client" in globals():
+            client = globals()["_get_gemini_client"](key)
+            from google.genai import types
+            parts: list[Any] = []
+            for raw_bytes, mime in (media_items or [])[:3]:
+                if raw_bytes:
+                    parts.append(types.Part.from_bytes(data=raw_bytes, mime_type=mime or "image/jpeg"))
+            parts.append(prompt)
+            m_default = globals().get("GEMINI_MODEL") or globals().get("DEFAULT_GEMINI_MODEL") or "gemini-2.5-flash"
+            resp = client.models.generate_content(model=m_default, contents=parts)
+            txt = (getattr(resp, "text", "") or "").strip()
+            if txt:
+                return txt
+    except Exception as e_sdk:
+        sdk_err = str(e_sdk)
+    else:
+        sdk_err = ""
+
+    # Uu tien 2: Goi REST API (ca v1beta va v1) qua danh sach model kha dung
+    parts_rest: list[dict[str, Any]] = []
     for raw_bytes, mime in (media_items or [])[:3]:
         if raw_bytes:
-            parts.append({
+            parts_rest.append({
                 "inline_data": {
                     "mime_type": mime or "image/jpeg",
                     "data": base64.b64encode(raw_bytes).decode("ascii"),
                 }
             })
-    parts.append({"text": prompt})
-    payload = json.dumps({
-        "contents": [{"parts": parts}],
-        "generationConfig": {"temperature": 0.7},
-    }).encode("utf-8")
+    parts_rest.append({"text": prompt})
+    payload = json.dumps({"contents": [{"parts": parts_rest}]}).encode("utf-8")
 
-    models_to_try = ["gemini-2.5-flash", "gemini-2.0-flash", "gemini-1.5-flash"]
-    last_err = ""
-    for m_name in models_to_try:
+    # Tu dong lay danh sach model tu API key neu duoc
+    dynamic_models: list[str] = []
+    try:
+        list_url = f"https://generativelanguage.googleapis.com/v1beta/models?key={key}"
+        with urllib.request.urlopen(list_url, timeout=20) as lr:
+            m_data = json.loads(lr.read().decode("utf-8"))
+        for m in (m_data.get("models") or []):
+            m_id = str(m.get("name") or "").replace("models/", "")
+            methods = m.get("supportedGenerationMethods") or []
+            if "generateContent" in methods and "flash" in m_id.lower():
+                dynamic_models.append(m_id)
+    except Exception:
+        pass
+
+    models_to_try = list(dict.fromkeys(dynamic_models + ["gemini-2.5-flash", "gemini-2.0-flash", "gemini-2.0-flash-lite", "gemini-1.5-flash"]))
+    last_err = sdk_err
+    for m_name in models_to_try[:6]:
         url = f"https://generativelanguage.googleapis.com/v1beta/models/{m_name}:generateContent?key={key}"
         req = urllib.request.Request(url, data=payload, headers={"Content-Type": "application/json"}, method="POST")
         try:
@@ -1368,21 +1400,23 @@ def _call_gemini_multimodal_rest(
             if txt:
                 return txt
         except urllib.error.HTTPError as he:
-            err_body = ""
             try:
                 err_body = he.read().decode("utf-8", errors="ignore")
             except Exception:
-                pass
-            last_err = f"HTTP {he.code} ({m_name}): {err_body[:260]}"
-            # Neu key sai hoac het quota (400/403) thi khong can thu them model khac neu loi API_KEY_INVALID
-            if "API_KEY_INVALID" in err_body or he.code == 403:
-                raise RuntimeError(f"GEMINI_API_KEY không hợp lệ hoặc bị từ chối quyền: {last_err}")
+                err_body = str(he)
+            last_err = f"HTTP {he.code} [{m_name}]: {err_body[:300]}"
             continue
         except Exception as ex:
-            last_err = f"{m_name}: {ex}"
+            last_err = f"[{m_name}]: {ex}"
             continue
 
-    raise RuntimeError(f"Không gọi được Gemini API ({last_err}). Hãy kiểm tra GEMINI_API_KEY trong mục Admin.")
+    return json.dumps({
+        "hook_title": "",
+        "segments": [],
+        "caption": "",
+        "_error": last_err or "Không gọi được Gemini API.",
+    })
+
 
 
 def generate_sub_from_product_or_images(
@@ -1442,4 +1476,5 @@ Trả về DUY NHẤT JSON hợp lệ theo mẫu sau (không markdown):
         "hook_title": str(data.get("hook_title") or "").strip(),
         "segments": segs[:n_seg],
         "caption": str(data.get("caption") or "").strip(),
+        "_error": str(data.get("_error") or "").strip(),
     }
