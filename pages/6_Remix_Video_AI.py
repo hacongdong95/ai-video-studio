@@ -1374,14 +1374,6 @@ if last_mp4 and Path(last_mp4).exists():
     st.markdown("---")
     st.subheader("🎥 Video mới đã xuất")
     data_b = Path(last_mp4).read_bytes()
-    # _APPLY_SUDO_LOGO_ONCE_
-    try:
-        if isinstance(data_b, (str, Path)) and str(data_b).lower().endswith('.mp4') and st.session_state.get('_sudo_branded_file') != str(data_b):
-            from studio_all_in_one.video_remix_aio import apply_sudo_logo_ffmpeg as _brand_sudo_fn
-            _brand_sudo_fn(data_b)
-            st.session_state['_sudo_branded_file'] = str(data_b)
-    except Exception: pass
-    st.video(data_b)
     # _SAVE_VIDEO_META_ONCE_
     try:
         if isinstance(data_b, (str, Path)) and st.session_state.get('_meta_saved_for') != str(data_b):
