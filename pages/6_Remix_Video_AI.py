@@ -83,104 +83,6 @@ st.title("🔁 Remix & Biến Đổi Video AI (Sub • Giọng Đọc • Waterm
 st.caption("Tải 1 hoặc nhiều video → AI tự lấy lời thoại cũ viết sub & caption mới → Đồng bộ 1–1 giọng TTS, sub & cảnh quay → Lưu/dùng lại mẫu tùy biến.")
 
 BGM_SOURCES = ["Không dùng", "Thư mục có sẵn (bgm/)", "Tải file nhạc lên", "Tìm CC0 (Freesound API)"]
-_bgm_files_dir = Path("studio_all_in_one/bgm")
-_bgm_tracks = sorted([p for p in _bgm_files_dir.glob("*.*") if p.suffix.lower() in (".mp3", ".wav", ".m4a", ".ogg") and p.stat().st_size > 1000]) if _bgm_files_dir.exists() else []
-_bgm_names = [p.name for p in _bgm_tracks]
-if _bgm_names:
-    _prev_sel = st.session_state.get("_selected_bgm_track_name", _bgm_names[0])
-    _def_idx = _bgm_names.index(_prev_sel) if _prev_sel in _bgm_names else 0
-    _chosen_bgm_name = st.selectbox(
-        "🎶 Chọn bài nhạc trong kho (gõ tên để tìm nhanh):",
-        options=_bgm_names,
-        index=_def_idx,
-        key="_unified_bgm_selectbox_single",
-    )
-    st.session_state["_selected_bgm_track_name"] = _chosen_bgm_name
-    _target_bgm_file = _bgm_files_dir / _chosen_bgm_name
-    st.session_state["_selected_bgm_file_path"] = str(_target_bgm_file)
-
-    import hashlib as _hl_bgm, subprocess as _sp_bgm
-    _t_uid = _hl_bgm.md5(str(_target_bgm_file.resolve()).encode()).hexdigest()[:10]
-    _dur_k = f"_bgm_dur_{_t_uid}"
-    _rng_k = f"_bgm_rng_{_t_uid}"
-
-    if _dur_k not in st.session_state:
-        _d_val = 60.0
-        try:
-            _pr = _sp_bgm.run(
-                ["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "default=noprint_wrappers=1:nokey=1", str(_target_bgm_file)],
-                capture_output=True, text=True, timeout=8,
-            )
-            if _pr.stdout.strip():
-                _d_val = max(5.0, float(_pr.stdout.strip()))
-        except Exception:
-            pass
-        st.session_state[_dur_k] = round(_d_val, 1)
-
-    _tot_d = float(st.session_state[_dur_k])
-    if _rng_k not in st.session_state:
-        st.session_state[_rng_k] = (0.0, min(60.0, _tot_d))
-
-    _c1, _c2 = st.columns([2.2, 1.3])
-    with _c1:
-        st.caption(f"🎵 Đang chọn: **{_target_bgm_file.name}** *(Tổng: {int(_tot_d)}s)*")
-    with _c2:
-        if st.button("🔥 Tự tìm đoạn cao trào", key=f"_btn_climax_{_t_uid}", use_container_width=True):
-            _best_s = round(min(_tot_d * 0.30, max(0.0, _tot_d - min(45.0, _tot_d))), 1)
-            try:
-                _res_r = _sp_bgm.run(
-                    ["ffmpeg", "-i", str(_target_bgm_file), "-af", "asetnsamples=n=44100:p=0,astats=metadata=1:reset=1,ametadata=print:key=lavfi.astats.Overall.RMS_level", "-f", "null", "-"],
-                    capture_output=True, text=True, timeout=15,
-                )
-                _rms = [float(ln.split("RMS_level=")[-1].strip()) for ln in (_res_r.stderr or "").splitlines() if "RMS_level=" in ln]
-                _win = max(1, int(round(min(45.0, _tot_d))))
-                if len(_rms) > _win:
-                    _best_sc = -1e9
-                    for _idx_s in range(0, len(_rms) - _win + 1):
-                        _sc = sum(_rms[_idx_s : _idx_s + _win]) / _win + (0.8 if _idx_s >= 5 else 0.0)
-                        if _sc > _best_sc:
-                            _best_sc = _sc
-                            _best_s = float(_idx_s)
-            except Exception:
-                pass
-            _best_e = round(min(_tot_d, _best_s + min(45.0, _tot_d)), 1)
-            st.session_state[_rng_k] = (_best_s, _best_e)
-            st.rerun()
-
-    _cur_s, _cur_e = st.session_state[_rng_k]
-    _cur_s = max(0.0, min(float(_cur_s), max(0.0, _tot_d - 1.0)))
-    _cur_e = max(_cur_s + 1.0, min(float(_cur_e), _tot_d))
-
-    _s_sec, _e_sec = st.slider(
-        "✂️ Crop khoảng thời gian nhạc muốn lấy (giây):",
-        min_value=0.0,
-        max_value=_tot_d,
-        value=(round(_cur_s, 1), round(_cur_e, 1)),
-        step=0.5,
-        key=f"_sld_{_t_uid}",
-    )
-    st.session_state[_rng_k] = (_s_sec, _e_sec)
-
-    _play_file = _target_bgm_file
-    if _s_sec > 0.2 or _e_sec < _tot_d - 0.3:
-        _c_dir = Path("data/bgm_trimmed_cache")
-        _c_dir.mkdir(parents=True, exist_ok=True)
-        _c_mp3 = _c_dir / f"crop_{_t_uid}_{_s_sec:.1f}_{_e_sec:.1f}.mp3"
-        if not _c_mp3.exists() or _c_mp3.stat().st_size < 2000:
-            _sp_bgm.run(
-                ["ffmpeg", "-y", "-ss", f"{_s_sec:.2f}", "-to", f"{_e_sec:.2f}", "-i", str(_target_bgm_file), "-vn", "-acodec", "libmp3lame", "-q:a", "4", str(_c_mp3)],
-                stdout=_sp_bgm.DEVNULL, stderr=_sp_bgm.DEVNULL, timeout=15,
-            )
-        if _c_mp3.exists() and _c_mp3.stat().st_size > 2000:
-            _play_file = _c_mp3
-
-    st.session_state["_active_trimmed_bgm_path"] = str(_play_file)
-    _ms, _ss = divmod(int(_s_sec), 60)
-    _me, _se = divmod(int(_e_sec), 60)
-    st.caption(f"🎧 Nghe thử đoạn đã crop: **{_ms:02d}:{_ss:02d} → {_me:02d}:{_se:02d}** *({_e_sec - _s_sec:.1f}s)*")
-    st.audio(_play_file.read_bytes(), format="audio/mp3")
-else:
-    st.info("Kho studio_all_in_one/bgm chưa có file nhạc. Hãy bấm tải nhạc bên dưới.")
 SUB_ALIGNS = ["Giữa", "Trái", "Phải"]
 SUB_ANIMS = ["Tĩnh", "Hiện dần (Fade-in)", "Nhún nhẹ (Pop)"]
 WM_TYPES = ["Tắt", "Chữ (Text)", "Ảnh Logo"]
@@ -793,6 +695,103 @@ with t_voice:
     st.markdown("**🎵 Nhạc nền BGM (không bản quyền)**")
     bm1, bm2 = st.columns([2, 1])
     bgm_source = bm1.radio("Nguồn nhạc nền", BGM_SOURCES, horizontal=True, key="rmx_bgm_source")
+    if "Thư mục có sẵn" in str(locals().get("_bgm_src_mode") or locals().get("bgm_source") or "Thư mục có sẵn (bgm/)"):
+        _bgm_dir_p = Path("studio_all_in_one/bgm")
+        _bgm_files = sorted([p for p in _bgm_dir_p.glob("*.*") if p.suffix.lower() in (".mp3", ".wav", ".m4a", ".ogg") and p.stat().st_size > 1000]) if _bgm_dir_p.exists() else []
+        _bgm_opts = [p.name for p in _bgm_files]
+        if _bgm_opts:
+            _prev_b = st.session_state.get("_selected_bgm_track_name", _bgm_opts[0])
+            _def_i = _bgm_opts.index(_prev_b) if _prev_b in _bgm_opts else 0
+            _picked_bgm = st.selectbox(
+                "🎶 Chọn bài nhạc trong kho (gõ tên để tìm nhanh):",
+                options=_bgm_opts,
+                index=_def_i,
+                key="_bgm_section_single_picker",
+            )
+            st.session_state["_selected_bgm_track_name"] = _picked_bgm
+            _bgm_f = _bgm_dir_p / _picked_bgm
+            st.session_state["_selected_bgm_file_path"] = str(_bgm_f)
+    
+            import hashlib as _hl_b, subprocess as _sp_b
+            _uid_b = _hl_b.md5(str(_bgm_f.resolve()).encode()).hexdigest()[:10]
+            _dur_k = f"_bgm_sec_dur_{_uid_b}"
+            _rng_k = f"_bgm_sec_rng_{_uid_b}"
+    
+            if _dur_k not in st.session_state:
+                _d_sec = 60.0
+                try:
+                    _pr = _sp_b.run(
+                        ["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "default=noprint_wrappers=1:nokey=1", str(_bgm_f)],
+                        capture_output=True, text=True, timeout=8,
+                    )
+                    if _pr.stdout.strip():
+                        _d_sec = max(5.0, float(_pr.stdout.strip()))
+                except Exception:
+                    pass
+                st.session_state[_dur_k] = round(_d_sec, 1)
+    
+            _tot_sec = float(st.session_state[_dur_k])
+            if _rng_k not in st.session_state:
+                st.session_state[_rng_k] = (0.0, min(60.0, _tot_sec))
+    
+            _col_a, _col_b = st.columns([2.2, 1.3])
+            with _col_a:
+                st.caption(f"🎵 Bài đang chọn: **{_bgm_f.name}** *(Tổng: {int(_tot_sec)}s)*")
+            with _col_b:
+                if st.button("🔥 Tự tìm đoạn cao trào", key=f"_btn_climax_sec_{_uid_b}", use_container_width=True):
+                    _bs = round(min(_tot_sec * 0.30, max(0.0, _tot_sec - min(45.0, _tot_sec))), 1)
+                    try:
+                        _rr = _sp_b.run(
+                            ["ffmpeg", "-i", str(_bgm_f), "-af", "asetnsamples=n=44100:p=0,astats=metadata=1:reset=1,ametadata=print:key=lavfi.astats.Overall.RMS_level", "-f", "null", "-"],
+                            capture_output=True, text=True, timeout=15,
+                        )
+                        _rms_l = [float(ln.split("RMS_level=")[-1].strip()) for ln in (_rr.stderr or "").splitlines() if "RMS_level=" in ln]
+                        _w = max(1, int(round(min(45.0, _tot_sec))))
+                        if len(_rms_l) > _w:
+                            _bsc = -1e9
+                            for _is in range(0, len(_rms_l) - _w + 1):
+                                _sc = sum(_rms_l[_is : _is + _w]) / _w + (0.8 if _is >= 5 else 0.0)
+                                if _sc > _bsc:
+                                    _bsc = _sc
+                                    _bs = float(_is)
+                    except Exception:
+                        pass
+                    _be = round(min(_tot_sec, _bs + min(45.0, _tot_sec)), 1)
+                    st.session_state[_rng_k] = (_bs, _be)
+                    st.rerun()
+    
+            _cs, _ce = st.session_state[_rng_k]
+            _cs = max(0.0, min(float(_cs), max(0.0, _tot_sec - 1.0)))
+            _ce = max(_cs + 1.0, min(float(_ce), _tot_sec))
+    
+            _s_t, _e_t = st.slider(
+                "✂️ Crop khoảng thời gian nhạc muốn lấy (giây):",
+                min_value=0.0,
+                max_value=_tot_sec,
+                value=(round(_cs, 1), round(_ce, 1)),
+                step=0.5,
+                key=f"_sld_sec_{_uid_b}",
+            )
+            st.session_state[_rng_k] = (_s_t, _e_t)
+    
+            _out_play = _bgm_f
+            if _s_t > 0.2 or _e_t < _tot_sec - 0.3:
+                _cd = Path("data/bgm_trimmed_cache")
+                _cd.mkdir(parents=True, exist_ok=True)
+                _cm = _cd / f"crop_{_uid_b}_{_s_t:.1f}_{_e_t:.1f}.mp3"
+                if not _cm.exists() or _cm.stat().st_size < 2000:
+                    _sp_b.run(
+                        ["ffmpeg", "-y", "-ss", f"{_s_t:.2f}", "-to", f"{_e_t:.2f}", "-i", str(_bgm_f), "-vn", "-acodec", "libmp3lame", "-q:a", "4", str(_cm)],
+                        stdout=_sp_b.DEVNULL, stderr=_sp_b.DEVNULL, timeout=15,
+                    )
+                if _cm.exists() and _cm.stat().st_size > 2000:
+                    _out_play = _cm
+    
+            st.session_state["_active_trimmed_bgm_path"] = str(_out_play)
+            _m1, _s1 = divmod(int(_s_t), 60)
+            _m2, _s2 = divmod(int(_e_t), 60)
+            st.caption(f"🎧 Nghe thử đoạn đã crop: **{_m1:02d}:{_s1:02d} → {_m2:02d}:{_s2:02d}** *({_e_t - _s_t:.1f}s)*")
+            st.audio(_out_play.read_bytes(), format="audio/mp3")
     bgm_vol = float(bm2.slider("Âm lượng nhạc nền", min_value=0.0, max_value=0.45, step=0.02, key="rmx_bgm_vol"))
 
     selected_bgm_bytes: bytes | None = None
