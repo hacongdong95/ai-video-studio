@@ -988,6 +988,8 @@ with t_wm:
             wx_c.slider("Vị trí ngang X (%)", 0, 100, step=1, key="rmx_wm_x_pct")
         wy_c.slider("Vị trí dọc Y (%)", 0, 100, step=1, key="rmx_wm_y_pct")
 
+    # _AUTO_VEO3_BRAND_LOGO_
+    _brand_sudo_f = ROOT_DIR / "studio_all_in_one" / "brand_logo_sudo.png"
     wm_cfg = {
         "type": wm_type,
         "mode": wm_mode,
