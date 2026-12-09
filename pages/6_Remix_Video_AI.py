@@ -1,3 +1,4 @@
+import json
 import sys
 
 # _VN_TZ_BOOTSTRAP_
@@ -1140,13 +1141,13 @@ run_sub_only = btn_col2.button(
 
 
 def _resolve_active_bgm_info() -> dict:
+    import json as _json
     try:
-        cfg = ROOT_DIR / "studio_all_in_one/bgm/_active_confirmed_bgm.json"
+        cfg = ROOT_DIR / "studio_all_in_one" / "bgm" / "_active_confirmed_bgm.json"
         if cfg.exists():
-            return json.loads(cfg.read_text(encoding="utf-8"))
+            return _json.loads(cfg.read_text(encoding="utf-8"))
     except Exception:
         pass
-
     for key in ("_confirmed_bgm_path", "_active_trimmed_bgm_path", "_selected_bgm_file_path"):
         try:
             val = str(st.session_state.get(key) or "").strip()
@@ -1167,22 +1168,32 @@ def _resolve_active_bgm_path() -> Path | None:
 
 
 def _write_bgm_temp(work_dir: Path) -> Path | None:
+    if bgm_source == "Kh\u00f4ng d\u00f9ng":
+        return None
+    if bgm_source != "Th\u01b0 m\u1ee5c c\u00f3 s\u1eb5n (bgm/)" and selected_bgm_bytes:
+        bp = work_dir / f"bgm{selected_bgm_ext}"
+        bp.write_bytes(selected_bgm_bytes)
+        return bp
+
     info = _resolve_active_bgm_info()
     orig = str(info.get("orig_path") or "").strip()
     start_sec = float(info.get("start_sec") or 0.0)
 
-    # Cắt từ bài gốc bắt đầu tại mốc giây đã chọn, kéo dài đủ bằng thời lượng video
     if orig and Path(orig).exists():
         src = Path(orig)
-        bp = work_dir / f"bgm_cut{src.suffix or '.mp3'}"
-        dur = max(float(target_sec or 30.0) + 3.0, 15.0)
+        bp = work_dir / "bgm_cut.wav"
+        dur = max(float(target_sec or 30.0) + 30.0, 120.0)
+        try:
+            from studio_all_in_one.video_remix_aio import FFMPEG as _FF_BIN
+        except Exception:
+            _FF_BIN = "ffmpeg"
         res = subprocess.run(
             [
-                "ffmpeg", "-y", "-v", "error",
+                _FF_BIN, "-y", "-v", "error",
                 "-ss", f"{start_sec:.2f}",
                 "-i", str(src),
                 "-t", f"{dur:.2f}",
-                "-c:a", "libmp3lame", "-q:a", "2",
+                "-ar", "24000", "-ac", "1", "-c:a", "pcm_s16le",
                 str(bp),
             ],
             capture_output=True,
@@ -1190,10 +1201,10 @@ def _write_bgm_temp(work_dir: Path) -> Path | None:
         if res.returncode == 0 and bp.exists() and bp.stat().st_size > 1000:
             return bp
 
-    # Dự phòng nếu chỉ có file đã cắt sẵn
     s = _resolve_active_bgm_path()
     if s and s.exists():
-        bp = work_dir / f"bgm_confirmed{s.suffix or '.mp3'}"
+        _ext = s.suffix or ".mp3"
+        bp = work_dir / f"bgm_confirmed{_ext}"
         bp.write_bytes(s.read_bytes())
         return bp
 
@@ -1204,23 +1215,8 @@ def _write_bgm_temp(work_dir: Path) -> Path | None:
     return bp
 
 
-
-
-
 def _render_remix(v_paths: list[Path], subs_list: list[str], work_dir: Path) -> Path:
     out_file = ROOT_DIR / "studio_all_in_one" / "output" / f"remix_ai_{int(time.time())}.mp4"
-    # _CONFIRMED_BGM_HOOK_V4_
-    _c_bgm = st.session_state.get('_confirmed_bgm_path') or st.session_state.get('_active_trimmed_bgm_path') or st.session_state.get('_selected_bgm_file_path') or ''
-    # _OVERRIDE_INNER_BGM_VARS_
-    _forced_bgm = str(st.session_state.get('_confirmed_bgm_path') or st.session_state.get('_active_trimmed_bgm_path') or st.session_state.get('_selected_bgm_file_path') or '').strip()
-    if _forced_bgm and Path(_forced_bgm).exists():
-        for _vname in ('bgm_path', '_preview_bgm_path', 'selected_bgm_path', 'bgm_file', 'music_path', 'audio_bg_path', 'bgm_src_path'):
-            if _vname in locals(): locals()[_vname] = _forced_bgm
-        for _vvol in ('bgm_vol', 'bgm_volume', 'music_vol', 'music_volume'):
-            if _vvol in locals() and float(locals()[_vvol] or 0.0) <= 0.001: locals()[_vvol] = 0.25
-    if _c_bgm and Path(str(_c_bgm)).exists():
-        for _bn in ('_preview_bgm_path', 'bgm_path', 'selected_bgm_path', 'bgm_file', 'music_path', 'audio_bg_path', 'chosen_bgm'):
-            if _bn in locals(): locals()[_bn] = str(_c_bgm)
     return remix_videos_auto(
         video_paths=v_paths,
         new_subs=subs_list,
@@ -1248,7 +1244,7 @@ def _render_remix(v_paths: list[Path], subs_list: list[str], work_dir: Path) -> 
         sub_cfg=sub_cfg,
         wm_cfg=wm_cfg,
         bgm_path=_write_bgm_temp(work_dir),
-        bgm_volume=(max(float(bgm_vol or 0.0), 0.25) if _resolve_active_bgm_path() else float(bgm_vol or 0.0)),
+        bgm_volume=(float(bgm_vol) if float(bgm_vol or 0.0) > 0.005 else (0.25 if _resolve_active_bgm_path() else 0.0)),
         out_size=RESOLUTION_PRESETS.get(out_res_label, (720, 1280)),
         sharpen=sharpen_chk,
         crop_gemini_logo=crop_gemini_chk,

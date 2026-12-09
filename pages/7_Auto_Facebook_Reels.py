@@ -1,3 +1,4 @@
+import json
 import os
 
 # _VN_TZ_BOOTSTRAP_
@@ -917,6 +918,7 @@ with t_voice:
         if st.button("✅ Xác nhận dùng bài & đoạn crop này", key=f"_btn_confirm_bgm_{_uid_b}", type="primary", use_container_width=True):
             st.session_state["_confirmed_bgm_path"] = str(_out_play)
             st.session_state["_confirmed_bgm_label"] = f"{_bgm_f.name} ({_s_t:.1f}s → {_e_t:.1f}s)"
+            (ROOT_DIR/"studio_all_in_one/bgm/_active_confirmed_bgm.json").write_text(__import__("json").dumps({"path": str(_out_play), "orig_path": str(_bgm_f), "start_sec": float(_s_t)}), encoding="utf-8")
 
         if st.session_state.get("_confirmed_bgm_path") == str(_out_play) and st.session_state.get("_confirmed_bgm_label"):
             st.success(f"Đã chốt nhạc nền cho video: **{st.session_state['_confirmed_bgm_label']}**")
@@ -1408,12 +1410,36 @@ if st.button("🚀 Bắt đầu Dựng Video & Đẩy Facebook Reels (Chạy ng�
 
         if auth_ok:
             up_payload = [(f.name, f.getvalue()) for f in uploaded]
-            _c_bgm7 = str(st.session_state.get("_confirmed_bgm_path") or st.session_state.get("_active_trimmed_bgm_path") or st.session_state.get("_selected_bgm_file_path") or "").strip()
-            if _c_bgm7 and Path(_c_bgm7).exists():
-                _p_bgm7 = Path(_c_bgm7)
-                bgm_payload = (f"bgm{_p_bgm7.suffix or '.mp3'}", _p_bgm7.read_bytes())
+            bgm_payload = None
+            if bgm_source == "Kh\u00f4ng d\u00f9ng":
+                bgm_payload = None
+            elif bgm_source != "Th\u01b0 m\u1ee5c c\u00f3 s\u1eb5n (bgm/)" and selected_bgm_bytes:
+                bgm_payload = (f"bgm{selected_bgm_ext}", selected_bgm_bytes)
             else:
-                bgm_payload = (f"bgm{selected_bgm_ext}", selected_bgm_bytes) if (selected_bgm_bytes and bgm_source != "Không dùng") else None
+                _binfo7 = {}
+                try:
+                    _cfg7 = ROOT_DIR / "studio_all_in_one" / "bgm" / "_active_confirmed_bgm.json"
+                    if _cfg7.exists():
+                        _binfo7 = json.loads(_cfg7.read_text(encoding="utf-8"))
+                except Exception:
+                    pass
+                _orig7 = str(_binfo7.get("orig_path") or "").strip()
+                _st7 = float(_binfo7.get("start_sec") or 0.0)
+                if _orig7 and Path(_orig7).exists():
+                    import tempfile as _tf7, subprocess as _sp7
+                    from studio_all_in_one.video_remix_aio import FFMPEG as _FF7
+                    with _tf7.TemporaryDirectory() as _td7:
+                        _cut7 = Path(_td7) / "bgm_cut.wav"
+                        _dur7 = max(float(target_dur or 30.0) + 30.0, 120.0)
+                        _r7 = _sp7.run([_FF7, "-y", "-v", "error", "-ss", f"{_st7:.2f}", "-i", _orig7, "-t", f"{_dur7:.2f}", "-ar", "24000", "-ac", "1", "-c:a", "pcm_s16le", str(_cut7)], capture_output=True)
+                        if _r7.returncode == 0 and _cut7.exists() and _cut7.stat().st_size > 1000:
+                            bgm_payload = ("bgm_cut.wav", _cut7.read_bytes())
+                if bgm_payload is None:
+                    _c_bgm7 = str(st.session_state.get("_confirmed_bgm_path") or st.session_state.get("_active_trimmed_bgm_path") or st.session_state.get("_selected_bgm_file_path") or _binfo7.get("path") or "").strip()
+                    if _c_bgm7 and Path(_c_bgm7).exists():
+                        _p_bgm7 = Path(_c_bgm7)
+                        _ext7 = _p_bgm7.suffix or ".mp3"
+                        bgm_payload = (f"bgm{_ext7}", _p_bgm7.read_bytes())
             cmt_img_payload = (manual_cmt_img.name, manual_cmt_img.getvalue()) if manual_cmt_img is not None else None
             job_title = (str(st.session_state.get("fb7_caption") or "").splitlines()[0] if str(st.session_state.get("fb7_caption") or "").strip() else up_names[0])[:65]
 

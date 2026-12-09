@@ -1275,17 +1275,28 @@ def remix_videos_auto(
                 list_txt.write_text("\n".join(f"file '{w.resolve().as_posix()}'" for w in seg_wavs), encoding="utf-8")
                 joined_wav = tmp / "joined.wav"
                 subprocess.run([FFMPEG, "-y", "-v", "error", "-f", "concat", "-safe", "0", "-i", str(list_txt), "-c:a", "pcm_s16le", str(joined_wav)], check=True)
-                if bgm_path is not None and bgm_path.exists() and bgm_volume > 0.005:
+                bgm_p = Path(bgm_path) if bgm_path is not None else None
+                if bgm_p is not None and bgm_p.exists() and float(bgm_volume or 0.0) > 0.005:
                     mixed_wav = tmp / "mixed.wav"
-                    flt = (
+                    flt_norm0 = (
                         f"[0:a]aresample=24000,aformat=channel_layouts=mono[v0];"
                         f"[1:a]aresample=24000,aformat=channel_layouts=mono,volume={float(bgm_volume):.3f}[b0];"
                         f"[v0][b0]amix=inputs=2:duration=first:dropout_transition=2:normalize=0[out]"
                     )
-                    subprocess.run(
-                        [FFMPEG, "-y", "-v", "error", "-i", str(joined_wav), "-stream_loop", "-1", "-i", str(bgm_path), "-filter_complex", flt, "-map", "[out]", "-c:a", "pcm_s16le", str(mixed_wav)],
-                        check=True,
+                    r_mix = subprocess.run(
+                        [FFMPEG, "-y", "-v", "error", "-i", str(joined_wav), "-stream_loop", "-1", "-i", str(bgm_p), "-filter_complex", flt_norm0, "-map", "[out]", "-c:a", "pcm_s16le", str(mixed_wav)],
+                        capture_output=True,
                     )
+                    if r_mix.returncode != 0 or not mixed_wav.exists() or mixed_wav.stat().st_size < 1000:
+                        flt_compat = (
+                            f"[0:a]aresample=24000,aformat=channel_layouts=mono[v0];"
+                            f"[1:a]aresample=24000,aformat=channel_layouts=mono,volume={float(bgm_volume) * 1.8:.3f}[b0];"
+                            f"[v0][b0]amix=inputs=2:duration=first:dropout_transition=2[out]"
+                        )
+                        subprocess.run(
+                            [FFMPEG, "-y", "-v", "error", "-i", str(joined_wav), "-stream_loop", "-1", "-i", str(bgm_p), "-filter_complex", flt_compat, "-map", "[out]", "-c:a", "pcm_s16le", str(mixed_wav)],
+                            check=True,
+                        )
                     final_audio_wav = mixed_wav
                 else:
                     final_audio_wav = joined_wav
