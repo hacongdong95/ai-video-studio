@@ -1330,7 +1330,7 @@ def _call_gemini_multimodal_rest(
     prompt: str,
     media_items: list[tuple[bytes, str]] | None = None,
 ) -> str:
-    """Goi Gemini REST API nhanh, timeout ngan (18s), uu tien model on dinh de khong treo o 96%."""
+    """Goi Gemini REST API voi cac model 2.5 / 3.5 dang hoat dong, tat thinking de phan hoi nhanh 2-4s."""
     import base64
     import urllib.error
     import urllib.request
@@ -1349,22 +1349,31 @@ def _call_gemini_multimodal_rest(
                 }
             })
     parts_rest.append({"text": prompt})
-    payload = json.dumps({
-        "contents": [{"parts": parts_rest}],
-        "generationConfig": {
-            "temperature": 0.65,
-            "responseMimeType": "application/json",
-        },
-    }).encode("utf-8")
 
-    # Chi dung cac model flash on dinh, phan hoi nhanh (tranh quet model preview gay treo 96%)
-    models_to_try = ["gemini-2.5-flash", "gemini-2.0-flash", "gemini-2.0-flash-lite"]
+    models_to_try = [
+        "gemini-2.5-flash",
+        "gemini-2.5-flash-lite",
+        "gemini-3.5-flash-lite",
+        "gemini-3-flash-preview",
+    ]
     last_err = ""
     for m_name in models_to_try:
+        gen_cfg: dict[str, Any] = {
+            "temperature": 0.65,
+            "responseMimeType": "application/json",
+        }
+        if "2.5" in m_name:
+            gen_cfg["thinkingConfig"] = {"thinkingBudget": 0}
+
+        payload = json.dumps({
+            "contents": [{"parts": parts_rest}],
+            "generationConfig": gen_cfg,
+        }).encode("utf-8")
+
         url = f"https://generativelanguage.googleapis.com/v1beta/models/{m_name}:generateContent?key={key}"
         req = urllib.request.Request(url, data=payload, headers={"Content-Type": "application/json"}, method="POST")
         try:
-            with urllib.request.urlopen(req, timeout=18) as r:
+            with urllib.request.urlopen(req, timeout=30) as r:
                 body = json.loads(r.read().decode("utf-8"))
             cands = body.get("candidates") or []
             p_out = ((cands[0].get("content") or {}).get("parts") or []) if cands else []
@@ -1376,7 +1385,7 @@ def _call_gemini_multimodal_rest(
                 err_body = he.read().decode("utf-8", errors="ignore")
             except Exception:
                 err_body = str(he)
-            last_err = f"HTTP {he.code} [{m_name}]: {err_body[:240]}"
+            last_err = f"HTTP {he.code} [{m_name}]: {err_body[:260]}"
             if "API_KEY_INVALID" in err_body or he.code == 403:
                 break
             continue
@@ -1388,7 +1397,7 @@ def _call_gemini_multimodal_rest(
         "hook_title": "",
         "segments": [],
         "caption": "",
-        "_error": last_err or "Gemini API phản hồi quá chậm, vui lòng thử bấm lại.",
+        "_error": last_err or "Không gọi được Gemini API, vui lòng kiểm tra lại GEMINI_API_KEY.",
     })
 
 
