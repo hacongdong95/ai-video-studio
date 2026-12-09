@@ -1379,6 +1379,18 @@ with st.container(border=True):
             st.caption(f"✅ Video sẽ được dựng xong, đẩy lên Meta và tự động công khai vào lúc **{_target_vn.strftime('%H:%M ngày %d/%m/%Y')}** (UTC+7).")
         _scheduled_unix_ts = int(_target_vn.timestamp())
 
+# _SUDO_LOGO_POS_UI_
+with st.expander("🏷️ Logo thương hiệu Gia Đình Su Đô (Chọn góc hiển thị)", expanded=False):
+    _logo_pos_opt = st.radio(
+        "Vị trí đặt logo trên video",
+        ["Góc dưới bên phải (Mặc định)", "Góc dưới bên trái", "Góc trên bên phải", "Góc trên bên trái", "Tắt logo"],
+        index=0,
+        horizontal=True,
+        key="fb7_sudo_logo_pos",
+    )
+    _logo_scale_pct = st.slider("Kích thước logo (% chiều ngang video)", 8, 22, 13, key="fb7_sudo_logo_scale")
+    if Path("studio_all_in_one/brand_logo_sudo_clean.png").exists():
+        st.image("studio_all_in_one/brand_logo_sudo_clean.png", width=84, caption="Logo đã xóa viền trắng")
 if st.button("🚀 Bắt đầu Dựng Video & Đẩy Facebook Reels (Chạy ngầm)", type="primary", use_container_width=True, key="fb7_submit_btn"):
     if not uploaded:
         st.error("Vui lòng chọn ít nhất 1 video ở Bước 1.")

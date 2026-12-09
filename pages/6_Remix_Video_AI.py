@@ -1316,6 +1316,18 @@ with st.expander("✏️ Xem / Sửa sub từng phân cảnh (đã tự điền 
             st.session_state[k] = default_subs[i].strip() if i < len(default_subs) else ""
         edited_subs.append(cols_sub[i % 2].text_input(f"Sub phân đoạn {i + 1}", key=k))
 
+    # _SUDO_LOGO_POS_UI_
+    with st.expander("🏷️ Logo thương hiệu Gia Đình Su Đô (Chọn góc hiển thị)", expanded=False):
+        _logo_pos_opt = st.radio(
+            "Vị trí đặt logo trên video",
+            ["Góc dưới bên phải (Mặc định)", "Góc dưới bên trái", "Góc trên bên phải", "Góc trên bên trái", "Tắt logo"],
+            index=0,
+            horizontal=True,
+            key="rmx_sudo_logo_pos",
+        )
+        _logo_scale_pct = st.slider("Kích thước logo (% chiều ngang video)", 8, 22, 13, key="rmx_sudo_logo_scale")
+        if Path("studio_all_in_one/brand_logo_sudo_clean.png").exists():
+            st.image("studio_all_in_one/brand_logo_sudo_clean.png", width=84, caption="Logo đã xóa viền trắng")
     if st.button("🎬 Dựng lại video (giữ nguyên sub đang hiện — không gọi AI viết lại)", use_container_width=True) or st.session_state.pop("rmx_trigger_aio_now", False):
         if not uploaded_videos:
             st.error("Vui lòng tải lên ít nhất 1 video gốc ở trên.")
