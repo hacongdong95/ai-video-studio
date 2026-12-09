@@ -718,9 +718,8 @@ with t_voice:
             local_names = [p.name for p in local_files]
             if st.session_state.get("rmx_bgm_local_name") not in local_names:
                 st.session_state["rmx_bgm_local_name"] = local_names[0]
-            pick_name = st.selectbox("Chọn bài nhạc", local_names, key="rmx_bgm_local_name")
-            # _DYNAMIC_BGM_PREVIEW_V2_
-            _resolve_and_render_bgm_preview(pick_name, locals().get('_preview_bgm_path'))
+            # Da gop thanh 1 o chon nhac duy nhat (dong bo voi pick_name o tren)
+            pick_name = locals().get('pick_name') or st.session_state.get('_unified_bgm_pick') or ''
             with st.expander("🎵 Kho nhạc nền & Tự động tải 30 bản TikTok Remix trend (≤ 60 giây)", expanded=True):
                 from studio_all_in_one.tiktok_bgm_fetcher import BGM_DIR as _TT_BGM_DIR, fetch_tiktok_remix_bgm_batch
                 _TT_BGM_DIR.mkdir(parents=True, exist_ok=True)
@@ -767,9 +766,8 @@ with t_voice:
                 st.success(f"Đã lưu: {saved.name}")
     elif bgm_source == "Tìm CC0 (Freesound API)":
         fc1, fc2, fc3 = st.columns([2, 2, 1])
-        mood_pick = fc1.selectbox("Gợi ý mood review", list(BGM_MOOD_PRESETS.keys()))
-        # _DYNAMIC_BGM_PREVIEW_V2_
-        _resolve_and_render_bgm_preview(mood_pick, locals().get('_preview_bgm_path'))
+        # Da gop thanh 1 o chon nhac duy nhat (dong bo voi pick_name o tren)
+        mood_pick = locals().get('pick_name') or st.session_state.get('_unified_bgm_pick') or ''
         fs_query = fc2.text_input("Hoặc nhập từ khóa", value=BGM_MOOD_PRESETS[mood_pick])
         if fc3.button("🔍 Tìm nhạc", use_container_width=True):
             try:
