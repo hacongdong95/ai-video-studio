@@ -448,13 +448,7 @@ with t_voice:
                 st.warning("Vui lòng nhập tên/mô tả sản phẩm hoặc tải lên ít nhất 1 ảnh sản phẩm.")
             else:
                 _img_payload = [(f.getvalue(), f.type or "image/jpeg") for f in (_prod_imgs or [])[:3]]
-                _target_n = int(locals().get("num_segs") or st.session_state.get("rmx_num_segs") or st.session_state.get("rmx_n_scenes") or locals().get("num_segs") or locals().get("n_scenes") or 4)
-                for _lk in ['rmx_chunk_sub', 'rmx_scenes', 'rmx_script_segments', 'rmx_segments']:
-                    _v = st.session_state.get(_lk)
-                    if isinstance(_v, list) and len(_v) > 0:
-                        _target_n = len(_v)
-                        break
-                _target_n = max(1, int(_target_n))
+                _target_n = max(1, int(locals().get("num_segs") or locals().get("num_cuts") or locals().get("n_cuts") or locals().get("num_scenes") or locals().get("n_scenes") or st.session_state.get("rmx_num_cuts") or st.session_state.get("rmx_n_cuts") or st.session_state.get("rmx_num_segs") or 4))
                 _p_res = run_with_smooth_progress(
                     generate_sub_from_product_or_images,
                     gem_key,
