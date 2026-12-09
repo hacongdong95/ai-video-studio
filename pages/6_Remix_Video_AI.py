@@ -1139,6 +1139,17 @@ run_sub_only = btn_col2.button(
 
 
 def _write_bgm_temp(work_dir: Path) -> Path | None:
+    _picked_p = str(
+        st.session_state.get("_confirmed_bgm_path")
+        or st.session_state.get("_active_trimmed_bgm_path")
+        or st.session_state.get("_selected_bgm_file_path")
+        or ""
+    ).strip()
+    if _picked_p and Path(_picked_p).exists():
+        _src = Path(_picked_p)
+        bp = work_dir / f"bgm_confirmed{_src.suffix or '.mp3'}"
+        bp.write_bytes(_src.read_bytes())
+        return bp
     if not selected_bgm_bytes:
         return None
     bp = work_dir / f"bgm{selected_bgm_ext}"
@@ -1187,7 +1198,7 @@ def _render_remix(v_paths: list[Path], subs_list: list[str], work_dir: Path) -> 
         sub_cfg=sub_cfg,
         wm_cfg=wm_cfg,
         bgm_path=_write_bgm_temp(work_dir),
-        bgm_volume=bgm_vol,
+        bgm_volume=(max(float(bgm_vol or 0.0), 0.25) if (st.session_state.get("_confirmed_bgm_path") or st.session_state.get("_active_trimmed_bgm_path") or st.session_state.get("_selected_bgm_file_path")) else bgm_vol),
         out_size=RESOLUTION_PRESETS.get(out_res_label, (720, 1280)),
         sharpen=sharpen_chk,
         crop_gemini_logo=crop_gemini_chk,
