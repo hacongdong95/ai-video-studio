@@ -635,6 +635,55 @@ st.session_state["fb7_caption"] = caption_edit
 
 edited_subs: list[str] = []
 cols_sub = st.columns(2)
+# _SYNC_PROD_SEGS_HOOK_FB7_
+_pending_p_segs = st.session_state.pop("fb7_pending_prod_segs", None)
+if isinstance(_pending_p_segs, list) and len(_pending_p_segs) > 0:
+    if isinstance(st.session_state.get("fb7_active_preset"), list):
+        _old_l = st.session_state["fb7_active_preset"]
+        _new_l = []
+        for _ii, _st in enumerate(_pending_p_segs):
+            if _ii < len(_old_l) and isinstance(_old_l[_ii], dict):
+                _d = dict(_old_l[_ii])
+                for _f in ("sub", "text", "script", "voice_text", "content", "vi"):
+                    if _f in _d: _d[_f] = _st
+                _d.setdefault("sub", _st)
+                _new_l.append(_d)
+            else:
+                _new_l.append(_st)
+        st.session_state["fb7_active_preset"] = _new_l
+    else:
+        st.session_state["fb7_active_preset"] = list(_pending_p_segs)
+    if isinstance(st.session_state.get("fb7_caption"), list):
+        _old_l = st.session_state["fb7_caption"]
+        _new_l = []
+        for _ii, _st in enumerate(_pending_p_segs):
+            if _ii < len(_old_l) and isinstance(_old_l[_ii], dict):
+                _d = dict(_old_l[_ii])
+                for _f in ("sub", "text", "script", "voice_text", "content", "vi"):
+                    if _f in _d: _d[_f] = _st
+                _d.setdefault("sub", _st)
+                _new_l.append(_d)
+            else:
+                _new_l.append(_st)
+        st.session_state["fb7_caption"] = _new_l
+    else:
+        st.session_state["fb7_caption"] = list(_pending_p_segs)
+    if isinstance(st.session_state.get("fb7_subs"), list):
+        _old_l = st.session_state["fb7_subs"]
+        _new_l = []
+        for _ii, _st in enumerate(_pending_p_segs):
+            if _ii < len(_old_l) and isinstance(_old_l[_ii], dict):
+                _d = dict(_old_l[_ii])
+                for _f in ("sub", "text", "script", "voice_text", "content", "vi"):
+                    if _f in _d: _d[_f] = _st
+                _d.setdefault("sub", _st)
+                _new_l.append(_d)
+            else:
+                _new_l.append(_st)
+        st.session_state["fb7_subs"] = _new_l
+    else:
+        st.session_state["fb7_subs"] = list(_pending_p_segs)
+# _END_SYNC_PROD_SEGS_HOOK_
 for i in range(num_segs):
     k_box = f"fb7_sub_box_{i}"
     if k_box not in st.session_state:
