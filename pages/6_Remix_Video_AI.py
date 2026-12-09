@@ -1500,7 +1500,7 @@ try:
             st.write("")
             if st.button("🔊 Nghe thử giọng đang chọn", key="rmx_btn_preview_voice", use_container_width=True):
                 with st.spinner("Đang tạo âm thanh nghe thử..."):
-                    _prev_mp3 = f"studio_all_in_one/custom_voice_sample/preview_rmx.mp3"
+                    _prev_mp3 = "studio_all_in_one/custom_voice_sample/preview_rmx.mp3"
                     _out_prev = _synth_v_preview(_sample_phrase, _prev_mp3, _picked_v_cfg)
                     if Path(_out_prev).exists() and Path(_out_prev).stat().st_size > 500:
                         st.session_state["rmx_last_voice_preview_file"] = str(_out_prev)
@@ -1520,5 +1520,71 @@ try:
         if _cur_ref:
             st.caption("✅ Đang lưu sẵn mẫu giọng gốc của bạn:")
             st.audio(str(_cur_ref))
+except Exception:
+    pass
+
+
+# _RMX6_PREVIEW_AND_SAVE_TO_TAB8_
+try:
+    import shutil as _rmx6_sh
+    _rmx6_cands = []
+    for _d_name in ["output", "outputs", "shared_videos", "studio_all_in_one/output"]:
+        _dp = Path(_d_name)
+        if _dp.exists():
+            _rmx6_cands.extend([p for p in _dp.rglob("*.mp4") if p.is_file() and p.stat().st_size > 20_000 and "_tmp" not in p.name.lower()])
+    _ss_vid6 = st.session_state.get("rmx6_last_rendered_mp4") or st.session_state.get("last_rendered_video") or st.session_state.get("final_video_path")
+    if _ss_vid6 and Path(str(_ss_vid6)).exists():
+        _latest_rmx6_mp4 = Path(str(_ss_vid6))
+    elif _rmx6_cands:
+        _rmx6_cands.sort(key=lambda x: x.stat().st_mtime, reverse=True)
+        _latest_rmx6_mp4 = _rmx6_cands[0]
+    else:
+        _latest_rmx6_mp4 = None
+
+    if _latest_rmx6_mp4 and _latest_rmx6_mp4.exists():
+        st.divider()
+        st.subheader("🎬 Xem trước video thành quả (Tab 6 Remix AI)")
+        _c_v6, _c_act6 = st.columns([1.15, 1])
+        with _c_v6:
+            st.video(str(_latest_rmx6_mp4))
+        with _c_act6:
+            st.caption(f"File hiện tại: `{_latest_rmx6_mp4.name}` ({_latest_rmx6_mp4.stat().st_size / (1024*1024):.1f} MB)")
+            if st.button("💾 Lưu thành quả & Đẩy lên GitHub (Tải về ĐT / Tab 8)", key="rmx6_btn_save_to_tab8", type="primary", use_container_width=True):
+                _out_shared6 = Path("output")
+                _out_shared6.mkdir(parents=True, exist_ok=True)
+                _dest_mp46 = _out_shared6 / _latest_rmx6_mp4.name
+                if _latest_rmx6_mp4.resolve() != _dest_mp46.resolve():
+                    _rmx6_sh.copy2(str(_latest_rmx6_mp4), str(_dest_mp46))
+                try:
+                    from studio_all_in_one.shopee_video_scheduler import save_video_metadata as _sv_m6
+                    _t6 = str(st.session_state.get("rmx_hook_title") or st.session_state.get("fb7_hook_title") or _dest_mp46.stem).strip()
+                    _c6 = str(st.session_state.get("rmx_caption") or st.session_state.get("rmx_post_caption") or st.session_state.get("fb7_caption") or "").strip()
+                    _p6_ref = str(st.session_state.get("rmx_product_name") or st.session_state.get("rmx_prod_name") or st.session_state.get("fb7_product_name") or "").strip()
+                    _sv_m6(str(_dest_mp46), title=_t6, caption=_c6, product_ref=_p6_ref, source_tab="pages/6_Remix_Video_AI.py")
+                except Exception:
+                    pass
+                st.session_state["rmx6_last_rendered_mp4"] = str(_dest_mp46)
+                with st.spinner("Đang đồng bộ video thành quả lên GitHub..."):
+                    from studio_all_in_one.github_video_sync import push_video_to_github as _push_gh_vid6
+                    _ok_gh6, _msg_gh6, _raw_gh_url6 = _push_gh_vid6(str(_dest_mp46))
+                if _ok_gh6:
+                    st.success(f"{_msg_gh6} Đã sẵn sàng ở Tab 8 và tải trên điện thoại!")
+                    if _raw_gh_url6:
+                        st.session_state["rmx6_last_gh_raw_url"] = _raw_gh_url6
+                else:
+                    st.warning(f"Đã lưu cục bộ sang Tab 8 (`{_dest_mp46}`). {_msg_gh6}")
+
+            if st.session_state.get("rmx6_last_gh_raw_url"):
+                st.text_input("🔗 Link tải trực tiếp trên điện thoại (GitHub Raw):", value=st.session_state["rmx6_last_gh_raw_url"], key="rmx6_gh_url_box")
+
+            with open(_latest_rmx6_mp4, "rb") as _f_dl6:
+                st.download_button(
+                    "⬇️ Tải video MP4 về máy",
+                    data=_f_dl6.read(),
+                    file_name=_latest_rmx6_mp4.name,
+                    mime="video/mp4",
+                    key="rmx6_dl_rendered_mp4",
+                    use_container_width=True,
+                )
 except Exception:
     pass
