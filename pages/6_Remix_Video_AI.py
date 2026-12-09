@@ -468,7 +468,7 @@ with t_voice:
                 st.session_state["rmx_keep_orig_voice"] = False
                 st.session_state["rmx_keep_custom_sub"] = True
                 _new_segs = _p_res.get("segments", [])
-                for _lk in ['rmx_cuts', 'rmx_scenes', 'rmx_segments', 'rmx_splits']:
+                for _lk in ['remix_last_mp4', 'rmx_cuts', 'rmx_scenes', 'rmx_segments', 'rmx_splits']:
                     if any(_skip in _lk for _skip in ("chk", "color", "pos", "align", "anim", "font", "bg", "bold", "upper", "shadow", "chunk", "cover", "old_sub", "preset", "pct", "op", "radius", "sp", "w")):
                         continue
                     _cur_v = st.session_state.get(_lk)
@@ -962,7 +962,7 @@ with st.expander("✏️ Xem / Sửa sub từng phân cảnh (đã tự điền 
             st.session_state[k] = default_subs[i].strip() if i < len(default_subs) else ""
         edited_subs.append(cols_sub[i % 2].text_input(f"Sub phân đoạn {i + 1}", key=k))
 
-    if st.button("🎬 Dựng lại video (giữ nguyên sub đang hiện — không gọi AI viết lại)", use_container_width=True):
+    if st.button("🎬 Dựng lại video (giữ nguyên sub đang hiện — không gọi AI viết lại)", use_container_width=True) or st.session_state.pop("rmx_trigger_aio_now", False):
         if not uploaded_videos:
             st.error("Vui lòng tải lên ít nhất 1 video gốc ở trên.")
         else:
