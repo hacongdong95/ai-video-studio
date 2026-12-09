@@ -697,7 +697,7 @@ with t_voice:
     bgm_source = bm1.radio("Nguồn nhạc nền", BGM_SOURCES, horizontal=True, key="rmx_bgm_source")
     if "Thư mục có sẵn" in str(locals().get("_bgm_src_mode") or locals().get("bgm_source") or "Thư mục có sẵn (bgm/)"):
         _bgm_dir_p = Path("studio_all_in_one/bgm")
-        _bgm_files = sorted([p for p in _bgm_dir_p.glob("*.*") if p.suffix.lower() in (".mp3", ".wav", ".m4a", ".ogg") and p.stat().st_size > 1000]) if _bgm_dir_p.exists() else []
+        _bgm_files = sorted([p for p in _bgm_dir_p.glob("*.*") if p.suffix.lower() in (".mp3", ".wav", ".m4a", ".ogg") and p.stat().st_size > 1000], key=lambda x: x.stat().st_mtime, reverse=True) if _bgm_dir_p.exists() else []
         _bgm_opts = [p.name for p in _bgm_files]
         if _bgm_opts:
             _prev_b = st.session_state.get("_selected_bgm_track_name", _bgm_opts[0])
@@ -807,16 +807,7 @@ with t_voice:
     selected_bgm_ext = ".mp3"
 
     if bgm_source == "Thư mục có sẵn (bgm/)":
-        with st.expander("⚡ Tự động tải thêm 30 bản TikTok Remix trend vào thư mục bgm/ (≤ 60 giây)", expanded=False):
-            from studio_all_in_one.tiktok_bgm_fetcher import fetch_tiktok_remix_bgm_batch
-            _c_kw, _c_n, _c_b = st.columns([2.4, 0.8, 1.3])
-            _in_kw = _c_kw.text_input("Từ khóa TikTok Remix", value="nhạc nền tiktok remix không lời hot trend 2026", key="rmx_inline_tt_kw")
-            _in_n = _c_n.number_input("Số bài", min_value=1, max_value=35, value=30, key="rmx_inline_tt_n")
-            _c_b.markdown("<div style='height:28px'></div>", unsafe_allow_html=True)
-            if _c_b.button("⚡ Tải về kho bgm/", key="rmx_inline_tt_dl", use_container_width=True):
-                _res_tt = run_with_smooth_progress(fetch_tiktok_remix_bgm_batch, keyword=_in_kw, limit=int(_in_n), label="Đang tải & cắt 60s nhạc TikTok Remix...", est_sec=50.0)
-                st.success(f"Đã tải xong {len(_res_tt)} bản nhạc vào kho bgm/!")
-                st.rerun()
+        # Da gop chung voi kho nhac nen ben duoi (tranh trung 2 khung)
         local_files = list_local_bgm()
         if not local_files:
             st.info("Chưa có file nào trong `studio_all_in_one/bgm/`. Bạn có thể chép file `.mp3` vào đó hoặc tải qua Freesound bên cạnh.")
