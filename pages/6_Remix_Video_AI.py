@@ -216,50 +216,6 @@ def _set_url_preset(name: str) -> None:
 
 
 def _sync_subs_to_state(subs: list[str], total: int) -> None:
-    with st.expander("🛍️ Video không tiếng? Tạo Sub & Giọng đọc từ Tên / Ảnh / Câu gợi ý sản phẩm", expanded=True):
-        _pc1, _pc2 = st.columns([1.6, 1.0])
-        _prod_brief = _pc1.text_area(
-            "Tên sản phẩm, công dụng hoặc các câu bạn muốn có trong sub",
-            placeholder="VD: Máy xay sinh tố cầm tay mini 6 lưỡi, xay đá nhuyễn mịn trong 15 giây, pin sạc Type-C mang đi làm cực tiện...",
-            height=92,
-            key="rmx_prod_brief_input",
-        )
-        _prod_imgs = _pc2.file_uploader(
-            "Ảnh sản phẩm (tuỳ chọn, tối đa 3 ảnh)",
-            type=["jpg", "jpeg", "png", "webp"],
-            accept_multiple_files=True,
-            key="rmx_prod_imgs_up",
-        )
-        if st.button("🪄 Tạo Sub từ Tên / Ảnh Sản Phẩm (Tự bật lồng tiếng AI)", key="rmx_prod_sub_btn", type="primary", use_container_width=True):
-            if not gem_key:
-                st.error("Thiếu GEMINI_API_KEY trong cấu hình Admin.")
-            elif not (_prod_brief or "").strip() and not _prod_imgs:
-                st.warning("Vui lòng nhập tên/mô tả sản phẩm hoặc tải lên ít nhất 1 ảnh sản phẩm.")
-            else:
-                _img_payload = [(f.getvalue(), f.type or "image/jpeg") for f in (_prod_imgs or [])[:3]]
-                _n_seg_val = int(st.session_state.get("rmx_num_segs", 4))
-                _p_res = run_with_smooth_progress(
-                    generate_sub_from_product_or_images,
-                    gem_key,
-                    product_brief=_prod_brief,
-                    image_bytes_list=_img_payload,
-                    style=locals().get("style_pick", "Review chân thật, cuốn hút"),
-                    num_segments=_n_seg_val,
-                    channel_slogan=st.session_state.get("rmx_channel_slogan", ""),
-                    label="Đang phân tích sản phẩm / hình ảnh & viết kịch bản sub...",
-                    est_sec=14.0,
-                )
-                st.session_state["rmx_keep_orig_voice"] = False
-                _new_segs = _p_res.get("segments", [])
-                st.session_state["rmx_segments"] = _new_segs
-                for _si, _stxt in enumerate(_new_segs):
-                    st.session_state[f"rmx_seg_{_si}"] = _stxt
-                if _p_res.get("caption"):
-                    st.session_state["rmx_caption"] = _p_res["caption"]
-                if _p_res.get("hook_title"):
-                    st.session_state["rmx_hook_title"] = _p_res["hook_title"]
-                st.toast("Đã tạo sub từ sản phẩm & bật lồng tiếng AI!", icon="🛍️")
-                st.rerun()
 
     for i in range(total):
         st.session_state[f"remix_sub_{i}"] = subs[i].strip() if i < len(subs) else ""
@@ -447,6 +403,62 @@ with t_voice:
     speed_pct = int(vc2.slider("Tốc độ thêm (%)", min_value=-30, max_value=40, step=5, key="rmx_speed_pct"))
     pitch_hz = int(vc3.slider("Cao độ thêm (Hz)", min_value=-15, max_value=15, step=1, key="rmx_pitch_hz"))
 
+    with st.expander("🛍️ Video không tiếng? Tạo Sub & Giọng đọc từ Tên / Ảnh / Câu gợi ý sản phẩm", expanded=True):
+        _pc1, _pc2 = st.columns([1.6, 1.0])
+        _prod_brief = _pc1.text_area(
+            "Tên sản phẩm, công dụng hoặc các câu bạn muốn có trong sub",
+            placeholder="VD: Máy xay sinh tố cầm tay mini 6 lưỡi, xay đá nhuyễn mịn trong 15 giây, pin sạc Type-C mang đi làm cực tiện...",
+            height=92,
+            key="rmx_prod_brief_input",
+        )
+        _prod_imgs = _pc2.file_uploader(
+            "Ảnh sản phẩm (tuỳ chọn, tối đa 3 ảnh)",
+            type=["jpg", "jpeg", "png", "webp"],
+            accept_multiple_files=True,
+            key="rmx_prod_imgs_up",
+        )
+        if st.button("🪄 Tạo Sub từ Tên / Ảnh Sản Phẩm (Tự bật lồng tiếng AI)", key="rmx_prod_sub_btn", type="primary", use_container_width=True):
+            if not gem_key:
+                st.error("Thiếu GEMINI_API_KEY trong cấu hình Admin.")
+            elif not (_prod_brief or "").strip() and not _prod_imgs:
+                st.warning("Vui lòng nhập tên/mô tả sản phẩm hoặc tải lên ít nhất 1 ảnh sản phẩm.")
+            else:
+                _img_payload = [(f.getvalue(), f.type or "image/jpeg") for f in (_prod_imgs or [])[:3]]
+                _cur_segs = (
+                    st.session_state.get("rmx_segments")
+                    or st.session_state.get("rmx_script_segments")
+                    or st.session_state.get("rmx_lines")
+                    or []
+                )
+                _n_seg_val = max(2, len(_cur_segs)) if isinstance(_cur_segs, list) and _cur_segs else 4
+                _p_res = run_with_smooth_progress(
+                    generate_sub_from_product_or_images,
+                    gem_key,
+                    product_brief=_prod_brief,
+                    image_bytes_list=_img_payload,
+                    style=locals().get("style_pick", "Review chân thật, cuốn hút"),
+                    num_segments=_n_seg_val,
+                    channel_slogan=st.session_state.get("rmx_channel_slogan", ""),
+                    label="Đang phân tích sản phẩm / hình ảnh & viết kịch bản sub...",
+                    est_sec=14.0,
+                )
+                st.session_state["rmx_tts_chk"] = True
+                st.session_state["rmx_burn_sub"] = True
+                st.session_state["rmx_keep_orig_voice"] = False
+                _new_segs = _p_res.get("segments", [])
+                for _list_k in ["rmx_segments", "rmx_script_segments", "rmx_lines", "rmx_sub_lines"]:
+                    st.session_state[_list_k] = list(_new_segs)
+                st.session_state["rmx_script_text"] = "\n".join(_new_segs)
+                for _si, _stxt in enumerate(_new_segs):
+                    for _k_pat in [f"rmx_seg_{_si}", f"rmx_segment_{_si}", f"rmx_line_{_si}", f"seg_txt_{_si}"]:
+                        st.session_state[_k_pat] = _stxt
+                if _p_res.get("caption"):
+                    st.session_state["rmx_caption"] = _p_res["caption"]
+                if _p_res.get("hook_title"):
+                    st.session_state["rmx_hook_title"] = _p_res["hook_title"]
+                st.toast("Đã tạo sub từ sản phẩm & tự bật lồng tiếng AI!", icon="🛍️")
+                st.rerun()
+
     tts_chk = st.checkbox("Thay bằng giọng đọc TTS theo sub mới (tự khớp 1–1 độ dài cảnh)", key="rmx_tts_chk")
     pv1, pv2 = st.columns([3, 1])
     preview_txt = pv1.text_input("Câu nghe thử giọng", value="Xin chào các bạn, hôm nay mình chia sẻ mẹo cực hay này nhé!")
@@ -566,54 +578,6 @@ with t_voice:
                     st.success(f"Đã lưu vào thư mục bgm/: {sp.name}")
 
 with t_sub:
-    with st.expander("🛍️ Video không tiếng? Tạo Sub & Giọng đọc từ Tên / Ảnh / Câu gợi ý sản phẩm", expanded=True):
-        _pc1, _pc2 = st.columns([1.6, 1.0])
-        _prod_brief = _pc1.text_area(
-            "Tên sản phẩm, công dụng hoặc các câu bạn muốn có trong sub",
-            placeholder="VD: Máy xay sinh tố cầm tay mini 6 lưỡi, xay đá nhuyễn mịn trong 15 giây, pin sạc Type-C mang đi làm cực tiện...",
-            height=92,
-            key="rmx_prod_brief_input",
-        )
-        _prod_imgs = _pc2.file_uploader(
-            "Ảnh sản phẩm (tuỳ chọn, tối đa 3 ảnh)",
-            type=["jpg", "jpeg", "png", "webp"],
-            accept_multiple_files=True,
-            key="rmx_prod_imgs_up",
-        )
-        if st.button("🪄 Tạo Sub từ Tên / Ảnh Sản Phẩm (Tự bật lồng tiếng AI)", key="rmx_prod_sub_btn", type="primary", use_container_width=True):
-            if not gem_key:
-                st.error("Thiếu GEMINI_API_KEY trong cấu hình Admin.")
-            elif not (_prod_brief or "").strip() and not _prod_imgs:
-                st.warning("Vui lòng nhập tên/mô tả sản phẩm hoặc tải lên ít nhất 1 ảnh sản phẩm.")
-            else:
-                _img_payload = [(f.getvalue(), f.type or "image/jpeg") for f in (_prod_imgs or [])[:3]]
-                _cur_segs = st.session_state.get("rmx_segments") or []
-                _n_seg_val = max(2, len(_cur_segs)) if _cur_segs else 4
-                _p_res = run_with_smooth_progress(
-                    generate_sub_from_product_or_images,
-                    gem_key,
-                    product_brief=_prod_brief,
-                    image_bytes_list=_img_payload,
-                    style=locals().get("style_pick", "Review chân thật, cuốn hút"),
-                    num_segments=_n_seg_val,
-                    channel_slogan=st.session_state.get("rmx_channel_slogan", ""),
-                    label="Đang phân tích sản phẩm / hình ảnh & viết kịch bản sub...",
-                    est_sec=14.0,
-                )
-                st.session_state["rmx_tts_chk"] = True
-                st.session_state["rmx_burn_sub"] = True
-                st.session_state["rmx_keep_orig_voice"] = False
-                _new_segs = _p_res.get("segments", [])
-                st.session_state["rmx_segments"] = _new_segs
-                for _si, _stxt in enumerate(_new_segs):
-                    for _k_pat in [f"rmx_seg_{_si}", f"rmx_segment_{_si}", f"seg_txt_{_si}"]:
-                        st.session_state[_k_pat] = _stxt
-                if _p_res.get("caption"):
-                    st.session_state["rmx_caption"] = _p_res["caption"]
-                if _p_res.get("hook_title"):
-                    st.session_state["rmx_hook_title"] = _p_res["hook_title"]
-                st.toast("Đã tạo sub từ sản phẩm & tự bật lồng tiếng AI!", icon="🛍️")
-                st.rerun()
 
     burn_sub_chk = st.checkbox("Chèn sub mới lên video", key="rmx_burn_sub")
     sc1, sc2, sc3, sc4 = st.columns(4)
