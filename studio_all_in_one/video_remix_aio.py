@@ -1621,46 +1621,48 @@ Trả về DUY NHẤT JSON hợp lệ dạng: {{"order": [1, 0, 2]}} (chứa đ�
 def apply_sudo_logo_ffmpeg(video_path, pos_choice: str = "", scale_pct: int = 0):
     try:
         from pathlib import Path as _P
-        import shutil as _sh, subprocess as _sp
+        import json as _js, shutil as _sh, subprocess as _sp
         vp = _P(str(video_path))
         if not vp.exists() or vp.suffix.lower() != ".mp4":
             return video_path
 
-        x_pct = 84
-        y_pct = 86
-        crop_zoom = 100
+        saved_cfg = {"pos": "Góc dưới bên phải (Mặc định)", "x_pct": 84, "y_pct": 86, "scale": 13, "crop_zoom": 100, "opacity": 90}
+        cfg_file = _P(__file__).resolve().parent / "sudo_logo_config.json"
+        if cfg_file.exists():
+            try:
+                saved_cfg.update(_js.loads(cfg_file.read_text(encoding="utf-8")))
+            except Exception:
+                pass
+
+        x_pct = int(saved_cfg.get("x_pct", 84))
+        y_pct = int(saved_cfg.get("y_pct", 86))
+        crop_zoom = int(saved_cfg.get("crop_zoom", 100))
+        opacity_pct = int(saved_cfg.get("opacity", 90))
+        pos_choice = pos_choice or str(saved_cfg.get("pos", "Góc dưới bên phải (Mặc định)"))
+        scale_pct = scale_pct or int(saved_cfg.get("scale", 13))
+
         try:
             import streamlit as _st_lg
-            if not pos_choice:
-                pos_choice = str(
-                    _st_lg.session_state.get("rmx_sudo_logo_pos")
-                    or _st_lg.session_state.get("fb7_sudo_logo_pos")
-                    or "Góc dưới bên phải (Mặc định)"
-                )
-            if not scale_pct:
-                scale_pct = int(
-                    _st_lg.session_state.get("rmx_sudo_logo_scale")
-                    or _st_lg.session_state.get("fb7_sudo_logo_scale")
-                    or 13
-                )
-            x_pct = int(
-                _st_lg.session_state.get("rmx_sudo_logo_x_pct")
-                if _st_lg.session_state.get("rmx_sudo_logo_x_pct") is not None
-                else (_st_lg.session_state.get("fb7_sudo_logo_x_pct") if _st_lg.session_state.get("fb7_sudo_logo_x_pct") is not None else 84)
-            )
-            y_pct = int(
-                _st_lg.session_state.get("rmx_sudo_logo_y_pct")
-                if _st_lg.session_state.get("rmx_sudo_logo_y_pct") is not None
-                else (_st_lg.session_state.get("fb7_sudo_logo_y_pct") if _st_lg.session_state.get("fb7_sudo_logo_y_pct") is not None else 86)
-            )
-            crop_zoom = int(
-                _st_lg.session_state.get("rmx_sudo_logo_crop_zoom")
-                or _st_lg.session_state.get("fb7_sudo_logo_crop_zoom")
-                or 100
-            )
+            st_pos = _st_lg.session_state.get("rmx_sudo_logo_pos") or _st_lg.session_state.get("fb7_sudo_logo_pos")
+            if st_pos:
+                pos_choice = str(st_pos)
+            st_sc = _st_lg.session_state.get("rmx_sudo_logo_scale") or _st_lg.session_state.get("fb7_sudo_logo_scale")
+            if st_sc is not None:
+                scale_pct = int(st_sc)
+            st_x = _st_lg.session_state.get("rmx_sudo_logo_x_pct") if _st_lg.session_state.get("rmx_sudo_logo_x_pct") is not None else _st_lg.session_state.get("fb7_sudo_logo_x_pct")
+            if st_x is not None:
+                x_pct = int(st_x)
+            st_y = _st_lg.session_state.get("rmx_sudo_logo_y_pct") if _st_lg.session_state.get("rmx_sudo_logo_y_pct") is not None else _st_lg.session_state.get("fb7_sudo_logo_y_pct")
+            if st_y is not None:
+                y_pct = int(st_y)
+            st_cz = _st_lg.session_state.get("rmx_sudo_logo_crop_zoom") or _st_lg.session_state.get("fb7_sudo_logo_crop_zoom")
+            if st_cz is not None:
+                crop_zoom = int(st_cz)
+            st_op = _st_lg.session_state.get("rmx_sudo_logo_opacity") or _st_lg.session_state.get("fb7_sudo_logo_opacity")
+            if st_op is not None:
+                opacity_pct = int(st_op)
         except Exception:
-            pos_choice = pos_choice or "Góc dưới bên phải (Mặc định)"
-            scale_pct = scale_pct or 13
+            pass
 
         if "Tắt logo" in pos_choice:
             return video_path
@@ -1669,7 +1671,6 @@ def apply_sudo_logo_ffmpeg(video_path, pos_choice: str = "", scale_pct: int = 0)
         if not logo_p.exists():
             return video_path
 
-        # Xu ly crop thu phong ben trong vong tron neu crop_zoom > 100
         active_logo_p = logo_p
         tmp_cropped_logo = None
         if crop_zoom > 100:
@@ -1696,6 +1697,7 @@ def apply_sudo_logo_ffmpeg(video_path, pos_choice: str = "", scale_pct: int = 0)
             ff_exe = "ffmpeg"
 
         frac = max(0.06, min(0.30, float(scale_pct) / 100.0))
+        alpha_val = max(0.15, min(1.0, float(opacity_pct) / 100.0))
         if "Kéo tay" in pos_choice:
             fx = max(0.0, min(1.0, float(x_pct) / 100.0))
             fy = max(0.0, min(1.0, float(y_pct) / 100.0))
@@ -1711,7 +1713,8 @@ def apply_sudo_logo_ffmpeg(video_path, pos_choice: str = "", scale_pct: int = 0)
 
         tmp_out = vp.with_name(vp.stem + "_sudo_branded.mp4")
         filter_str = (
-            f"[1:v][0:v]scale2ref=w=main_w*{frac:.3f}:h=ow/mdar[lg][base];"
+            f"[1:v]format=rgba,colorchannelmixer=aa={alpha_val:.2f}[lg_a];"
+            f"[lg_a][0:v]scale2ref=w=main_w*{frac:.3f}:h=ow/mdar[lg][base];"
             f"[base][lg]overlay={xy_expr}:format=auto[vout]"
         )
         cmd = [

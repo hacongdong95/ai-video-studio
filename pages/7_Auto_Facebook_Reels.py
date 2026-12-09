@@ -1380,38 +1380,58 @@ with st.container(border=True):
         _scheduled_unix_ts = int(_target_vn.timestamp())
 
 # _SUDO_LOGO_POS_UI_
-with st.expander("🏷️ Logo thương hiệu Gia Đình Su Đô (Kéo tay, Crop & Xem trước khung hình 9:16)", expanded=True):
+with st.expander("🏷️ Logo thương hiệu Gia Đình Su Đô (Vị trí, Kích thước, Độ mờ & Lưu mặc định)", expanded=True):
+    import json as _lg_json
+    _lg_cfg_path = Path("studio_all_in_one/sudo_logo_config.json")
+    _lg_defaults = {"pos": "Góc dưới bên phải (Mặc định)", "x_pct": 84, "y_pct": 86, "scale": 13, "crop_zoom": 100, "opacity": 90}
+    if _lg_cfg_path.exists():
+        try:
+            _lg_defaults.update(_lg_json.loads(_lg_cfg_path.read_text(encoding="utf-8")))
+        except Exception:
+            pass
+    _pos_choices = [
+        "Góc dưới bên phải (Mặc định)",
+        "Góc dưới bên trái",
+        "Góc trên bên phải",
+        "Góc trên bên trái",
+        "🎯 Kéo tay tự do (Tọa độ X%, Y%)",
+        "Tắt logo",
+    ]
+    _def_pos_idx = _pos_choices.index(_lg_defaults["pos"]) if _lg_defaults.get("pos") in _pos_choices else 0
     _c_ctrl, _c_prev = st.columns([1.45, 1])
     with _c_ctrl:
         _logo_pos_opt = st.radio(
             "Chế độ vị trí logo trên video",
-            [
-                "Góc dưới bên phải (Mặc định)",
-                "Góc dưới bên trái",
-                "Góc trên bên phải",
-                "Góc trên bên trái",
-                "🎯 Kéo tay tự do (Tọa độ X%, Y%)",
-                "Tắt logo",
-            ],
-            index=0,
+            _pos_choices,
+            index=_def_pos_idx,
             key="fb7_sudo_logo_pos",
         )
         if "Kéo tay" in str(_logo_pos_opt):
-            _lx_pct = st.slider("↔️ Tọa độ ngang X (0% trái → 100% phải)", 0, 100, 84, key="fb7_sudo_logo_x_pct")
-            _ly_pct = st.slider("↕️ Tọa độ dọc Y (0% trên → 100% dưới)", 0, 100, 86, key="fb7_sudo_logo_y_pct")
+            _lx_pct = st.slider("↔️ Tọa độ ngang X (0% trái → 100% phải)", 0, 100, int(_lg_defaults.get("x_pct", 84)), key="fb7_sudo_logo_x_pct")
+            _ly_pct = st.slider("↕️ Tọa độ dọc Y (0% trên → 100% dưới)", 0, 100, int(_lg_defaults.get("y_pct", 86)), key="fb7_sudo_logo_y_pct")
         else:
-            _lx_pct, _ly_pct = 84, 86
-        _logo_scale_pct = st.slider("📐 Kích thước logo trên video (% chiều ngang)", 6, 28, 13, key="fb7_sudo_logo_scale")
-        _logo_crop_zoom = st.slider("✂️ Crop thu phóng trong vòng tròn (%)", 100, 165, 100, step=5, key="fb7_sudo_logo_crop_zoom")
+            _lx_pct, _ly_pct = int(_lg_defaults.get("x_pct", 84)), int(_lg_defaults.get("y_pct", 86))
+        _logo_scale_pct = st.slider("📐 Kích thước logo trên video (% chiều ngang)", 6, 28, int(_lg_defaults.get("scale", 13)), key="fb7_sudo_logo_scale")
+        _logo_crop_zoom = st.slider("✂️ Crop thu phóng trong vòng tròn (%)", 100, 165, int(_lg_defaults.get("crop_zoom", 100)), step=5, key="fb7_sudo_logo_crop_zoom")
+        _logo_opacity_pct = st.slider("💧 Độ mờ / Trong suốt logo (15% mờ → 100% rõ nét)", 15, 100, int(_lg_defaults.get("opacity", 90)), step=5, key="fb7_sudo_logo_opacity")
+        if st.button("💾 Lưu tùy chỉnh logo này dùng lâu dài", key="fb7_save_sudo_logo_cfg", use_container_width=True):
+            _save_payload = {
+                "pos": str(_logo_pos_opt),
+                "x_pct": int(_lx_pct),
+                "y_pct": int(_ly_pct),
+                "scale": int(_logo_scale_pct),
+                "crop_zoom": int(_logo_crop_zoom),
+                "opacity": int(_logo_opacity_pct),
+            }
+            _lg_cfg_path.write_text(_lg_json.dumps(_save_payload, ensure_ascii=False, indent=2), encoding="utf-8")
+            st.success("Đã lưu mặc định logo Gia Đình Su Đô! Mọi video sau sẽ tự áp dụng cấu hình này.")
     with _c_prev:
         _clean_lg_p = Path("studio_all_in_one/brand_logo_sudo_clean.png")
         try:
             from PIL import Image as _PILPrev, ImageDraw as _PILDrawPrev
-            # Ve khung hinh mo phong 9:16 (270x480) de xem truoc dung vi tri & kich thuoc logo
             _fw, _fh = 270, 480
             _canvas = _PILPrev.new("RGBA", (_fw, _fh), (30, 35, 45, 255))
             _drw = _PILDrawPrev.Draw(_canvas)
-            # Luoi chia 3x3 va khung an toan TikTok/Shopee Video
             _drw.line([(_fw // 3, 0), (_fw // 3, _fh)], fill=(65, 75, 92, 255), width=1)
             _drw.line([(2 * _fw // 3, 0), (2 * _fw // 3, _fh)], fill=(65, 75, 92, 255), width=1)
             _drw.line([(0, _fh // 3), (_fw, _fh // 3)], fill=(65, 75, 92, 255), width=1)
@@ -1429,6 +1449,10 @@ with st.expander("🏷️ Logo thương hiệu Gia Đình Su Đô (Kéo tay, Cro
                     _im_p.putalpha(_mk)
                 _lw = max(16, int(_fw * (float(_logo_scale_pct) / 100.0)))
                 _im_p = _im_p.resize((_lw, _lw), _PILPrev.LANCZOS)
+                if int(_logo_opacity_pct) < 100:
+                    _r, _g, _b, _a = _im_p.split()
+                    _a = _a.point(lambda p: int(p * (float(_logo_opacity_pct) / 100.0)))
+                    _im_p = _PILPrev.merge("RGBA", (_r, _g, _b, _a))
                 if "Kéo tay" in str(_logo_pos_opt):
                     _px = int((_fw - _lw) * (float(_lx_pct) / 100.0))
                     _py = int((_fh - _lw) * (float(_ly_pct) / 100.0))
@@ -1441,8 +1465,8 @@ with st.expander("🏷️ Logo thương hiệu Gia Đình Su Đô (Kéo tay, Cro
                 else:
                     _px, _py = int(_fw - _lw - _fw * 0.035), int(_fh - _lw - _fh * 0.045)
                 _canvas.alpha_composite(_im_p, (max(0, min(_fw - _lw, _px)), max(0, min(_fh - _lw, _py))))
-            st.image(_canvas, caption=f"Xem trước khung 9:16 (Size {_logo_scale_pct}% • Crop {_logo_crop_zoom}%)", use_container_width=False)
-        except Exception as _e_prev:
+            st.image(_canvas, caption=f"Xem trước 9:16 (Size {_logo_scale_pct}% • Crop {_logo_crop_zoom}% • Mờ {_logo_opacity_pct}%)", use_container_width=False)
+        except Exception:
             if _clean_lg_p.exists():
                 st.image(str(_clean_lg_p), width=110)
 if st.button("🚀 Bắt đầu Dựng Video & Đẩy Facebook Reels (Chạy ngầm)", type="primary", use_container_width=True, key="fb7_submit_btn"):
