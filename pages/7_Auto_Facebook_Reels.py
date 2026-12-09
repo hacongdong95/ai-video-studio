@@ -27,6 +27,24 @@ from pathlib import Path
 from urllib.parse import quote
 
 import streamlit as st
+# _AUTO_PREFILL_DEFAULT_GSHEET_
+try:
+    import json as _gs_js
+    from pathlib import Path as _gs_P
+    _gs_mf = _gs_P("studio_all_in_one/sheets_sync_bundle/sheets_manifest.json")
+    if _gs_mf.exists():
+        _gs_d = _gs_js.loads(_gs_mf.read_text(encoding="utf-8"))
+        _def_url = str(_gs_d.get("default_sheet_url", "")).strip()
+        _def_id = str(_gs_d.get("default_sheet_id", "")).strip()
+        if _def_url:
+            for _sk in list(st.session_state.keys()):
+                if any(w in _sk.lower() for w in ("sheet_url", "gsheet_url", "spreadsheet_url")) and not str(st.session_state.get(_sk, "")).strip():
+                    st.session_state[_sk] = _def_url
+            st.session_state.setdefault("default_google_sheet_url", _def_url)
+            st.session_state.setdefault("default_google_sheet_id", _def_id)
+except Exception:
+    pass
+
 # _GUARD_BOOL_FB7_
 for _ck in ['fb7_burn_sub', 'fb7_chunk_sub', 'fb7_cover_old_sub', 'fb7_mirror', 'fb7_save_p_def', 'fb7_sharpen', 'fb7_sub_bg_on', 'fb7_sub_bold', 'fb7_sub_shadow', 'fb7_sub_upper', 'fb7_tts_chk', 'fb7_use_scene_detect', 'fb7_zoom']:
     if _ck in st.session_state and not isinstance(st.session_state[_ck], bool):
