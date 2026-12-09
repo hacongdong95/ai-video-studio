@@ -417,49 +417,87 @@ with t_voice:
             accept_multiple_files=True,
             key="rmx_prod_imgs_up",
         )
-        if st.button("🪄 Tạo Sub từ Tên / Ảnh Sản Phẩm (Tự bật lồng tiếng AI)", key="rmx_prod_sub_btn", type="primary", use_container_width=True):
+        _b_col1, _b_col2 = st.columns([1.15, 1.0])
+        _clk_gen_prod = _b_col1.button(
+            "🪄 Tạo Sub từ Tên / Ảnh Sản Phẩm",
+            key="rmx_prod_sub_btn",
+            type="primary",
+            use_container_width=True,
+        )
+        _clk_aio_keep = _b_col2.button(
+            "⚡ Giữ nguyên Sub mới & Chạy All-in-One",
+            key="rmx_prod_aio_keep_btn",
+            use_container_width=True,
+        )
+        if _clk_aio_keep:
+            st.session_state["rmx_keep_custom_sub"] = True
+            st.session_state["rmx_tts_chk"] = True
+            st.session_state["rmx_burn_sub"] = True
+            st.session_state["rmx_keep_orig_voice"] = False
+            st.session_state["rmx_trigger_aio_now"] = True
+            st.toast("Đang chạy All-in-One giữ nguyên bộ Sub vừa tạo!", icon="⚡")
+        if _clk_gen_prod:
             if not gem_key:
                 st.error("Thiếu GEMINI_API_KEY trong cấu hình Admin.")
             elif not (_prod_brief or "").strip() and not _prod_imgs:
                 st.warning("Vui lòng nhập tên/mô tả sản phẩm hoặc tải lên ít nhất 1 ảnh sản phẩm.")
             else:
                 _img_payload = [(f.getvalue(), f.type or "image/jpeg") for f in (_prod_imgs or [])[:3]]
-                _cur_segs = (
-                    st.session_state.get("rmx_segments")
-                    or st.session_state.get("rmx_script_segments")
-                    or st.session_state.get("rmx_lines")
-                    or []
-                )
-                _n_seg_val = max(2, len(_cur_segs)) if isinstance(_cur_segs, list) and _cur_segs else 4
+                _detected_n = 0
+                for _lk in ['chunk_sub', 'original_transcript', 'rmx_chunk_sub', 'rmx_scenes', 'rmx_script_segments', 'rmx_script_text', 'rmx_segments', 'rmx_sub_lines', 'rmx_use_scene_detect', 'rmx_words_per_chunk', 'segments', 'use_scene_detect', 'words_per_chunk']:
+                    _v = st.session_state.get(_lk)
+                    if isinstance(_v, list) and len(_v) > 0:
+                        _detected_n = len(_v)
+                        break
+                if _detected_n <= 0:
+                    _detected_n = int(st.session_state.get("rmx_num_segs") or st.session_state.get("num_segs") or 4)
                 _p_res = run_with_smooth_progress(
                     generate_sub_from_product_or_images,
                     gem_key,
                     product_brief=_prod_brief,
                     image_bytes_list=_img_payload,
                     style=locals().get("style_pick", "Review chân thật, cuốn hút"),
-                    num_segments=_n_seg_val,
+                    num_segments=max(1, _detected_n),
                     channel_slogan=st.session_state.get("rmx_channel_slogan", ""),
-                    label="Đang phân tích sản phẩm / hình ảnh & viết kịch bản sub...",
+                    label="Đang phân tích sản phẩm / hình ảnh & chia sub xuống từng đoạn...",
                     est_sec=14.0,
                 )
+                if _p_res.get("_error"):
+                    st.error(f"Lỗi Gemini API: {_p_res['_error']}")
+                    st.stop()
                 st.session_state["rmx_tts_chk"] = True
                 st.session_state["rmx_burn_sub"] = True
                 st.session_state["rmx_keep_orig_voice"] = False
+                st.session_state["rmx_keep_custom_sub"] = True
                 _new_segs = _p_res.get("segments", [])
-                for _list_k in ["rmx_segments", "rmx_script_segments", "rmx_lines", "rmx_sub_lines"]:
-                    st.session_state[_list_k] = list(_new_segs)
+                for _lk in ['chunk_sub', 'original_transcript', 'rmx_chunk_sub', 'rmx_scenes', 'rmx_script_segments', 'rmx_script_text', 'rmx_segments', 'rmx_sub_lines', 'rmx_use_scene_detect', 'rmx_words_per_chunk', 'segments', 'use_scene_detect', 'words_per_chunk']:
+                    _cur_v = st.session_state.get(_lk)
+                    if isinstance(_cur_v, list) and len(_cur_v) > 0:
+                        _updated_list = []
+                        for _idx_i, _old_item in enumerate(_cur_v):
+                            _s_txt = _new_segs[_idx_i] if _idx_i < len(_new_segs) else ""
+                            if isinstance(_old_item, dict):
+                                _cp = dict(_old_item)
+                                for _dk in ("sub", "text", "script", "voice_text", "content", "vi"):
+                                    if _dk in _cp:
+                                        _cp[_dk] = _s_txt
+                                if not any(_dk in _cp for _dk in ("sub", "text", "script", "voice_text", "content", "vi")):
+                                    _cp["sub"] = _s_txt
+                                _updated_list.append(_cp)
+                            else:
+                                _updated_list.append(_s_txt)
+                        st.session_state[_lk] = _updated_list
+                    elif _lk in ("rmx_segments", "rmx_script_segments"):
+                        st.session_state[_lk] = list(_new_segs)
                 st.session_state["rmx_script_text"] = "\n".join(_new_segs)
                 for _si, _stxt in enumerate(_new_segs):
-                    for _k_pat in [f"rmx_seg_{_si}", f"rmx_segment_{_si}", f"rmx_line_{_si}", f"seg_txt_{_si}"]:
-                        st.session_state[_k_pat] = _stxt
+                    for _wp in ['remix_sub_', 'rmx_line_', 'rmx_scene_sub_', 'rmx_seg_', 'rmx_segment_', 'rmx_sub_', 'rmx_txt_', 'seg_txt_']:
+                        st.session_state[f"{_wp}{_si}"] = _stxt
                 if _p_res.get("caption"):
                     st.session_state["rmx_caption"] = _p_res["caption"]
                 if _p_res.get("hook_title"):
                     st.session_state["rmx_hook_title"] = _p_res["hook_title"]
-                if _p_res.get("_error"):
-                    st.error(f"Lỗi Gemini API: {_p_res['_error']}")
-                    st.stop()
-                st.toast("Đã tạo sub từ sản phẩm & tự bật lồng tiếng AI!", icon="🛍️")
+                st.toast("Đã đổ sub mới xuống phần chia đoạn & tự bật lồng tiếng AI!", icon="🛍️")
                 st.rerun()
 
     tts_chk = st.checkbox("Thay bằng giọng đọc TTS theo sub mới (tự khớp 1–1 độ dài cảnh)", key="rmx_tts_chk")
