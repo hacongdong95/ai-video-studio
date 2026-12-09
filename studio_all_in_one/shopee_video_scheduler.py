@@ -230,3 +230,7 @@ def toggle_platform_status(item_id: str, platform: str) -> None:
 
 def delete_publish_item(item_id: str) -> None:
     save_publish_items([it for it in load_publish_items() if it.get("id") != item_id])
+
+
+def clear_all_publish_items() -> None:
+    save_publish_items([])

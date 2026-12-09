@@ -18,7 +18,7 @@ from studio_all_in_one.shopee_video_scheduler import (
     lookup_video_metadata,
     now_vn,
     sync_all_recent_outputs_to_queue,
-    toggle_platform_status,
+    clear_all_publish_items, toggle_platform_status,
 )
 
 st.set_page_config(
@@ -33,7 +33,7 @@ UPLOAD_DIR = ROOT_DIR / "studio_all_in_one" / "shopee_jobs" / "uploaded_videos"
 UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
 
 # Tu dong quet moi video moi xuat tu tat ca cac tab dua vao dau danh sach Tab 8
-_newly_synced = sync_all_recent_outputs_to_queue(limit=35)
+_newly_synced = 0  # Chi tu dong nhan video moi xuat tu cac tab, khong quet lai dong file cu
 
 
 def _get_lan_ip() -> str:
@@ -154,12 +154,16 @@ if st.button("➕ Lưu / Cập nhật vào Trạm Đồng Bộ Điện Thoại",
         st.rerun()
 
 st.divider()
-h_col1, h_col2 = st.columns([3, 1])
+h_col1, h_col2, h_col3 = st.columns([2.6, 1, 1])
 with h_col1:
     st.subheader("2️⃣ Danh sách video sẵn sàng tải & đăng trên điện thoại")
 with h_col2:
-    if st.button("🔄 Quét video mới nhất", use_container_width=True, key="sh8_refresh_btn"):
-        sync_all_recent_outputs_to_queue(limit=35)
+    if st.button("🔄 Quét video mới", use_container_width=True, key="sh8_refresh_btn"):
+        sync_all_recent_outputs_to_queue(limit=10)
+        st.rerun()
+with h_col3:
+    if st.button("🗑️ Xóa tất cả", use_container_width=True, key="sh8_clear_all_btn"):
+        clear_all_publish_items()
         st.rerun()
 
 items = load_publish_items()
