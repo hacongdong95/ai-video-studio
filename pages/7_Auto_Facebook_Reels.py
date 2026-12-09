@@ -836,6 +836,11 @@ with t_voice:
             if st.session_state.get("fb7_bgm_local_name") not in local_names:
                 st.session_state["fb7_bgm_local_name"] = local_names[0]
             pick_name = st.selectbox("Chọn bài nhạc", local_names, key="fb7_bgm_local_name")
+            # _DIRECT_BGM_AUDIO_BOX_
+            if pick_name and str(pick_name) not in ('Không dùng nhạc nền', 'None', ''):
+                _cand_bgm = Path(str(pick_name)) if Path(str(pick_name)).exists() else (Path('data/bgm_library') / str(pick_name))
+                if _cand_bgm.exists() and _cand_bgm.is_file():
+                    st.audio(str(_cand_bgm))
             with st.expander("🎵 Kho nhạc nền & Tự động tải 30 bản TikTok Remix trend (≤ 60 giây)", expanded=True):
                 from studio_all_in_one.tiktok_bgm_fetcher import BGM_DIR as _TT_BGM_DIR, fetch_tiktok_remix_bgm_batch
                 _TT_BGM_DIR.mkdir(parents=True, exist_ok=True)
