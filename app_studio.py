@@ -104,7 +104,7 @@ st.set_page_config(page_title=SITE_CFG["site_title"], layout="wide")
 st.markdown(
     """
     <style>
-    [data-testid="stToolbar"] {display: none !important; visibility: hidden !important;}
+    /* Giu lai stToolbar de hien nut mo menu trai tren dien thoai */
     [data-testid="stDecoration"] {display: none !important;}
     [data-testid="stStatusWidget"] {display: none !important;}
     #MainMenu {visibility: hidden !important; display: none !important;}
