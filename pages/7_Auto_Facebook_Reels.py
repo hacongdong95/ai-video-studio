@@ -570,11 +570,11 @@ with st.expander("🛍️ Video không tiếng? Tạo Sub & Giọng đọc từ 
             _p_res = run_with_smooth_progress(
                 generate_sub_from_product_or_images,
                 gem_key,
-                product_brief=_prod_brief,
+                product_brief=((_prod_brief or "").strip() + (chr(10) + "Ghi chú form kênh: " + str(locals().get("extra_note") or "").strip() if str(locals().get("extra_note") or "").strip() else "")),
                 image_bytes_list=_img_payload,
                 style=locals().get("style_pick", "Review chân thật, cuốn hút"),
                 num_segments=_n_seg_val,
-                channel_slogan=st.session_state.get("fb7_channel_slogan", ""),
+                channel_slogan=str(locals().get("channel_slogan") or st.session_state.get("rmx_channel_slogan") or st.session_state.get("fb7_channel_slogan") or "").strip(),
                 label="Đang phân tích sản phẩm / hình ảnh & viết kịch bản sub...",
                 est_sec=14.0,
             )
@@ -606,6 +606,7 @@ if st.button("✨ Tạo trước Sub & Caption bằng AI (Hoặc bỏ qua để 
                     p.write_bytes(uf.getvalue())
                     paths.append(p)
                 aud = extract_combined_audio_mp3(paths, tmp / "aud.mp3", max_sec=90)
+                st.rerun()
                 prev_hist = st.session_state.get("fb7_sub_history", [])
                 res = transcribe_and_rewrite_subs(
                     audio_mp3=aud,
@@ -903,6 +904,7 @@ with t_voice:
                 if fa2.button("💾 Lưu vào thư mục bgm/", use_container_width=True, key="fb7_fs_save"):
                     sp = save_bgm_to_library(selected_bgm_bytes, st.session_state.get("fb7_fs_picked_name", "freesound"))
                     st.session_state["fb7_bgm_local_name"] = sp.name
+                    st.rerun()
                     st.success(f"Đã lưu vào thư mục bgm/: {sp.name}")
 
 with t_sub:

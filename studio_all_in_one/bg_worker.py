@@ -258,7 +258,13 @@ def run_with_smooth_progress(fn, *args, label: str = "Đang xử lý...", est_se
             target = min(0.99, 0.88 + 0.11 * (1.0 - (1.0 / (1.0 + _extra))))
         if disp_pct < target:
             step = 2 if (target - disp_pct) >= 4 else 1
-            disp_pct = min(96, disp_pct + step)
+            _el = max(0.0, time.time() - t0)
+            _est = max(2.0, float(est_sec or 12.0))
+            if _el <= _est * 0.85:
+                disp_pct = int((_el / (_est * 0.85)) * 88)
+            else:
+                _extra = (_el - _est * 0.85) / max(4.0, _est * 0.9)
+                disp_pct = min(99, 88 + int(11 * (1.0 - (1.0 / (1.0 + _extra)))))
         elif disp_pct < 96:
             disp_pct += 1
 

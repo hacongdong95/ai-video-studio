@@ -1412,21 +1412,28 @@ def generate_sub_from_product_or_images(
         raise RuntimeError("Vui lòng nhập tên/mô tả sản phẩm hoặc tải lên ít nhất 1 ảnh sản phẩm.")
 
     n_seg = max(1, int(num_segments or 4))
-    slogan_note = f"Cuối danh sách sub hoặc caption có thể lồng ghép tự nhiên câu chốt kênh: {channel_slogan}" if channel_slogan.strip() else ""
-    brief_block = f"Thông tin sản phẩm / ý chính bắt buộc phải có trong sub:\n{brief}" if brief else "Hãy quan sát kỹ hình ảnh sản phẩm đính kèm để viết lời review cuốn hút."
+    slogan_clean = (channel_slogan or "").strip()
+    slogan_note = (
+        f"""BẮT BUỘC VỀ SLOGAN & FORM KÊNH:
+- Kênh này có câu Slogan / CTA thương hiệu cố định: "{slogan_clean}"
+- KHÔNG ĐƯỢC QUÊN SLOGAN NÀY. Ở câu cuối cùng (câu số {n_seg} trong mảng segments) và phần cuối caption, BẮT BUỘC phải lồng ghép tự nhiên, giữ đúng tinh thần & thông điệp của câu Slogan "{slogan_clean}" (chỉ biến tấu nhẹ cho mượt với nội dung sản phẩm, tuyệt đối không bỏ sót hay đổi sang kênh khác)."""
+        if slogan_clean
+        else ""
+    )
+    brief_block = f"Thông tin sản phẩm / ý chính & ghi chú phong cách kênh:\n{brief}" if brief else "Hãy quan sát kỹ hình ảnh sản phẩm đính kèm để viết lời review cuốn hút."
 
-    prompt = f"""Bạn là chuyên gia viết kịch bản video ngắn (Facebook Reels / TikTok / Shorts) tỷ lệ chuyển đổi cao.
-Nhiệm vụ: Viết kịch bản lồng tiếng & phụ đề gồm đúng {n_seg} câu ngắn gọn (mỗi câu khoảng 10-18 từ, đọc tự nhiên như người thật chia sẻ, không sáo rỗng) cho video quay sản phẩm chưa có lời thoại.
+    prompt = f"""Bạn là biên kịch chuyên trách cho kênh video ngắn này. Hãy giữ đúng văn phong, nhịp điệu và form quen thuộc của kênh, tuyệt đối không làm biến đổi bản sắc kênh.
+Nhiệm vụ: Viết kịch bản lồng tiếng & phụ đề gồm đúng {n_seg} câu ngắn gọn (mỗi câu khoảng 10-18 từ, đọc tự nhiên như người thật chia sẻ) cho video quay sản phẩm.
 Phong cách thể hiện: {style}
 {brief_block}
 {slogan_note}
 
-Yêu cầu cấu trúc {n_seg} câu:
+Yêu cầu cấu trúc đúng {n_seg} câu:
 - Câu 1: Hook gây tò mò hoặc đánh trúng nỗi đau/nhu cầu người xem ngay 3 giây đầu.
-- Các câu giữa: Nêu rõ điểm ăn tiền, công dụng thực tế hoặc trải nghiệm nổi bật của sản phẩm.
-- Câu cuối: Kêu gọi hành động tự nhiên (tham khảo giỏ hàng / bình luận / link bên dưới).
+- Các câu giữa (từ câu 2 đến câu {max(2, n_seg - 1)}): Nêu rõ điểm ăn tiền, công dụng thực tế hoặc trải nghiệm nổi bật của sản phẩm.
+- Câu cuối cùng (Câu {n_seg}): Kêu gọi hành động tự nhiên VÀ BẮT BUỘC kết thúc bằng câu Slogan / CTA của kênh nếu đã được cung cấp ở trên.
 
-Đồng thời viết 1 caption đăng Facebook Reels hấp dẫn (kèm 4-5 hashtag liên quan) và 1 tiêu đề hook ngắn (4-7 từ).
+Đồng thời viết 1 caption đăng Facebook Reels hấp dẫn (kèm 4-5 hashtag liên quan và câu Slogan kênh ở cuối) và 1 tiêu đề hook ngắn (4-7 từ).
 
 Trả về DUY NHẤT JSON hợp lệ theo mẫu sau (không markdown):
 {{

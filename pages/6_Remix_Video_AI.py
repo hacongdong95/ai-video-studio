@@ -452,11 +452,11 @@ with t_voice:
                 _p_res = run_with_smooth_progress(
                     generate_sub_from_product_or_images,
                     gem_key,
-                    product_brief=_prod_brief,
+                    product_brief=((_prod_brief or "").strip() + (chr(10) + "Ghi chú form kênh: " + str(locals().get("extra_note") or "").strip() if str(locals().get("extra_note") or "").strip() else "")),
                     image_bytes_list=_img_payload,
                     style=locals().get("style_pick", "Review chân thật, cuốn hút"),
                     num_segments=_target_n,
-                    channel_slogan=st.session_state.get("rmx_channel_slogan", ""),
+                    channel_slogan=str(locals().get("channel_slogan") or st.session_state.get("rmx_channel_slogan") or st.session_state.get("fb7_channel_slogan") or "").strip(),
                     label=f"Đang viết đúng {_target_n} câu sub & đổ xuống từng phân đoạn...",
                     est_sec=10.0,
                 )
