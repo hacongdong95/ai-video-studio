@@ -273,15 +273,6 @@ def _t7_wrap_heavy_callables(ns: dict):
         ns[name] = _make_wrapper(fn, name)
 # === TAB7_ULTRA_PERF_ENGINE_END ===
 
-# === HIDE_FIRST_SIDEBAR_HOME_START ===
-try:
-    st.markdown(
-        "<style>[data-testid='stSidebarNav'] ul li:first-child { display: none !important; }</style>",
-        unsafe_allow_html=True,
-    )
-except Exception:
-    pass
-# === HIDE_FIRST_SIDEBAR_HOME_END ===
 
 # _AUTO_GDRIVE_TAB_HOOK_
 try:
@@ -2261,5 +2252,5 @@ try:
     _bg_scan_tab7("tab7", only_recent_sec=900)
 except Exception:
     pass
-st.caption("⚡ Video mới xuất sẽ tự động đồng bộ ngầm lên Google Drive — xem lại video thành quả & quản lý Drive tại **Tab 9 (Admin Cấu Hình)**.")
+st.caption("⚡ Video mới xuất sẽ tự động đồng bộ ngầm lên Google Drive — xem lại video thành quả & quản lý Drive tại **Tab 4 (Admin Cấu Hình)**.")
 # === TAB7_BG_GDRIVE_TRIGGER_END ===

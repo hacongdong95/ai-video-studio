@@ -3,15 +3,6 @@ from pathlib import Path
 
 import requests
 import streamlit as st
-# === HIDE_FIRST_SIDEBAR_HOME_START ===
-try:
-    st.markdown(
-        "<style>[data-testid='stSidebarNav'] ul li:first-child { display: none !important; }</style>",
-        unsafe_allow_html=True,
-    )
-except Exception:
-    pass
-# === HIDE_FIRST_SIDEBAR_HOME_END ===
 
 # _HYDRATE_SECRETS_HOOK_
 try:
@@ -154,7 +145,7 @@ with st.expander("📋 Xuất TOML để lưu vĩnh viễn (không mất khi reb
 # === TAB9_VIDEO_PREVIEW_AND_GDRIVE_HUB_START ===
 st.divider()
 st.header("🎬 Xem trước Video Thành Quả & Trạm Đồng Bộ Google Drive")
-st.caption("Khu vực tập trung để xem lại video đã xuất từ Tab 6 / Tab 7 (Reels) / Tab 8 và quản lý đồng bộ ngầm Google Drive (giúp Tab 6 & Tab 7 tải cực nhanh).")
+st.caption("Khu vực tập trung để xem lại video đã xuất từ Tab 1 (Remix) / Tab 2 (Reels) / Tab 3 (Shopee) và quản lý đồng bộ ngầm Google Drive (giúp Tab 1 & Tab 2 tải cực nhanh).")
 
 _t9_tab_prev, _t9_tab_bg, _t9_tab_cloud = st.tabs([
     "🎬 Xem trước video thành quả (Tab Reels / Remix / Shopee)",
@@ -168,7 +159,7 @@ with _t9_tab_prev:
 
     _t9_src_filter = st.radio(
         "Lọc theo nguồn video:",
-        ["Tất cả", "Tab 7 - Facebook Reels", "Tab 6 - Remix AI", "Tab 8 - Shopee Video"],
+        ["Tất cả", "2. Auto Facebook Reels", "1. Remix Video AI", "3. Auto Shopee Video"],
         horizontal=True,
         key="t9_video_src_filter",
     )
@@ -198,13 +189,13 @@ with _t9_tab_prev:
                 _t9_seen.add(_res_p)
                 _low_full = _res_p.lower()
                 if "fbreel" in _low_full or "fb_reels" in _low_full or "reel" in _low_full:
-                    _src_tag = "Tab 7 - Facebook Reels"
+                    _src_tag = "2. Auto Facebook Reels"
                     _tab_key_guess = "tab7"
                 elif "shopee" in _low_full or "sp8" in _low_full:
-                    _src_tag = "Tab 8 - Shopee Video"
+                    _src_tag = "3. Auto Shopee Video"
                     _tab_key_guess = "tab8"
                 else:
-                    _src_tag = "Tab 6 - Remix AI"
+                    _src_tag = "1. Remix Video AI"
                     _tab_key_guess = "tab6"
                 if _t9_src_filter != "Tất cả" and _src_tag != _t9_src_filter:
                     continue

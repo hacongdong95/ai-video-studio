@@ -1071,3 +1071,112 @@ def upload_video_to_gdrive(
         file_path=file_path,
     )
 # === AUTO_AI_PRODUCT_FOLDER_BUNDLE_END ===
+
+
+# === STRICT_TAB_DRIVE_ROUTING_START ===
+import os as _sr_os
+import threading as _sr_th
+import time as _sr_tm
+from pathlib import Path as _SrPath
+
+_GLOBAL_UPLOADED_VIDEO_PATHS = set()
+_GLOBAL_UPLOAD_ROUTE_LOCK = _sr_th.Lock()
+
+def _resolve_strict_tab_folder(source_tab: str, vp: _SrPath) -> tuple[str, str]:
+    """Phan loai chinh xac 1 folder duy nhat tren Google Drive theo dung tab tao video."""
+    t_low = str(source_tab or "").strip().lower()
+    full_low = f"{t_low} {str(vp).lower()}"
+
+    # Uu tien nhan dien theo source_tab truyen vao truoc, sau do moi xet ten file/thu muc
+    if any(k in t_low for k in ("tab7", "tab2", "reel", "fb")):
+        return "tab2", "02_Auto_Facebook_Reels"
+    if any(k in t_low for k in ("tab8", "tab3", "shopee")):
+        return "tab3", "03_Auto_Shopee_Video"
+    if any(k in t_low for k in ("tab6", "tab1", "remix")):
+        return "tab1", "01_Remix_Video_AI"
+
+    # Neu source_tab de trong -> phan loai theo duong dan/ten file video
+    if any(k in full_low for k in ("fbreel", "fb_reels", "reels")):
+        return "tab2", "02_Auto_Facebook_Reels"
+    if any(k in full_low for k in ("shopee", "sp8", "sp_")):
+        return "tab3", "03_Auto_Shopee_Video"
+    return "tab1", "01_Remix_Video_AI"
+
+# Ghi de ham phan loai thu muc tab trong _get_or_create_subfolder neu ten cu duoc goi
+if "_get_or_create_subfolder" in globals() and not getattr(_get_or_create_subfolder, "_strict_tab_renamed", False):
+    _orig_get_sub_sr = _get_or_create_subfolder
+    _TAB_FOLDER_RENAME_MAP = {
+        "02_Videos_Remix_Tab6": "01_Remix_Video_AI",
+        "01_Videos_Reels_Tab7": "02_Auto_Facebook_Reels",
+        "03_Videos_Shopee_Tab8": "03_Auto_Shopee_Video",
+    }
+
+    def _get_or_create_subfolder(service, parent_id: str, folder_name: str):
+        mapped = _TAB_FOLDER_RENAME_MAP.get(str(folder_name).strip(), folder_name)
+        return _orig_get_sub_sr(service, parent_id, mapped)
+
+    _get_or_create_subfolder._strict_tab_renamed = True
+
+# Khoa chong day trung 1 video sang nhieu thu muc tab khac nhau
+if "save_auto_ai_product_bundle_to_gdrive" in globals():
+    _orig_save_bundle_sr = save_auto_ai_product_bundle_to_gdrive
+
+    def save_auto_ai_product_bundle_to_gdrive(video_path: str, source_tab: str = "tab1") -> dict:
+        vp = _SrPath(str(video_path or "").strip())
+        if not vp.exists():
+            return {"ok": False, "error": f"Khong tim thay file: {video_path}"}
+        canon_key = f"{vp.resolve()}:{int(vp.stat().st_mtime)}"
+        with _GLOBAL_UPLOAD_ROUTE_LOCK:
+            if canon_key in _GLOBAL_UPLOADED_VIDEO_PATHS:
+                return {"ok": True, "skipped": True, "reason": "Video da duoc dong bo vao dung thu muc tab truoc do"}
+            _GLOBAL_UPLOADED_VIDEO_PATHS.add(canon_key)
+        norm_tab, _ = _resolve_strict_tab_folder(source_tab, vp)
+        res = _orig_save_bundle_sr(str(vp), source_tab=norm_tab)
+        if not res.get("ok"):
+            with _GLOBAL_UPLOAD_ROUTE_LOCK:
+                _GLOBAL_UPLOADED_VIDEO_PATHS.discard(canon_key)
+        return res
+
+# Chi quet file thuoc dung thu muc/prefix cua tab dang chay (khong quet lan sang video cua tab khac)
+def scan_and_enqueue_recent_tab_video(tab_key: str = "tab2", only_recent_sec: int = 900) -> dict:
+    now = _sr_tm.time()
+    if "_BG_SCAN_LAST_TS" in globals():
+        if (now - _BG_SCAN_LAST_TS.get(tab_key, 0.0)) < 10.0:
+            return {}
+        _BG_SCAN_LAST_TS[tab_key] = now
+
+    norm_tab, _ = _resolve_strict_tab_folder(tab_key, _SrPath("dummy.mp4"))
+    scan_dirs = [
+        _SrPath("fb_reels_out"),
+        _SrPath("output"),
+        _SrPath("outputs"),
+        _SrPath("studio_all_in_one/output"),
+        _SrPath("studio_all_in_one/outputs"),
+        _SrPath("data/output"),
+    ]
+    newest_p = None
+    newest_m = 0.0
+    for d in scan_dirs:
+        if not d.exists() or not d.is_dir():
+            continue
+        try:
+            with _sr_os.scandir(d) as it:
+                for entry in it:
+                    if not entry.is_file() or not entry.name.lower().endswith((".mp4", ".mov")):
+                        continue
+                    ep = _SrPath(entry.path)
+                    owner_tab, _ = _resolve_strict_tab_folder("", ep)
+                    if owner_tab != norm_tab:
+                        continue
+                    st_e = entry.stat()
+                    if st_e.st_size < 10_000:
+                        continue
+                    if (now - st_e.st_mtime) <= only_recent_sec and st_e.st_mtime > newest_m:
+                        newest_m = st_e.st_mtime
+                        newest_p = ep
+        except Exception:
+            continue
+    if newest_p is not None and "enqueue_background_gdrive_sync" in globals():
+        return enqueue_background_gdrive_sync(str(newest_p), tab_key=norm_tab, only_recent_sec=only_recent_sec)
+    return {}
+# === STRICT_TAB_DRIVE_ROUTING_END ===
