@@ -239,20 +239,38 @@ def _load_repo_vault_dict() -> dict:
                 pass
     return {}
 
-_orig_get_secret = get_secret
-def get_secret(key_name: str, default: str = "") -> str:
-    val = _orig_get_secret(key_name)
-    if val:
-        return val
+def _lookup_any_secret_universal(key_name: str) -> str:
     ku = key_name.strip().upper()
     aliases = {
         "GEMINI_API_KEY": ["GEMINI_API_KEY", "GOOGLE_API_KEY", "GEMINI_KEY"],
         "FB_PAGE_ID": ["FB_PAGE_ID", "PAGE_ID", "DEFAULT_PAGE_ID"],
         "FB_PAGE_ACCESS_TOKEN": ["FB_PAGE_ACCESS_TOKEN", "PAGE_ACCESS_TOKEN", "FB_TOKEN"],
+        "ADMIN_PASSWORD": ["ADMIN_PASSWORD", "ADMIN_PASS", "PASSWORD"],
     }.get(ku, [ku])
+
+    # 1. Tim trong os.environ va st.secrets o moi cap do
+    for cand in aliases:
+        v = _read_base_secret(cand)
+        if v:
+            return v
+
+    # 2. Tim trong file vault cua repo Git
     vault = _load_repo_vault_dict()
     for cand in aliases:
         for vk, vv in vault.items():
             if str(vk).strip().upper() == cand and str(vv).strip():
                 return str(vv).strip()
-    return default
+    return ""
+
+def get_secret(key_name: str, default: str = "") -> str:
+    val = _lookup_any_secret_universal(key_name)
+    return val if val else default
+
+def admin_password_configured() -> bool:
+    return bool(_lookup_any_secret_universal("ADMIN_PASSWORD"))
+
+def verify_admin_password(pw_in: str) -> bool:
+    expected = _lookup_any_secret_universal("ADMIN_PASSWORD")
+    if not expected or not pw_in:
+        return False
+    return hmac.compare_digest(str(pw_in).strip(), str(expected).strip())
