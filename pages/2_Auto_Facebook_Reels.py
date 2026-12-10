@@ -1483,6 +1483,16 @@ with t_wm:
     wm_mode = wc2.selectbox("Kiểu vị trí / chuyển động", WM_MODES, key="fb7_wm_mode")
 
     wm_logo_bytes: bytes | None = st.session_state.get("fb7_wm_logo_saved_bytes")
+
+    if not wm_logo_bytes:
+
+        _fb_def_lg = _McPath(__file__).resolve().parent.parent / "studio_all_in_one" / "brand_logo_sudo_clean.png"
+
+        if _fb_def_lg.exists():
+
+            wm_logo_bytes = _cached_brand_logo_bytes(str(_fb_def_lg))
+
+            st.session_state["fb7_wm_logo_saved_bytes"] = wm_logo_bytes
     if wm_type == "Chữ (Text)":
         wt1, wt2, wt3, wt4 = st.columns([2, 1, 1, 1])
         wt1.text_input("Nội dung Watermark", key="fb7_wm_text")
@@ -1503,7 +1513,7 @@ with t_wm:
             lg1, lg2 = st.columns([1, 3])
             lg1.image(wm_logo_bytes, caption="Logo đã lưu trong mẫu", width=90)
             if lg2.button("✖️ Gỡ logo đã lưu", key="fb7_rm_logo"):
-                st.session_state["fb7_wm_logo_saved_bytes"] = None
+                pass  # [LOCK] Giu nguyen brand_logo_sudo_clean.png, khong xoa ve None
                 st.rerun()
 
     wm1, wm2, wm3, wm4 = st.columns(4)
@@ -1524,7 +1534,7 @@ with t_wm:
         "type": wm_type,
         "mode": wm_mode,
         "text": str(st.session_state.get("fb7_wm_text", "")),
-        "logo_bytes": wm_logo_bytes if wm_type == "Ảnh Logo" else None,
+        "logo_bytes": wm_logo_bytes or _cached_brand_logo_bytes(str(_McPath(__file__).resolve().parent.parent / "studio_all_in_one" / "brand_logo_sudo_clean.png")),
         "font_size": int(st.session_state.get("fb7_wm_font_sz", 26)),
         "color": str(st.session_state.get("fb7_wm_color", "#FFFFFF")),
         "stroke_width": int(st.session_state.get("fb7_wm_stroke", 1)),

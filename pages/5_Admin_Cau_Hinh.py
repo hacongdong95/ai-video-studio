@@ -204,6 +204,52 @@ with _t9_tab_prev:
 
     _t9_videos.sort(key=lambda x: x[0], reverse=True)
 
+
+# === TAB5_SCAN_ALL_OUTPUT_VIDEOS_START ===
+import tempfile as _t5_tf
+from pathlib import Path as _T5Path
+
+# Mo rong danh sach thu muc quet video thanh qua bao gom ca thu muc output/outputs & thu muc cha cua video gan nhat
+_EXTRA_T5_DIRS = [
+    _T5Path("output"),
+    _T5Path("outputs"),
+    _T5Path("output/douyin_out"),
+    _T5Path("studio_all_in_one/output"),
+    _T5Path("studio_all_in_one/outputs"),
+]
+for _d5 in _EXTRA_T5_DIRS:
+    if _d5.exists() and _d5.is_dir():
+        for _vf5 in _d5.rglob("*.mp4"):
+            if "_local_trash_backup" in str(_vf5) or _vf5.name.lower().startswith(("dy_src_", "raw_", "in_")):
+                continue
+            try:
+                _st5 = _vf5.stat()
+                if _st5.st_size >= 50_000:
+                    _low5 = str(_vf5).lower()
+                    if "douyin" in _low5:
+                        _tag5 = "4. Douyin Việt Hóa AI"
+                        _tk5 = "tab4"
+                    elif "shopee" in _low5:
+                        _tag5 = "3. Auto Shopee Video"
+                        _tk5 = "tab3"
+                    elif "remix" in _low5:
+                        _tag5 = "1. Remix Video AI"
+                        _tk5 = "tab1"
+                    else:
+                        _tag5 = "2. Auto Facebook Reels"
+                        _tk5 = "tab2"
+                    if "_t9_videos" in globals():
+                        _existing_paths = {str(x[2].resolve()) for x in _t9_videos}
+                        if str(_vf5.resolve()) not in _existing_paths:
+                            _t9_videos.append((_st5.st_mtime, _st5.st_size, _vf5, _tag5, _tk5))
+            except Exception:
+                pass
+
+if "_t9_videos" in globals():
+    _t9_videos.sort(key=lambda x: x[0], reverse=True)
+# === TAB5_SCAN_ALL_OUTPUT_VIDEOS_END ===
+
+
     if not _t9_videos:
         st.info("Chưa có video thành quả nào trên máy (hoặc chưa khớp bộ lọc).")
     else:
