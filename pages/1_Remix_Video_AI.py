@@ -179,6 +179,12 @@ try:
     _def_logo_p = _LogoInitPath(__file__).resolve().parent.parent / "studio_all_in_one" / "brand_logo_sudo_clean.png"
     if _def_logo_p.exists() and _def_logo_p.stat().st_size > 100 and not st.session_state.get("rmx_wm_logo_saved_bytes"):
         st.session_state["rmx_wm_logo_saved_bytes"] = _def_logo_p.read_bytes()
+    if st.session_state.pop("rmx_pending_reset_def_logo", False):
+        _def_logo_rst_top = _LogoInitPath(__file__).resolve().parent.parent / "studio_all_in_one" / "brand_logo_sudo_clean.png"
+        if _def_logo_rst_top.exists() and _def_logo_rst_top.stat().st_size > 100:
+            st.session_state["rmx_wm_logo_saved_bytes"] = _def_logo_rst_top.read_bytes()
+        st.session_state["rmx_wm_logo_w"] = 10
+        st.session_state["rmx_wm_logo_opacity"] = 35
     if not st.session_state.get("rmx_wm_dual_v1_init"):
         st.session_state["rmx_wm_dual_v1_init"] = True
         st.session_state["rmx_wm_type"] = "Cả 2 (Logo góc dưới phải + Chữ chạy)"
@@ -1085,11 +1091,7 @@ with t_wm:
             lg1, lg2 = st.columns([1, 4])
             lg1.image(wm_logo_bytes, caption="Logo góc phải", width=64)
             if lg2.button("🔄 Đặt lại logo mặc định", key="rmx_reset_def_logo"):
-                _def_lg_rst = Path(__file__).resolve().parent.parent / "studio_all_in_one" / "brand_logo_sudo_clean.png"
-                if _def_lg_rst.exists():
-                    st.session_state["rmx_wm_logo_saved_bytes"] = _def_lg_rst.read_bytes()
-                st.session_state["rmx_wm_logo_w"] = 10
-                st.session_state["rmx_wm_logo_opacity"] = 35
+                st.session_state["rmx_pending_reset_def_logo"] = True
                 st.rerun()
 
         wt1, wt2, wt3, wt4 = st.columns([2, 1, 1, 1])
