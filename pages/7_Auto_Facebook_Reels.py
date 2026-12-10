@@ -27,82 +27,251 @@ from pathlib import Path
 from urllib.parse import quote
 
 import streamlit as st
-# === INSTANT_WIDGET_RERUN_CACHE_START ===
-import subprocess as _sp_inst
-import time as _tm_inst
-from pathlib import Path as _InstPath
 
-if "_inst_ffmpeg_trim_cache_installed" not in globals():
-    _inst_ffmpeg_trim_cache_installed = True
-    _orig_sp_run_inst = _sp_inst.run
-    _memo_sp_inst = {}
 
-    def _fast_sp_run_inst(cmd, *args, **kwargs):
+# === TAB7_ULTRA_PERF_ENGINE_START ===
+import hashlib as _t7_hl
+import inspect as _t7_insp
+import io as _t7_io
+import subprocess as _t7_sp
+import time as _t7_tm
+import urllib.request as _t7_ureq
+from pathlib import Path as _t7_Path
+
+_t7_page_t0 = _t7_tm.perf_counter()
+_t7_run_timings = []
+
+@st.cache_resource(show_spinner=False)
+def _t7_get_perf_store():
+    return {
+        "net": {},
+        "sp": {},
+        "fn": {},
+    }
+
+_t7_store = _t7_get_perf_store()
+
+def _t7_rec(label: str, dt_ms: float, cached: bool = False):
+    if dt_ms >= 2.0 or cached:
+        _t7_run_timings.append((round(dt_ms, 1), label, cached))
+
+def _t7_norm_arg(obj, depth: int = 0):
+    if depth > 4:
+        return ("d", type(obj).__name__, id(obj))
+    if obj is None or isinstance(obj, (str, int, float, bool)):
+        return obj
+    if isinstance(obj, (bytes, bytearray)):
+        return ("b", len(obj), _t7_hl.blake2b(obj, digest_size=12).hexdigest())
+    if isinstance(obj, _t7_Path):
         try:
-            if isinstance(cmd, (list, tuple)) and len(cmd) >= 4:
+            st_m = int(obj.stat().st_mtime) if obj.exists() else 0
+        except Exception:
+            st_m = 0
+        return ("p", str(obj), st_m)
+    if isinstance(obj, dict):
+        return ("dict", tuple(sorted((str(k), _t7_norm_arg(v, depth + 1)) for k, v in obj.items())))
+    if isinstance(obj, (list, tuple, set)):
+        return ("seq", tuple(_t7_norm_arg(x, depth + 1) for x in obj))
+    return ("obj", type(obj).__name__, id(obj))
+
+def _t7_cmd_mtimes(cmd):
+    sig = []
+    for part in cmd:
+        sp = str(part)
+        if len(sp) < 260 and ("." in sp or "/" in sp or "\\" in sp):
+            try:
+                p = _t7_Path(sp)
+                if p.exists() and p.is_file():
+                    sig.append((sp, int(p.stat().st_mtime), p.stat().st_size))
+            except Exception:
+                pass
+    return tuple(sig)
+
+# A. Cache an toan cho subprocess.run (ffprobe, phan tich audio/climax, cat nhac nghe thu da ton tai)
+if not getattr(_t7_sp.run, "_t7_ultra_patched", False):
+    _orig_t7_sp_run = _t7_sp.run
+
+    def _t7_fast_sp_run(cmd, *args, **kwargs):
+        t0 = _t7_tm.perf_counter()
+        try:
+            if isinstance(cmd, (list, tuple)) and len(cmd) >= 2:
                 exe = str(cmd[0]).lower()
-                # Neu la lenh ffmpeg cat nhac nghe thu (-ss ... -t ...) ra file _out_play da ton tai -> bo qua chay lai!
-                if exe.endswith("ffmpeg") and "-ss" in cmd and "-t" in cmd:
-                    out_arg = str(cmd[-1])
-                    out_p = _InstPath(out_arg)
-                    if out_p.suffix.lower() in (".mp3", ".wav", ".m4a") and out_p.exists() and out_p.stat().st_size > 2048:
-                        class _DummyCompleted:
-                            returncode = 0
-                            stdout = b""
-                            stderr = b""
-                        return _DummyCompleted()
-                if exe.endswith("ffprobe"):
-                    key = tuple(str(x) for x in cmd)
-                    now = _tm_inst.time()
-                    hit = _memo_sp_inst.get(key)
-                    if hit and (now - hit[0]) < 600:
+                cmd_t = tuple(str(x) for x in cmd)
+                joined = " ".join(cmd_t).lower()
+
+                # 1. Cache ffprobe (600s)
+                if exe.endswith("ffprobe") or exe.endswith("ffprobe.exe"):
+                    key = ("ffprobe", cmd_t, _t7_cmd_mtimes(cmd_t))
+                    hit = _t7_store["sp"].get(key)
+                    if hit and (_t7_tm.time() - hit[0]) < 600:
+                        _t7_rec("ffprobe (cache)", (_t7_tm.perf_counter() - t0) * 1000, True)
                         return hit[1]
-                    res = _orig_sp_run_inst(cmd, *args, **kwargs)
-                    _memo_sp_inst[key] = (now, res)
+                    res = _orig_t7_sp_run(cmd, *args, **kwargs)
+                    _t7_store["sp"][key] = (_t7_tm.time(), res)
+                    _t7_rec("ffprobe", (_t7_tm.perf_counter() - t0) * 1000, False)
                     return res
+
+                # 2. Cache ffmpeg phan tich audio/climax chi doc (-f null / volumedetect / astats / ebur128 / silencedetect)
+                if exe.endswith("ffmpeg") or exe.endswith("ffmpeg.exe"):
+                    is_readonly_probe = (
+                        ("-f" in cmd_t and "null" in cmd_t)
+                        or any(k in joined for k in ("volumedetect", "astats", "ebur128", "silencedetect"))
+                    )
+                    if is_readonly_probe:
+                        key = ("ffmpeg_probe", cmd_t, _t7_cmd_mtimes(cmd_t))
+                        hit = _t7_store["sp"].get(key)
+                        if hit and (_t7_tm.time() - hit[0]) < 600:
+                            _t7_rec("ffmpeg_analyze (cache)", (_t7_tm.perf_counter() - t0) * 1000, True)
+                            return hit[1]
+                        res = _orig_t7_sp_run(cmd, *args, **kwargs)
+                        _t7_store["sp"][key] = (_t7_tm.time(), res)
+                        _t7_rec("ffmpeg_analyze", (_t7_tm.perf_counter() - t0) * 1000, False)
+                        return res
+
+                    # 3. Bo qua cat nhac nghe thu neu file .mp3/.wav/.m4a dich da ton tai & moi hon file nguon
+                    if "-ss" in cmd_t and "-t" in cmd_t:
+                        out_p = _t7_Path(cmd_t[-1])
+                        if out_p.suffix.lower() in (".mp3", ".wav", ".m4a") and out_p.exists() and out_p.stat().st_size > 2048:
+                            in_mtimes = [m for _, m, _ in _t7_cmd_mtimes(cmd_t[:-1])]
+                            if not in_mtimes or out_p.stat().st_mtime >= max(in_mtimes):
+                                _t7_rec(f"ffmpeg_trim_skip:{out_p.name}", (_t7_tm.perf_counter() - t0) * 1000, True)
+                                return _t7_sp.CompletedProcess(cmd, 0, stdout=b"", stderr=b"")
         except Exception:
             pass
-        return _orig_sp_run_inst(cmd, *args, **kwargs)
+        res = _orig_t7_sp_run(cmd, *args, **kwargs)
+        lbl = str(cmd[0]) if isinstance(cmd, (list, tuple)) and cmd else "subprocess"
+        _t7_rec(f"sp:{_t7_Path(lbl).name}", (_t7_tm.perf_counter() - t0) * 1000, False)
+        return res
 
-    _sp_inst.run = _fast_sp_run_inst
-# === INSTANT_WIDGET_RERUN_CACHE_END ===
+    _t7_fast_sp_run._t7_ultra_patched = True
+    _t7_sp.run = _t7_fast_sp_run
 
-# === TAB7_FAST_RENDER_PATCH_START ===
-import functools as _ft_t7
-import time as _tm_t7
-
-# Cache ket qua cac lenh ffprobe/ffmpeg doc thoi luong nhac/video de khong chay lai moi lan rerun
-if "_t7_ffprobe_cache_installed" not in globals():
-    _t7_ffprobe_cache_installed = True
-    import subprocess as _sp_t7
-    _orig_sp_run_t7 = _sp_t7.run
-    _sp_run_memo_t7 = {}
-
-    def _cached_sp_run_t7(cmd, *args, **kwargs):
-        try:
-            if isinstance(cmd, (list, tuple)) and len(cmd) > 0 and str(cmd[0]).lower().endswith("ffprobe"):
-                key = tuple(str(x) for x in cmd)
-                now = _tm_t7.time()
-                hit = _sp_run_memo_t7.get(key)
-                if hit and (now - hit[0]) < 300:
-                    return hit[1]
-                res = _orig_sp_run_t7(cmd, *args, **kwargs)
-                _sp_run_memo_t7[key] = (now, res)
-                return res
-        except Exception:
-            pass
-        return _orig_sp_run_t7(cmd, *args, **kwargs)
-
-    _sp_t7.run = _cached_sp_run_t7
-
-# Cache ham render_style_preview_png neu ton tai trong scope
+# B. Cache chi doc (GET, khong stream) cho Facebook Graph API & GitHub API (180s) - KHONG bao gio cache POST/Upload
 try:
-    if "render_style_preview_png" in globals() and callable(render_style_preview_png):
-        _orig_rsp_t7 = render_style_preview_png
-        render_style_preview_png = st.cache_data(ttl=120, show_spinner=False)(_orig_rsp_t7)
+    import requests as _t7_req
+    if not getattr(_t7_req.get, "_t7_ultra_patched", False):
+        _orig_t7_req_get = _t7_req.get
+
+        def _t7_cached_req_get(url, params=None, **kwargs):
+            u_str = str(url or "")
+            is_meta_get = (
+                any(h in u_str for h in ("graph.facebook.com", "api.github.com"))
+                and not kwargs.get("stream", False)
+            )
+            t0 = _t7_tm.perf_counter()
+            if is_meta_get:
+                key = ("req_get", u_str, _t7_norm_arg(params), _t7_norm_arg(kwargs.get("headers")))
+                hit = _t7_store["net"].get(key)
+                if hit and (_t7_tm.time() - hit[0]) < 180:
+                    _t7_rec(f"GET(cache):{u_str[:42]}", (_t7_tm.perf_counter() - t0) * 1000, True)
+                    return hit[1]
+                resp = _orig_t7_req_get(url, params=params, **kwargs)
+                if getattr(resp, "status_code", 0) == 200:
+                    _ = resp.content
+                    _t7_store["net"][key] = (_t7_tm.time(), resp)
+                _t7_rec(f"GET:{u_str[:42]}", (_t7_tm.perf_counter() - t0) * 1000, False)
+                return resp
+            resp = _orig_t7_req_get(url, params=params, **kwargs)
+            _t7_rec(f"GET:{u_str[:42]}", (_t7_tm.perf_counter() - t0) * 1000, False)
+            return resp
+
+        _t7_cached_req_get._t7_ultra_patched = True
+        _t7_req.get = _t7_cached_req_get
 except Exception:
     pass
-# === TAB7_FAST_RENDER_PATCH_END ===
+
+class _T7CachedUrlResp:
+    def __init__(self, data: bytes, status: int, headers):
+        self._buf = _t7_io.BytesIO(data)
+        self.status = status
+        self.headers = headers
+    def read(self, n: int = -1):
+        return self._buf.read(n)
+    def getcode(self):
+        return self.status
+    def info(self):
+        return self.headers
+    def close(self):
+        self._buf.close()
+    def __enter__(self):
+        return self
+    def __exit__(self, *a):
+        self.close()
+        return False
+
+if not getattr(_t7_ureq.urlopen, "_t7_ultra_patched", False):
+    _orig_t7_urlopen = _t7_ureq.urlopen
+
+    def _t7_cached_urlopen(url, data=None, *args, **kwargs):
+        method = "POST" if data is not None else "GET"
+        u_str = str(url.full_url if hasattr(url, "full_url") else url)
+        if hasattr(url, "get_method"):
+            method = str(url.get_method() or method).upper()
+        t0 = _t7_tm.perf_counter()
+        if method == "GET" and any(h in u_str for h in ("graph.facebook.com", "api.github.com")):
+            key = ("urlopen_get", u_str)
+            hit = _t7_store["net"].get(key)
+            if hit and (_t7_tm.time() - hit[0]) < 180:
+                _t7_rec(f"urlopen(cache):{u_str[:40]}", (_t7_tm.perf_counter() - t0) * 1000, True)
+                return _T7CachedUrlResp(hit[1], hit[2], hit[3])
+            with _orig_t7_urlopen(url, data=data, *args, **kwargs) as resp:
+                raw = resp.read()
+                st_code = getattr(resp, "status", 200)
+                hdrs = getattr(resp, "headers", {})
+            if st_code == 200:
+                _t7_store["net"][key] = (_t7_tm.time(), raw, st_code, hdrs)
+            _t7_rec(f"urlopen:{u_str[:40]}", (_t7_tm.perf_counter() - t0) * 1000, False)
+            return _T7CachedUrlResp(raw, st_code, hdrs)
+        resp = _orig_t7_urlopen(url, data=data, *args, **kwargs)
+        _t7_rec(f"urlopen:{method}:{u_str[:36]}", (_t7_tm.perf_counter() - t0) * 1000, False)
+        return resp
+
+    _t7_cached_urlopen._t7_ultra_patched = True
+    _t7_ureq.urlopen = _t7_cached_urlopen
+
+# C. Tu dong boc cache cho cac ham tinh toan nang duoc import (khong chua st.*)
+def _t7_wrap_heavy_callables(ns: dict):
+    allow_kw = (
+        "render_style_preview", "preview_png", "climax", "peak", "waveform",
+        "duration", "probe", "list_bgm", "scan_bgm", "get_bgm", "list_presets",
+        "load_presets", "get_managed_pages", "fetch_fanpages", "fetch_pages",
+        "list_pages", "verify_fb_token", "check_fb_token", "get_fb_pages",
+    )
+    block_kw = (
+        "ui", "panel", "widget", "selector", "sidebar", "upload", "publish",
+        "post_", "save_", "write_", "delete_", "render_bgm", "render_quick",
+        "sync_", "export", "build_video", "create_video", "remix",
+    )
+    for name, fn in list(ns.items()):
+        if not callable(fn) or isinstance(fn, type) or getattr(fn, "_t7_fn_memo", False):
+            continue
+        low = name.lower()
+        if not any(k in low for k in allow_kw) or any(b in low for b in block_kw):
+            continue
+        try:
+            src = _t7_insp.getsource(fn)
+            if "st." in src or "streamlit" in src:
+                continue
+        except Exception:
+            pass
+
+        def _make_wrapper(_fn, _nm):
+            def _wrapped(*a, **kw):
+                t0 = _t7_tm.perf_counter()
+                key = (_nm, _t7_norm_arg(a), _t7_norm_arg(kw))
+                hit = _t7_store["fn"].get(key)
+                if hit and (_t7_tm.time() - hit[0]) < 300:
+                    _t7_rec(f"fn(cache):{_nm}", (_t7_tm.perf_counter() - t0) * 1000, True)
+                    return hit[1]
+                out = _fn(*a, **kw)
+                _t7_store["fn"][key] = (_t7_tm.time(), out)
+                _t7_rec(f"fn:{_nm}", (_t7_tm.perf_counter() - t0) * 1000, False)
+                return out
+            _wrapped._t7_fn_memo = True
+            return _wrapped
+
+        ns[name] = _make_wrapper(fn, name)
+# === TAB7_ULTRA_PERF_ENGINE_END ===
 
 # === HIDE_FIRST_SIDEBAR_HOME_START ===
 try:
@@ -534,6 +703,13 @@ with st.sidebar:
         _user_fs = st.text_input("Freesound API Key riêng", value="", type="password", key="p7_user_fs").strip()
     gem_key = _user_gem or _srv_gem
     fs_key = _user_fs or _srv_fs
+
+# === TAB7_ULTRA_PERF_WRAP_CALL_START ===
+try:
+    _t7_wrap_heavy_callables(globals())
+except Exception:
+    pass
+# === TAB7_ULTRA_PERF_WRAP_CALL_END ===
 
 st.title("📲 Auto Remix & Đăng Facebook Reels + Gắn Link")
 
@@ -2225,3 +2401,23 @@ try:
             st.caption("Chưa có file video .mp4 mới trên máy chủ.")
 except Exception:
     pass
+
+# === TAB7_ULTRA_PERF_FOOTER_START ===
+try:
+    _t7_total_ms = (_t7_tm.perf_counter() - _t7_page_t0) * 1000.0
+    with st.expander(f"⚡ Hiệu năng Tab 7 ({_t7_total_ms:.0f} ms / lượt tải)", expanded=False):
+        if st.button("🔄 Làm mới bộ đệm mạng & xem trước (Facebook / Preview)", key="btn_t7_clear_perf_cache"):
+            _t7_store["net"].clear()
+            _t7_store["fn"].clear()
+            _t7_store["sp"].clear()
+            st.rerun()
+        _top_slow = sorted(_t7_run_timings, key=lambda x: x[0], reverse=True)[:10]
+        if _top_slow:
+            st.caption("Top tác vụ chạy trong lượt này (ms):")
+            st.code("\n".join(f"{ms:7.1f} ms | {'[CACHE]' if c else '[RUN]  '} | {lb}" for ms, lb, c in _top_slow))
+        else:
+            st.caption("Không có tác vụ nền nặng nào chạy trong lượt này.")
+except Exception:
+    pass
+# === TAB7_ULTRA_PERF_FOOTER_END ===
+
