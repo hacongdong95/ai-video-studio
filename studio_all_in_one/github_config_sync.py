@@ -106,3 +106,82 @@ def push_configs_to_github_api(github_token: str, repo: str = "hacongdong95/ai-v
             return {"ok": resp.status in (200, 201)}
     except Exception as e:
         return {"ok": False, "error": str(e)}
+
+# _HYDRATE_ST_SECRETS_
+def hydrate_from_st_secrets():
+    """Do toan bo gia tri tu Streamlit Cloud Secrets (st.secrets) vao os.environ, .env va file JSON cau hinh."""
+    try:
+        import streamlit as st
+        sec = dict(st.secrets)
+    except Exception:
+        return False
+
+    if not sec:
+        return False
+
+    flat = {}
+    for k, v in sec.items():
+        if isinstance(v, (str, int, float, bool)):
+            flat[str(k)] = str(v).strip()
+        elif isinstance(v, dict):
+            for sk, sv in v.items():
+                if isinstance(sv, (str, int, float, bool)):
+                    flat[f"{k}_{sk}"] = str(sv).strip()
+                    if str(sk) not in flat:
+                        flat[str(sk)] = str(sv).strip()
+
+    # Anh xa cac ten bien dong nghia (viet hoa / viet thuong)
+    aliases = {
+        "GEMINI_API_KEY": ["gemini_api_key", "GOOGLE_API_KEY", "google_api_key", "API_KEY"],
+        "FB_PAGE_ID": ["fb_page_id", "PAGE_ID", "page_id", "DEFAULT_PAGE_ID"],
+        "FB_PAGE_ACCESS_TOKEN": ["fb_page_access_token", "PAGE_ACCESS_TOKEN", "page_access_token", "FB_TOKEN", "fb_token"],
+        "FREESOUND_API_KEY": ["freesound_api_key"],
+    }
+    for canonical, alts in aliases.items():
+        val = flat.get(canonical)
+        if not val:
+            for a in alts:
+                if flat.get(a):
+                    val = flat[a]
+                    break
+        if val:
+            flat[canonical] = val
+            flat[canonical.lower()] = val
+
+    for k, v in flat.items():
+        if v:
+            os.environ[k] = v
+
+    # Ghi ra .env neu thieu de cac module doc dotenv nhan ngay
+    env_lines = [f'{k}="{v}"' for k, v in flat.items() if k.isupper() and v]
+    if env_lines:
+        Path(".env").write_text("\n".join(env_lines) + "\n", encoding="utf-8")
+
+    # Khoi tao lai fb_page_token.json neu co trong st.secrets
+    if flat.get("FB_PAGE_ID") and flat.get("FB_PAGE_ACCESS_TOKEN"):
+        fb_obj = {
+            "page_id": flat["FB_PAGE_ID"],
+            "page_access_token": flat["FB_PAGE_ACCESS_TOKEN"],
+        }
+        for target_json in [
+            Path("studio_all_in_one/fb_page_token.json"),
+            Path("config/fb_page_token.json"),
+        ]:
+            target_json.parent.mkdir(parents=True, exist_ok=True)
+            target_json.write_text(json.dumps(fb_obj, ensure_ascii=False, indent=2), encoding="utf-8")
+
+    # Khoi tao lai file cau hinh admin chung neu ton tai thu muc config/data
+    admin_obj = {k.lower(): v for k, v in flat.items() if v}
+    for cfg_cand in [
+        Path("config/admin_config.json"),
+        Path("studio_all_in_one/admin_config.json"),
+    ]:
+        if cfg_cand.exists():
+            try:
+                cur_j = json.loads(cfg_cand.read_text(encoding="utf-8"))
+                if isinstance(cur_j, dict):
+                    cur_j.update(admin_obj)
+                    cfg_cand.write_text(json.dumps(cur_j, ensure_ascii=False, indent=2), encoding="utf-8")
+            except Exception:
+                pass
+    return True

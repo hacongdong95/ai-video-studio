@@ -25,6 +25,12 @@ from datetime import datetime
 from pathlib import Path
 
 import streamlit as st
+# _HYDRATE_SECRETS_HOOK_
+try:
+    from studio_all_in_one.github_config_sync import hydrate_from_st_secrets as _hsec
+    _hsec()
+except Exception:
+    pass
 # _AUTO_RESTORE_GDRIVE_CFG_
 try:
     import streamlit as _st_cfg
