@@ -34,10 +34,26 @@ import os as _mc_os
 from pathlib import Path as _McPath
 from studio_all_in_one.product_namer import extract_product_label_and_stem as _extract_prod_pair
 
+@st.cache_resource(show_spinner=False)
+def _cached_brand_logo_bytes(path_str: str) -> bytes:
+    p = _McPath(path_str)
+    return p.read_bytes() if p.exists() else b""
+
 def _master_prod_stem() -> str:
+    # Chi goi Gemini 1 lan duy nhat khi noi dung kich ban/ten san pham thay doi, con lai tra ve tuc thi (<1ms)
+    sig_parts = []
+    for k in ("product_name", "fb7_product_name", "fb7_script", "fb7_caption", "fb7_hook"):
+        v = st.session_state.get(k)
+        if isinstance(v, str) and v.strip():
+            sig_parts.append(f"{k}={v.strip()[:120]}")
+    sig = "|".join(sig_parts)
+    if st.session_state.get("_cached_fb7_stem_sig") == sig and st.session_state.get("_cached_fb7_stem_val"):
+        return st.session_state["_cached_fb7_stem_val"]
     lbl, stem = _extract_prod_pair()
     st.session_state["product_name"] = lbl
     st.session_state["fb7_product_name"] = lbl
+    st.session_state["_cached_fb7_stem_sig"] = sig
+    st.session_state["_cached_fb7_stem_val"] = stem
     return stem
 
 @st.cache_data(ttl=180, show_spinner=False)
@@ -58,7 +74,7 @@ def _cached_media_scan(dir_str: str, exts: tuple[str, ...]) -> list[str]:
 try:
     _lg_p = _McPath(__file__).resolve().parent.parent / "studio_all_in_one" / "brand_logo_sudo_clean.png"
     if _lg_p.exists():
-        st.session_state["fb7_wm_logo_saved_bytes"] = _lg_p.read_bytes()
+        st.session_state["fb7_wm_logo_saved_bytes"] = _cached_brand_logo_bytes(str(_lg_p))
     st.session_state["fb7_wm_type"] = "Ảnh Logo"
     st.session_state["fb7_wm_text"] = ""
     st.session_state["fb7_wm_marquee"] = False
@@ -460,7 +476,7 @@ try:
     from pathlib import Path as _LogoInitPath
     _def_logo_p = _LogoInitPath(__file__).resolve().parent.parent / "studio_all_in_one" / "brand_logo_sudo_clean.png"
     if _def_logo_p.exists() and _def_logo_p.stat().st_size > 100:
-        st.session_state["fb7_wm_logo_saved_bytes"] = _def_logo_p.read_bytes()
+        st.session_state["fb7_wm_logo_saved_bytes"] = _cached_brand_logo_bytes(str(_def_logo_p))
         st.session_state["fb7_wm_text"] = ""
         if not st.session_state.get("fb7_wm_br_initialized"):
             st.session_state["fb7_wm_br_initialized"] = True
@@ -582,9 +598,9 @@ def _apply_preset_fb7(data: dict) -> None:
     st.session_state["fb7_chunk_sub"] = bool(d.get("chunk_sub", True))
     st.session_state["fb7_words_per_chunk"] = max(3, min(9, int(d.get("words_per_chunk", 5))))
 
-    st.session_state["fb7_wm_type"] = _safe_choice(d["wm_type"], WM_TYPES)
+    st.session_state["fb7_wm_type"] = "Ảnh Logo"  # [LOCK] Khong cho preset cu tat logo
     st.session_state["fb7_wm_mode"] = _safe_choice(d["wm_mode"], WM_MODES)
-    st.session_state["fb7_wm_text"] = str(d["wm_text"])
+    st.session_state["fb7_wm_text"] = ""  # [LOCK] Tat chu chay watermark
     st.session_state["fb7_wm_font_sz"] = max(14, min(64, int(d["wm_font_sz"])))
     st.session_state["fb7_wm_color"] = str(d["wm_color"])
     st.session_state["fb7_wm_stroke"] = max(0, min(4, int(d["wm_stroke"])))
@@ -595,8 +611,11 @@ def _apply_preset_fb7(data: dict) -> None:
     st.session_state["fb7_wm_margin"] = max(8, min(100, int(d["wm_margin"])))
     st.session_state["fb7_wm_x_pct"] = max(0, min(100, int(d["wm_x_pct"])))
     st.session_state["fb7_wm_y_pct"] = max(0, min(100, int(d["wm_y_pct"])))
-    st.session_state["fb7_wm_logo_saved_bytes"] = decode_logo_bytes(str(d.get("wm_logo_b64") or ""))
-
+    _dec_lg = decode_logo_bytes(str(d.get("wm_logo_b64") or ""))
+    if _dec_lg:
+        st.session_state["fb7_wm_logo_saved_bytes"] = _dec_lg
+    else:
+        st.session_state["fb7_wm_logo_saved_bytes"] = _cached_brand_logo_bytes(str(_McPath(__file__).resolve().parent.parent / "studio_all_in_one" / "brand_logo_sudo_clean.png"))
     st.session_state["fb7_reframe_mode"] = _safe_choice(d["reframe_mode"], REFRAME_MODES)
     st.session_state["fb7_fade_sec"] = max(0.0, min(0.5, float(d["fade_sec"])))
     st.session_state["fb7_mirror"] = bool(d.get("mirror", False))
@@ -732,7 +751,12 @@ if not st.session_state.get("fb7_state_inited", False):
     st.session_state["fb7_state_inited"] = True
 
 ensure_draft_watcher_running()
-_auto_flushed_logs = check_and_flush_published_drafts()
+import time as _dr_tm
+if (_dr_tm.time() - float(st.session_state.get("_fb7_last_draft_poll_ts", 0.0))) >= 90.0:
+    st.session_state["_fb7_last_draft_poll_ts"] = _dr_tm.time()
+    _auto_flushed_logs = check_and_flush_published_drafts()
+else:
+    _auto_flushed_logs = []
 for _lg in _auto_flushed_logs:
     st.toast(_lg, icon="💬")
 
@@ -2302,7 +2326,10 @@ except Exception:
 # === TAB7_BG_GDRIVE_TRIGGER_START ===
 try:
     from studio_all_in_one.gdrive_sync import scan_and_enqueue_recent_tab_video as _bg_scan_tab7
-    _bg_scan_tab7("tab7", only_recent_sec=900)
+    import time as _gd_tm
+    if (_gd_tm.time() - float(st.session_state.get("_fb7_last_gd_scan_ts", 0.0))) >= 60.0:
+        st.session_state["_fb7_last_gd_scan_ts"] = _gd_tm.time()
+        _bg_scan_tab7(tab_key="tab2", only_recent_sec=1800)
 except Exception:
     pass
 st.caption("⚡ Video mới xuất sẽ tự động đồng bộ ngầm lên Google Drive — xem lại video thành quả & quản lý Drive tại **Tab 5 (Admin Cấu Hình)**.")

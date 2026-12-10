@@ -1210,9 +1210,8 @@ def scan_and_enqueue_recent_tab_video(tab_key: str = "tab2", only_recent_sec: in
                     if e.name.lower().startswith(("dy_src_", "raw_", "input_", "upload_")):
                         continue
                     ep = _MgPath(e.path)
-                    ot, _ = _mg_route_tab("", ep)
-                    if ot != norm_tab:
-                        continue
+                    # Tin tuong tab_key duoc truyen vao thay vi loai bo file da doi ten theo san pham
+                    pass
                     st_e = e.stat()
                     if st_e.st_size >= 50_000 and (now - st_e.st_mtime) <= only_recent_sec and st_e.st_mtime > newest_m:
                         newest_m, newest_p = st_e.st_mtime, ep
