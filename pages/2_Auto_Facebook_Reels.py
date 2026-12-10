@@ -43,6 +43,35 @@ def _cached_brand_logo_bytes(path_str: str) -> bytes:
         pass
     return b""
 # === SAFE_LOGO_CACHE_HELPER_END ===
+
+# === RESTORED_MASTER_HELPERS_START ===
+def _master_prod_stem() -> str:
+    import re as _re_ms, unicodedata as _ud_ms
+    from datetime import datetime as _dt_ms
+    raw = ""
+    try:
+        for ai_k in ("fb7_ai_data", "remix_ai_data"):
+            obj = st.session_state.get(ai_k)
+            if isinstance(obj, dict):
+                raw = str(obj.get("product_name") or obj.get("title") or "").strip()
+                if raw:
+                    break
+        if not raw:
+            for k in ("fb7_hook_title", "rmx_hook_title", "fb7_prod_brief", "rmx_prod_brief_input"):
+                v = str(st.session_state.get(k) or "").strip()
+                if v:
+                    raw = v
+                    break
+    except Exception:
+        pass
+    if not raw:
+        return f"video_reels_{_dt_ms.now().strftime('%Y%m%d_%H%M')}"
+    s = raw.replace("đ", "d").replace("Đ", "D")
+    s = _ud_ms.normalize("NFKD", s).encode("ascii", "ignore").decode("ascii")
+    s = _re_ms.sub(r"[^a-zA-Z0-9]+", "_", s).strip("_")
+    return (s[:42].strip("_") or "video_reels") + "_" + _dt_ms.now().strftime("%H%M")
+# === RESTORED_MASTER_HELPERS_END ===
+
 # === TAB2_ANTI_LAG_TURBO_START ===
 import os as _t2_os
 from pathlib import Path as _t2_Path
