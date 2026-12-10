@@ -1702,7 +1702,7 @@ try:
     with st.expander("☁️ Đồng bộ Google Drive (02_Videos_Remix_Tab6)", expanded=False):
         from pathlib import Path as _GdPath
         from studio_all_in_one.gdrive_sync import upload_video_to_gdrive as _up_tab_gd
-        _scan_dirs = [_GdPath("output"), _GdPath("outputs"), _GdPath("fb_reels_out"), _GdPath("shared_videos")]
+        _scan_dirs = [_GdPath("output"), _GdPath("outputs"), _GdPath("fb_reels_out"), _GdPath("shared_videos"), _GdPath("studio_all_in_one/output"), _GdPath("studio_all_in_one/outputs"), _GdPath("data/output"), _GdPath("uploads_video")]
         _mp4s = []
         for _sd in _scan_dirs:
             if _sd.exists():

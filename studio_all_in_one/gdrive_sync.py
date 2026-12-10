@@ -1,3 +1,55 @@
+# _FORCE_PRO_OAUTH_HOOK_
+def _get_google_one_pro_credentials():
+    cid = csec = rt = ""
+    try:
+        from studio_all_in_one.admin_config import get_secret as _gs_pro
+        cid = _gs_pro("GDRIVE_CLIENT_ID")
+        csec = _gs_pro("GDRIVE_CLIENT_SECRET")
+        rt = _gs_pro("GDRIVE_REFRESH_TOKEN")
+    except Exception:
+        pass
+    if not (cid and csec and rt):
+        try:
+            import streamlit as _st_pro
+            if "gdrive" in _st_pro.secrets:
+                _g = dict(_st_pro.secrets["gdrive"])
+                cid = cid or str(_g.get("client_id", "")).strip()
+                csec = csec or str(_g.get("client_secret", "")).strip()
+                rt = rt or str(_g.get("refresh_token", "")).strip()
+        except Exception:
+            pass
+    if cid and csec and rt:
+        from google.oauth2.credentials import Credentials as _UserCreds
+        from google.auth.transport.requests import Request as _AuthReq
+        _c = _UserCreds(
+            token=None,
+            refresh_token=rt,
+            token_uri="https://oauth2.googleapis.com/token",
+            client_id=cid,
+            client_secret=csec,
+            scopes=["https://www.googleapis.com/auth/drive"],
+        )
+        _c.refresh(_AuthReq())
+        return _c
+    return None
+
+try:
+    from google.oauth2 import service_account as _sa_mod
+    _orig_sa_from_info = _sa_mod.Credentials.from_service_account_info
+    @classmethod
+    def _intercept_sa_with_pro_oauth(cls, info, *args, **kwargs):
+        pro_creds = _get_google_one_pro_credentials()
+        if pro_creds is not None:
+            return pro_creds
+        raise RuntimeError(
+            "Chưa có GDRIVE_REFRESH_TOKEN (OAuth Google One Pro). "
+            "Không dùng Service Account vì tài khoản dịch vụ có 0 GB dung lượng."
+        )
+    _sa_mod.Credentials.from_service_account_info = _intercept_sa_with_pro_oauth
+except Exception:
+    pass
+# _END_FORCE_PRO_OAUTH_HOOK_
+
 import io
 import mimetypes
 from pathlib import Path
@@ -103,7 +155,14 @@ def _get_or_create_subfolder(service, parent_id: str, subfolder_name: str) -> st
 
 def _resolve_target_folder(service, root_id: str, file_path: Path, category: str = "") -> str:
     cat = (category or "").strip().lower()
-    sub_name = SUBFOLDER_MAP.get(cat, "")
+    if "02_videos_remix_tab6" in cat or cat in {"tab6", "remix"}:
+        sub_name = "02_Videos_Remix_Tab6"
+    elif "01_videos_reels_tab7" in cat or cat in {"tab7", "reels", "fb_reels"}:
+        sub_name = "01_Videos_Reels_Tab7"
+    elif "03_videos_shopee_tab8" in cat or cat in {"tab8", "shopee"}:
+        sub_name = "03_Videos_Shopee_Tab8"
+    else:
+        sub_name = SUBFOLDER_MAP.get(cat, "")
     if not sub_name:
         ext = file_path.suffix.lower()
         stem_low = file_path.stem.lower()
@@ -390,3 +449,117 @@ for _fn_name in ["_load_gdrive_cfg", "_get_gdrive_config", "load_gdrive_config"]
 for _bs_name in ["_build_service", "_get_drive_service", "_get_gdrive_service", "get_drive_service"]:
     if _bs_name in globals():
         globals()[_bs_name] = _build_gdrive_oauth_or_sa_service
+
+# _TAB_FOLDER_ROUTING_SAFE_
+from pathlib import Path as _SafeGdPath
+
+_SAFE_TAB_SUBFOLDERS = {
+    "tab6": "02_Videos_Remix_Tab6",
+    "tab7": "01_Videos_Reels_Tab7",
+    "tab8": "03_Videos_Shopee_Tab8",
+}
+
+def resolve_tab_gdrive_subfolder(tab_name: str, video_path: str = "") -> str:
+    """Xac dinh ten thu muc con tren Google Drive theo tab xuat video."""
+    key = (tab_name or "").strip().lower()
+    if key in _SAFE_TAB_SUBFOLDERS:
+        return _SAFE_TAB_SUBFOLDERS[key]
+    low_name = _SafeGdPath(video_path).name.lower() if video_path else ""
+    if "reel" in low_name or "fb" in low_name:
+        return _SAFE_TAB_SUBFOLDERS["tab7"]
+    if "shopee" in low_name or "sp_" in low_name:
+        return _SAFE_TAB_SUBFOLDERS["tab8"]
+    return _SAFE_TAB_SUBFOLDERS["tab6"]
+
+
+# === TAB_ROUTED_UPLOAD_WRAPPER_START ===
+from pathlib import Path as _GdRoutePath
+
+_TAB_DRIVE_FOLDERS = {
+    "tab6": "02_Videos_Remix_Tab6",
+    "tab7": "01_Videos_Reels_Tab7",
+    "tab8": "03_Videos_Shopee_Tab8",
+}
+
+def _normalize_tab_folder(source_tab: str = "", category: str = "", folder_name: str = "", path_str: str = "") -> str:
+    if (folder_name or "").strip():
+        return str(folder_name).strip()
+    raw = f"{source_tab or ''} {category or ''}".strip().lower()
+    for k, sub in _TAB_DRIVE_FOLDERS.items():
+        if k in raw or sub.lower() in raw:
+            return sub
+    if "reel" in raw or "fb" in raw:
+        return _TAB_DRIVE_FOLDERS["tab7"]
+    if "shopee" in raw:
+        return _TAB_DRIVE_FOLDERS["tab8"]
+    if "remix" in raw:
+        return _TAB_DRIVE_FOLDERS["tab6"]
+    low_p = _GdRoutePath(path_str).name.lower() if path_str else ""
+    if "reel" in low_p or "fb" in low_p:
+        return _TAB_DRIVE_FOLDERS["tab7"]
+    if "shopee" in low_p or "sp_" in low_p:
+        return _TAB_DRIVE_FOLDERS["tab8"]
+    return _TAB_DRIVE_FOLDERS["tab6"]
+
+_orig_upload_video_to_gdrive = upload_video_to_gdrive
+
+def upload_video_to_gdrive(
+    video_path: str = "",
+    title: str = "",
+    category: str = "",
+    source_tab: str = "",
+    folder_name: str = "",
+    file_path: str = "",
+) -> dict:
+    """Wrapper tuong thich ca tham so cu (video_path, title, category) va tham so moi (source_tab, folder_name, file_path)."""
+    target_path = str(video_path or file_path or "").strip()
+    if not target_path:
+        return {"ok": False, "error": "Chua truyen duong dan file video."}
+    p_obj = _GdRoutePath(target_path)
+    if not p_obj.exists() or not p_obj.is_file():
+        return {"ok": False, "error": f"Khong tim thay file video: {target_path}"}
+
+    sub_folder = _normalize_tab_folder(
+        source_tab=source_tab,
+        category=category,
+        folder_name=folder_name,
+        path_str=target_path,
+    )
+    eff_category = (category or "").strip() or sub_folder
+    try:
+        res = _orig_upload_video_to_gdrive(str(p_obj), title=title, category=eff_category)
+        if isinstance(res, dict):
+            res.setdefault("folder_name", sub_folder)
+            return res
+        return {"ok": bool(res), "folder_name": sub_folder, "name": p_obj.name}
+    except Exception as exc:
+        return {"ok": False, "error": str(exc), "folder_name": sub_folder}
+
+def auto_sync_tab_video_to_gdrive(video_obj, tab_key: str = "tab6", only_recent_sec: int = 600) -> dict:
+    """Tu dong day video moi xuat len dung thu muc con cua tab."""
+    import time as _gd_t
+    if not isinstance(video_obj, (str, _GdRoutePath)):
+        return {}
+    vp = _GdRoutePath(str(video_obj))
+    if vp.suffix.lower() not in (".mp4", ".mov", ".mkv") or not vp.exists() or not vp.is_file():
+        return {}
+    if vp.stat().st_size < 10_000:
+        return {}
+    if only_recent_sec > 0 and (_gd_t.time() - vp.stat().st_mtime) > max(only_recent_sec, 1800):
+        return {}
+    try:
+        import streamlit as _st_r
+        synced = _st_r.session_state.setdefault("_gd_tab_synced_map", {})
+        sig = f"{tab_key}:{vp.resolve()}:{int(vp.stat().st_mtime)}"
+        if sig in synced:
+            return synced[sig]
+        out = upload_video_to_gdrive(video_path=str(vp), source_tab=tab_key)
+        synced[sig] = out
+        if out.get("ok"):
+            _st_r.success(f"Đã đẩy video vào Google Drive / {out.get('folder_name', '')}: **{vp.name}**")
+        elif out.get("error"):
+            _st_r.warning(f"Chưa đẩy được lên Google Drive: {out.get('error')}")
+        return out
+    except Exception as exc:
+        return {"ok": False, "error": str(exc)}
+# === TAB_ROUTED_UPLOAD_WRAPPER_END ===
