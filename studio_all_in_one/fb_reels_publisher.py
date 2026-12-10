@@ -1083,3 +1083,11 @@ def ensure_draft_watcher_running() -> None:
 
     t = threading.Thread(target=_watcher_loop, name="fb-draft-cmt-watcher", daemon=True)
     t.start()
+
+# _FB_DEEP_SECRET_PATCH_
+try:
+    from studio_all_in_one.admin_config import _read_base_secret as _ac_read_secret
+    def _get_secret(key: str) -> str:
+        return _ac_read_secret(key)
+except Exception:
+    pass

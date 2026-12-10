@@ -26,13 +26,43 @@ MANAGED_KEYS = [
 ]
 
 
-def _read_base_secret(key_name: str) -> str:
-    env_val = (os.environ.get(key_name) or "").strip()
-    if env_val:
-        return env_val
+def _lookup_st_secrets_any_depth(obj, target_upper: str) -> str:
     try:
-        if key_name in st.secrets:
-            return str(st.secrets[key_name]).strip()
+        items = obj.items()
+    except Exception:
+        return ""
+    for k, v in items:
+        ks = str(k).strip().upper()
+        if isinstance(v, (str, int, float, bool)):
+            if ks == target_upper and str(v).strip():
+                return str(v).strip()
+        else:
+            found = _lookup_st_secrets_any_depth(v, target_upper)
+            if found:
+                return found
+    return ""
+
+
+def _read_base_secret(key_name: str) -> str:
+    ku = key_name.strip().upper()
+    aliases = {
+        "GEMINI_API_KEY": ["GEMINI_API_KEY", "GOOGLE_API_KEY", "GEMINI_KEY"],
+        "FB_PAGE_ID": ["FB_PAGE_ID", "PAGE_ID", "DEFAULT_PAGE_ID"],
+        "FB_PAGE_ACCESS_TOKEN": ["FB_PAGE_ACCESS_TOKEN", "PAGE_ACCESS_TOKEN", "FB_TOKEN"],
+        "GITHUB_PRESET_TOKEN": ["GITHUB_PRESET_TOKEN", "GITHUB_TOKEN", "GH_TOKEN"],
+    }.get(ku, [ku])
+
+    for cand in aliases:
+        env_val = (os.environ.get(cand) or os.environ.get(cand.lower()) or "").strip()
+        if env_val:
+            return env_val
+    try:
+        for cand in aliases:
+            if cand in st.secrets and str(st.secrets[cand]).strip():
+                return str(st.secrets[cand]).strip()
+            found = _lookup_st_secrets_any_depth(st.secrets, cand)
+            if found:
+                return found
     except Exception:
         pass
     return ""
@@ -40,7 +70,7 @@ def _read_base_secret(key_name: str) -> str:
 
 def _gh_vault_cfg() -> tuple[str, str, str]:
     tok = _read_base_secret("GITHUB_PRESET_TOKEN")
-    repo = _read_base_secret("GITHUB_PRESET_REPO")
+    repo = _read_base_secret("GITHUB_PRESET_REPO") or "hacongdong95/ai-video-studio"
     branch = _read_base_secret("GITHUB_PRESET_BRANCH") or "main"
     return tok, repo, branch
 
