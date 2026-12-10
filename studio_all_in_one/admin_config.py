@@ -11,6 +11,7 @@ import streamlit as st
 ROOT_DIR = Path(__file__).resolve().parent.parent
 RUNTIME_FILE = Path(__file__).resolve().parent / ".runtime_secrets.json"
 GIT_VAULT_DAT = ROOT_DIR / "presets" / "runtime_secrets.dat"
+GIT_VAULT_BACKUP = ROOT_DIR / "presets" / "BACKUP_CONFIG_DO_NOT_DELETE.dat"
 GIT_VAULT_JSON = ROOT_DIR / "presets" / ".runtime_secrets_vault.json"
 _GH_SECRETS_PATH = "presets/runtime_secrets.dat"
 _LOCK = threading.Lock()
@@ -58,6 +59,11 @@ def decode_git_vault(text: str) -> dict[str, str]:
 
 def _load_git_vault() -> dict[str, str]:
     merged: dict[str, str] = {}
+    if GIT_VAULT_BACKUP.exists():
+        try:
+            merged.update(decode_git_vault(GIT_VAULT_BACKUP.read_text(encoding="utf-8")))
+        except Exception:
+            pass
     for jf in (GIT_VAULT_JSON, RUNTIME_FILE):
         if jf.exists():
             try:
