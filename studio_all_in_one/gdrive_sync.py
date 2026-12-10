@@ -1180,3 +1180,16 @@ def scan_and_enqueue_recent_tab_video(tab_key: str = "tab2", only_recent_sec: in
         return enqueue_background_gdrive_sync(str(newest_p), tab_key=norm_tab, only_recent_sec=only_recent_sec)
     return {}
 # === STRICT_TAB_DRIVE_ROUTING_END ===
+
+
+# === DOUYIN_TAB4_DRIVE_ROUTE_START ===
+if "_resolve_strict_tab_folder" in globals():
+    _orig_resolve_tab_for_dy = _resolve_strict_tab_folder
+
+    def _resolve_strict_tab_folder(source_tab: str, vp):
+        t_low = str(source_tab or "").strip().lower()
+        f_low = f"{t_low} {str(vp).lower()}"
+        if "tab4" in t_low or "douyin" in f_low:
+            return "tab4", "04_Douyin_Viet_Hoa"
+        return _orig_resolve_tab_for_dy(source_tab, vp)
+# === DOUYIN_TAB4_DRIVE_ROUTE_END ===

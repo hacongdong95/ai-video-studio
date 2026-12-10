@@ -29,6 +29,26 @@ from urllib.parse import quote
 import streamlit as st
 
 
+# === TAB2_ANTI_LAG_TURBO_START ===
+import os as _t2_os
+from pathlib import Path as _t2_Path
+
+@st.cache_data(ttl=120, show_spinner=False)
+def _t2_cached_list_files(dir_str: str, exts: tuple[str, ...]) -> list[str]:
+    d = _t2_Path(dir_str)
+    if not d.exists() or not d.is_dir():
+        return []
+    out = []
+    try:
+        with _t2_os.scandir(d) as it:
+            for e in it:
+                if e.is_file() and e.name.lower().endswith(exts):
+                    out.append(str(_t2_Path(e.path)))
+    except Exception:
+        pass
+    return sorted(out)
+# === TAB2_ANTI_LAG_TURBO_END ===
+
 # === TAB7_ULTRA_PERF_ENGINE_START ===
 import hashlib as _t7_hl
 import inspect as _t7_insp
