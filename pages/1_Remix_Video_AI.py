@@ -25,48 +25,6 @@ from pathlib import Path
 from urllib.parse import quote
 
 import streamlit as st
-# === MASTER_CORE_LOCK_RMX_START ===
-import os as _mc_os
-from pathlib import Path as _McPath
-from studio_all_in_one.product_namer import extract_product_label_and_stem as _extract_prod_pair
-
-def _master_prod_stem() -> str:
-    lbl, stem = _extract_prod_pair()
-    st.session_state["product_name"] = lbl
-    st.session_state["rmx_product_name"] = lbl
-    return stem
-
-@st.cache_data(ttl=180, show_spinner=False)
-def _cached_media_scan(dir_str: str, exts: tuple[str, ...]) -> list[str]:
-    d = _McPath(dir_str)
-    if not d.exists() or not d.is_dir():
-        return []
-    out = []
-    try:
-        with _mc_os.scandir(d) as it:
-            for e in it:
-                if e.is_file() and e.name.lower().endswith(exts):
-                    out.append(str(_McPath(e.path)))
-    except Exception:
-        pass
-    return sorted(out)
-
-try:
-    _lg_p = _McPath(__file__).resolve().parent.parent / "studio_all_in_one" / "brand_logo_sudo_clean.png"
-    if _lg_p.exists():
-        st.session_state["rmx_wm_logo_saved_bytes"] = _lg_p.read_bytes()
-    st.session_state["rmx_wm_type"] = "Ảnh Logo"
-    st.session_state["rmx_wm_text"] = ""
-    st.session_state["rmx_wm_marquee"] = False
-    st.session_state["rmx_wm_scroll"] = False
-    st.session_state["rmx_wm_pos"] = "Góc dưới phải"
-    st.session_state["rmx_wm_x"] = 96
-    st.session_state["rmx_wm_y"] = 96
-    st.session_state["rmx_wm_logo_w"] = 22
-    st.session_state["rmx_wm_opacity"] = 100
-except Exception:
-    pass
-# === MASTER_CORE_LOCK_RMX_END ===
 
 # === INSTANT_WIDGET_RERUN_CACHE_START ===
 import subprocess as _sp_inst
@@ -213,23 +171,22 @@ st.caption("Tải 1 hoặc nhiều video → AI tự lấy lời thoại cũ vi�
 BGM_SOURCES = ["Không dùng", "Thư mục có sẵn (bgm/)", "Tải file nhạc lên", "Tìm CC0 (Freesound API)"]
 SUB_ALIGNS = ["Giữa", "Trái", "Phải"]
 SUB_ANIMS = ["Tĩnh", "Hiện dần (Fade-in)", "Nhún nhẹ (Pop)"]
-WM_TYPES = ["Tắt", "Chữ (Text)", "Ảnh Logo"]
+WM_TYPES = ["Tắt", "Chữ (Text)", "Ảnh Logo", "Cả 2 (Logo góc dưới phải + Chữ chạy)"]
 
 # === DEFAULT_SUDO_LOGO_INIT_START ===
 try:
     from pathlib import Path as _LogoInitPath
     _def_logo_p = _LogoInitPath(__file__).resolve().parent.parent / "studio_all_in_one" / "brand_logo_sudo_clean.png"
-    if _def_logo_p.exists() and _def_logo_p.stat().st_size > 100:
+    if _def_logo_p.exists() and _def_logo_p.stat().st_size > 100 and not st.session_state.get("rmx_wm_logo_saved_bytes"):
         st.session_state["rmx_wm_logo_saved_bytes"] = _def_logo_p.read_bytes()
-        st.session_state["rmx_wm_text"] = ""
-        if not st.session_state.get("rmx_wm_br_initialized"):
-            st.session_state["rmx_wm_br_initialized"] = True
-            st.session_state["rmx_wm_type"] = "Ảnh Logo"
-            st.session_state["rmx_wm_logo_w"] = 22
-            st.session_state["rmx_wm_pos"] = "Góc dưới phải"
-            st.session_state["rmx_wm_x"] = 96
-            st.session_state["rmx_wm_y"] = 96
-            st.session_state["rmx_wm_opacity"] = 100
+    if not st.session_state.get("rmx_wm_dual_v1_init"):
+        st.session_state["rmx_wm_dual_v1_init"] = True
+        st.session_state["rmx_wm_type"] = "Cả 2 (Logo góc dưới phải + Chữ chạy)"
+        if not str(st.session_state.get("rmx_wm_text") or "").strip():
+            st.session_state["rmx_wm_text"] = "GiaDinhSuDo"
+        st.session_state["rmx_wm_logo_w"] = 10
+        st.session_state["rmx_wm_logo_opacity"] = 35
+        st.session_state["rmx_wm_opacity"] = 65
 except Exception:
     pass
 # === DEFAULT_SUDO_LOGO_INIT_END ===
@@ -440,20 +397,25 @@ def _apply_preset_to_state(data: dict) -> None:
     st.session_state["rmx_chunk_sub"] = bool(d.get("chunk_sub", True))
     st.session_state["rmx_words_per_chunk"] = max(3, min(9, int(d.get("words_per_chunk", 5))))
 
-    st.session_state["rmx_wm_type"] = _safe_choice(d["wm_type"], WM_TYPES)
+    st.session_state["rmx_wm_type"] = _safe_choice(d.get("wm_type"), WM_TYPES, fallback_idx=3)
     st.session_state["rmx_wm_mode"] = _safe_choice(d["wm_mode"], WM_MODES)
-    st.session_state["rmx_wm_text"] = str(d["wm_text"])
+    st.session_state["rmx_wm_text"] = str(d.get("wm_text") or "GiaDinhSuDo")
     st.session_state["rmx_wm_font_sz"] = max(14, min(64, int(d["wm_font_sz"])))
     st.session_state["rmx_wm_color"] = str(d["wm_color"])
     st.session_state["rmx_wm_stroke"] = max(0, min(4, int(d["wm_stroke"])))
     st.session_state["rmx_wm_logo_w"] = max(8, min(55, int(d["wm_logo_w"])))
     st.session_state["rmx_wm_opacity"] = max(10, min(100, int(d["wm_opacity"])))
+    st.session_state["rmx_wm_logo_opacity"] = max(10, min(100, int(d.get("wm_logo_opacity", 35))))
     st.session_state["rmx_wm_speed"] = max(0.3, min(3.0, float(d["wm_speed"])))
     st.session_state["rmx_wm_angle"] = max(-45, min(45, int(d["wm_angle"])))
     st.session_state["rmx_wm_margin"] = max(8, min(100, int(d["wm_margin"])))
     st.session_state["rmx_wm_x_pct"] = max(0, min(100, int(d["wm_x_pct"])))
     st.session_state["rmx_wm_y_pct"] = max(0, min(100, int(d["wm_y_pct"])))
-    st.session_state["rmx_wm_logo_saved_bytes"] = decode_logo_bytes(str(d.get("wm_logo_b64") or ""))
+    _dec_rmx_lg = decode_logo_bytes(str(d.get("wm_logo_b64") or ""))
+    if not _dec_rmx_lg:
+        _fb_rmx_p = Path(__file__).resolve().parent.parent / "studio_all_in_one" / "brand_logo_sudo_clean.png"
+        _dec_rmx_lg = _fb_rmx_p.read_bytes() if _fb_rmx_p.exists() else b""
+    st.session_state["rmx_wm_logo_saved_bytes"] = _dec_rmx_lg
 
     st.session_state["rmx_reframe_mode"] = _safe_choice(d["reframe_mode"], REFRAME_MODES)
     st.session_state["rmx_fade_sec"] = max(0.0, min(0.5, float(d["fade_sec"])))
@@ -518,7 +480,8 @@ def _collect_current_preset(logo_bytes: bytes | None) -> dict:
         "wm_color": str(st.session_state.get("rmx_wm_color", "#FFFFFF")),
         "wm_stroke": int(st.session_state.get("rmx_wm_stroke", 1)),
         "wm_logo_w": int(st.session_state.get("rmx_wm_logo_w", 22)),
-        "wm_opacity": int(st.session_state.get("rmx_wm_opacity", 55)),
+        "wm_opacity": int(st.session_state.get("rmx_wm_opacity", 65)),
+        "wm_logo_opacity": int(st.session_state.get("rmx_wm_logo_opacity", 35)),
         "wm_speed": float(st.session_state.get("rmx_wm_speed", 1.0)),
         "wm_angle": int(st.session_state.get("rmx_wm_angle", 0)),
         "wm_margin": int(st.session_state.get("rmx_wm_margin", 24)),
@@ -1096,34 +1059,73 @@ with t_sub:
 with t_wm:
     wc1, wc2 = st.columns(2)
     wm_type = wc1.selectbox("Loại Watermark", WM_TYPES, key="rmx_wm_type")
-    wm_mode = wc2.selectbox("Kiểu vị trí / chuyển động", WM_MODES, key="rmx_wm_mode")
+    wm_mode = wc2.selectbox("Kiểu vị trí / chuyển động (Chữ chạy)", WM_MODES, key="rmx_wm_mode")
 
     wm_logo_bytes: bytes | None = st.session_state.get("rmx_wm_logo_saved_bytes")
-    if wm_type == "Chữ (Text)":
+    if not wm_logo_bytes:
+        _def_lg_ui = Path(__file__).resolve().parent.parent / "studio_all_in_one" / "brand_logo_sudo_clean.png"
+        if _def_lg_ui.exists():
+            wm_logo_bytes = _def_lg_ui.read_bytes()
+            st.session_state["rmx_wm_logo_saved_bytes"] = wm_logo_bytes
+
+    if wm_type == "Cả 2 (Logo góc dưới phải + Chữ chạy)":
+        st.caption("✅ **Logo** cố định nhỏ gọn ở góc dưới phải (đè đúng vị trí logo Gemini, độ mờ 35%) + **Chữ** chạy random theo kiểu chuyển động đã chọn.")
+        wl1, wl2, wl3 = st.columns([2.0, 1.0, 1.0])
+        wm_logo_up = wl1.file_uploader(
+            "Tải ảnh logo (.png nền trong suốt, <= 2MB)",
+            type=["png", "jpg", "jpeg", "webp"],
+            key="remix_wm_logo",
+        )
+        wl2.slider("Rộng logo góc phải (%)", 5, 30, step=1, key="rmx_wm_logo_w")
+        wl3.slider("Độ mờ Logo (%)", 10, 100, step=5, key="rmx_wm_logo_opacity")
+        if wm_logo_up is not None:
+            wm_logo_bytes = wm_logo_up.getvalue()
+            st.session_state["rmx_wm_logo_saved_bytes"] = wm_logo_bytes
+        elif wm_logo_bytes:
+            lg1, lg2 = st.columns([1, 4])
+            lg1.image(wm_logo_bytes, caption="Logo góc phải", width=64)
+            if lg2.button("🔄 Đặt lại logo mặc định", key="rmx_reset_def_logo"):
+                _def_lg_rst = Path(__file__).resolve().parent.parent / "studio_all_in_one" / "brand_logo_sudo_clean.png"
+                if _def_lg_rst.exists():
+                    st.session_state["rmx_wm_logo_saved_bytes"] = _def_lg_rst.read_bytes()
+                st.session_state["rmx_wm_logo_w"] = 10
+                st.session_state["rmx_wm_logo_opacity"] = 35
+                st.rerun()
+
+        wt1, wt2, wt3, wt4 = st.columns([2, 1, 1, 1])
+        wt1.text_input("Nội dung chữ chạy (Text)", key="rmx_wm_text")
+        wt2.slider("Cỡ chữ WM", 14, 64, step=2, key="rmx_wm_font_sz")
+        wt3.color_picker("Màu WM", key="rmx_wm_color")
+        wt4.slider("Viền WM", 0, 4, step=1, key="rmx_wm_stroke")
+
+    elif wm_type == "Chữ (Text)":
         wt1, wt2, wt3, wt4 = st.columns([2, 1, 1, 1])
         wt1.text_input("Nội dung Watermark", key="rmx_wm_text")
         wt2.slider("Cỡ chữ WM", 14, 64, step=2, key="rmx_wm_font_sz")
         wt3.color_picker("Màu WM", key="rmx_wm_color")
         wt4.slider("Viền WM", 0, 4, step=1, key="rmx_wm_stroke")
+
     elif wm_type == "Ảnh Logo":
-        wl1, wl2 = st.columns([2, 1])
+        wl1, wl2, wl3 = st.columns([2.0, 1.0, 1.0])
         wm_logo_up = wl1.file_uploader(
             "Tải ảnh logo (.png nền trong suốt, <= 2MB để lưu được vào Preset)",
             type=["png", "jpg", "jpeg", "webp"],
             key="remix_wm_logo",
         )
-        wl2.slider("Chiều rộng logo (% khung)", 8, 55, step=2, key="rmx_wm_logo_w")
+        wl2.slider("Chiều rộng logo (% khung)", 5, 55, step=1, key="rmx_wm_logo_w")
+        wl3.slider("Độ mờ Logo (%)", 10, 100, step=5, key="rmx_wm_logo_opacity")
         if wm_logo_up is not None:
             wm_logo_bytes = wm_logo_up.getvalue()
+            st.session_state["rmx_wm_logo_saved_bytes"] = wm_logo_bytes
         elif wm_logo_bytes:
             lg1, lg2 = st.columns([1, 3])
-            lg1.image(wm_logo_bytes, caption="Logo đã lưu trong mẫu", width=90)
+            lg1.image(wm_logo_bytes, caption="Logo đã lưu trong mẫu", width=80)
             if lg2.button("✖️ Gỡ logo đã lưu"):
                 st.session_state["rmx_wm_logo_saved_bytes"] = None
                 st.rerun()
 
     wm1, wm2, wm3, wm4 = st.columns(4)
-    wm_opacity = int(wm1.slider("Độ rõ Watermark (%)", 10, 100, step=5, key="rmx_wm_opacity"))
+    wm_opacity = int(wm1.slider("Độ rõ chữ / WM chạy (%)", 10, 100, step=5, key="rmx_wm_opacity"))
     wm_speed = float(wm2.slider("Tốc độ chạy", 0.3, 3.0, step=0.1, key="rmx_wm_speed"))
     wm_angle = int(wm3.slider("Góc xoay (độ)", -45, 45, step=5, key="rmx_wm_angle"))
     wm_margin = int(wm4.slider("Lề an toàn (px)", 8, 100, step=4, key="rmx_wm_margin"))
@@ -1134,17 +1136,16 @@ with t_wm:
             wx_c.slider("Vị trí ngang X (%)", 0, 100, step=1, key="rmx_wm_x_pct")
         wy_c.slider("Vị trí dọc Y (%)", 0, 100, step=1, key="rmx_wm_y_pct")
 
-    # _AUTO_VEO3_BRAND_LOGO_
-    _brand_sudo_f = ROOT_DIR / "studio_all_in_one" / "brand_logo_sudo.png"
     wm_cfg = {
         "type": wm_type,
         "mode": wm_mode,
-        "text": str(st.session_state.get("rmx_wm_text", "")),
-        "logo_bytes": wm_logo_bytes if wm_type == "Ảnh Logo" else None,
+        "text": str(st.session_state.get("rmx_wm_text", "GiaDinhSuDo")),
+        "logo_bytes": wm_logo_bytes if wm_type in ("Ảnh Logo", "Cả 2 (Logo góc dưới phải + Chữ chạy)") else None,
         "font_size": int(st.session_state.get("rmx_wm_font_sz", 26)),
         "color": str(st.session_state.get("rmx_wm_color", "#FFFFFF")),
         "stroke_width": int(st.session_state.get("rmx_wm_stroke", 1)),
-        "logo_width_pct": int(st.session_state.get("rmx_wm_logo_w", 22)),
+        "logo_width_pct": int(st.session_state.get("rmx_wm_logo_w", 10)),
+        "logo_opacity": int(st.session_state.get("rmx_wm_logo_opacity", 35)),
         "opacity": wm_opacity,
         "speed": wm_speed,
         "angle": wm_angle,
@@ -1210,7 +1211,7 @@ with st.container(border=True):
     sv4.markdown("<div style='height:28px'></div>", unsafe_allow_html=True)
     if sv4.button("💾 Lưu mẫu tùy biến", type="primary", use_container_width=True):
         try:
-            cur_payload = _collect_current_preset(wm_logo_bytes if wm_type == "Ảnh Logo" else None)
+            cur_payload = _collect_current_preset(wm_logo_bytes if wm_type in ("Ảnh Logo", "Cả 2 (Logo góc dưới phải + Chữ chạy)") else None)
             saved_key = save_preset(save_name, cur_payload, owner=save_owner, set_as_default=save_as_def)
             st.session_state["rmx_active_preset"] = saved_key
             st.session_state["rmx_wm_logo_saved_bytes"] = decode_logo_bytes(cur_payload.get("wm_logo_b64", ""))
@@ -1223,7 +1224,7 @@ with st.container(border=True):
     ex1, ex2, ex3 = st.columns([1.2, 1.2, 2.0])
     cur_export_bytes = export_preset_json(
         save_name or active_p_name or "remix_preset",
-        _collect_current_preset(wm_logo_bytes if wm_type == "Ảnh Logo" else None),
+        _collect_current_preset(wm_logo_bytes if wm_type in ("Ảnh Logo", "Cả 2 (Logo góc dưới phải + Chữ chạy)") else None),
         save_owner,
     )
     ex1.download_button(

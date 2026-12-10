@@ -948,6 +948,79 @@ def _transform_frame_natural(
     return out_rgba
 
 
+# === DUAL_WATERMARK_ENGINE_START ===
+DUAL_WM_LABEL = "Cả 2 (Logo góc dưới phải + Chữ chạy)"
+
+def _load_default_sudo_logo_bytes() -> bytes:
+    try:
+        for cand in (
+            Path(__file__).resolve().parent / "brand_logo_sudo_clean.png",
+            Path(__file__).resolve().parent / "brand_logo_sudo.png",
+        ):
+            if cand.exists() and cand.stat().st_size > 100:
+                return cand.read_bytes()
+    except Exception:
+        pass
+    return b""
+
+def _build_corner_logo_patch(wm_cfg: dict, out_size: tuple[int, int]) -> tuple[Optional[Image.Image], tuple[int, int]]:
+    """Tao logo nho gon dat dung goc duoi phai (vi tri logo Gemini) voi do mo tuy chinh (mac dinh 35%)."""
+    logo_bytes = wm_cfg.get("logo_bytes") or _load_default_sudo_logo_bytes()
+    if not logo_bytes:
+        return None, (0, 0)
+    try:
+        logo = Image.open(BytesIO(logo_bytes)).convert("RGBA")
+        bbox = logo.getbbox()
+        if bbox:
+            logo = logo.crop(bbox)
+    except Exception:
+        return None, (0, 0)
+
+    ow, oh = out_size
+    w_pct = max(5, min(35, int(wm_cfg.get("logo_width_pct", 10))))
+    tw = max(20, int(round(ow * (w_pct / 100.0))))
+    th = max(20, int(round(logo.height * (tw / max(1, logo.width)))))
+    patch = logo.resize((tw, th), Image.Resampling.LANCZOS)
+
+    logo_op = max(5, min(100, int(wm_cfg.get("logo_opacity", 35)))) / 100.0
+    r, g, b, a = patch.split()
+    patch = Image.merge("RGBA", (r, g, b, a.point(lambda v: int(v * logo_op))))
+
+    # Vi tri goc duoi ben phai khop vi tri watermark Gemini/Veo
+    mx = max(10, int(round(ow * 0.025)))
+    my = max(12, int(round(oh * 0.020)))
+    lx = max(0, ow - tw - mx)
+    ly = max(0, oh - th - my)
+    return patch, (lx, ly)
+
+def _prepare_dual_watermark_layers(
+    wm_cfg: dict, out_size: tuple[int, int]
+) -> tuple[Optional[Image.Image], tuple[int, int], Optional[Image.Image]]:
+    """Tra ve (fixed_corner_logo, (lx, ly), moving_text_or_logo_patch)."""
+    w_type = str(wm_cfg.get("type", "Tắt"))
+    if w_type == "Tắt":
+        return None, (0, 0), None
+
+    if w_type == DUAL_WM_LABEL:
+        fixed_logo, fixed_xy = _build_corner_logo_patch(wm_cfg, out_size)
+        txt_val = str(wm_cfg.get("text") or "GiaDinhSuDo").strip() or "GiaDinhSuDo"
+        txt_cfg = dict(wm_cfg)
+        txt_cfg["type"] = "Chữ (Text)"
+        txt_cfg["text"] = txt_val
+        moving_txt = _prepare_watermark_patch(txt_cfg, out_size)
+        return fixed_logo, fixed_xy, moving_txt
+
+    if w_type == "Ảnh Logo" and str(wm_cfg.get("mode", "")) == "Góc dưới phải":
+        cfg_single = dict(wm_cfg)
+        cfg_single.setdefault("logo_opacity", wm_cfg.get("opacity", 35))
+        fixed_logo, fixed_xy = _build_corner_logo_patch(cfg_single, out_size)
+        return fixed_logo, fixed_xy, None
+
+    moving_patch = _prepare_watermark_patch(wm_cfg, out_size)
+    return None, (0, 0), moving_patch
+# === DUAL_WATERMARK_ENGINE_END ===
+
+
 def render_style_preview_png(
     sample_sub: str,
     sub_cfg: dict[str, Any],
@@ -981,7 +1054,9 @@ def render_style_preview_png(
     if burn_sub and (sample_sub or "").strip():
         disp = _split_sub_chunks_for_cfg(sample_sub, sub_cfg, out_size=out_size, force_2lines=True)[0]
         _draw_sub_styled(base, disp, sub_cfg, t_local=1.0)
-    wm_patch = _prepare_watermark_patch(wm_cfg, out_size)
+    _fix_lg, (_flx, _fly), wm_patch = _prepare_dual_watermark_layers(wm_cfg, out_size)
+    if _fix_lg is not None:
+        _paste_rgba_clipped(base, _fix_lg, _flx, _fly)
     if wm_patch is not None:
         wx, wy = _compute_wm_xy(str(wm_cfg.get("mode", "Chạy xung quanh viền")), t_preview, 0, out_size, wm_patch.size, wm_cfg)
         _paste_rgba_clipped(base, wm_patch, wx, wy)
@@ -1143,7 +1218,7 @@ def remix_videos_auto(
     rng = random.Random()
     s_cfg = sub_cfg or {}
     w_cfg = wm_cfg or {"type": "Tắt"}
-    wm_patch = _prepare_watermark_patch(w_cfg, out_size)
+    _wm_fixed_logo, (_wm_flx, _wm_fly), wm_patch = _prepare_dual_watermark_layers(w_cfg, out_size)
     wm_mode = str(w_cfg.get("mode", "Chạy xung quanh viền"))
     chunk_sub = bool(s_cfg.get("chunk_sub", True))
     words_per_chunk = int(s_cfg.get("words_per_chunk", 5))
@@ -1307,6 +1382,8 @@ def remix_videos_auto(
                             if active_txt:
                                 _draw_sub_styled(rgba, active_txt, s_cfg, t_local=t_in_c)
 
+                        if _wm_fixed_logo is not None:
+                            _paste_rgba_clipped(rgba, _wm_fixed_logo, _wm_flx, _wm_fly)
                         if wm_patch is not None:
                             wx, wy = _compute_wm_xy(wm_mode, gs + t, s_idx, out_size, wm_patch.size, w_cfg)
                             _paste_rgba_clipped(rgba, wm_patch, wx, wy)
@@ -1384,7 +1461,8 @@ def remix_videos_auto(
             enc_preset = "faster" if is_1080p else "veryfast"
 
             out_mp4.parent.mkdir(parents=True, exist_ok=True)
-            final_clip = _apply_sudo_brand_logo(final_clip)
+            if _wm_fixed_logo is None and str(w_cfg.get("type", "")) not in ("Cả 2 (Logo góc dưới phải + Chữ chạy)", "Ảnh Logo"):
+                final_clip = _apply_sudo_brand_logo(final_clip)
             final_clip.write_videofile(
                 str(out_mp4),
                 fps=30,
