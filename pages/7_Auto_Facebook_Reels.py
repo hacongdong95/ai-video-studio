@@ -410,22 +410,22 @@ BGM_SOURCES = ["Không dùng", "Thư mục có sẵn (bgm/)", "Tải file nhạc
 SUB_ALIGNS = ["Giữa", "Trái", "Phải"]
 SUB_ANIMS = ["Tĩnh", "Hiện dần (Fade-in)", "Nhún nhẹ (Pop)"]
 WM_TYPES = ["Tắt", "Chữ (Text)", "Ảnh Logo"]
+
 # === DEFAULT_SUDO_LOGO_INIT_START ===
 try:
     from pathlib import Path as _LogoInitPath
     _def_logo_p = _LogoInitPath(__file__).resolve().parent.parent / "studio_all_in_one" / "brand_logo_sudo_clean.png"
     if _def_logo_p.exists() and _def_logo_p.stat().st_size > 100:
-        if not st.session_state.get("fb7_wm_logo_saved_bytes"):
-            st.session_state["fb7_wm_logo_saved_bytes"] = _def_logo_p.read_bytes()
-        if not st.session_state.get("fb7_wm_type_initialized"):
-            st.session_state["fb7_wm_type_initialized"] = True
-            if st.session_state.get("fb7_wm_type") in (None, "", "Tắt"):
-                st.session_state["fb7_wm_type"] = "Ảnh Logo"
-            st.session_state.setdefault("fb7_wm_logo_w", 18)
-            st.session_state.setdefault("fb7_wm_pos", "Góc trên phải")
-            st.session_state.setdefault("fb7_wm_x", 82)
-            st.session_state.setdefault("fb7_wm_y", 5)
-            st.session_state.setdefault("fb7_wm_opacity", 92)
+        st.session_state["fb7_wm_logo_saved_bytes"] = _def_logo_p.read_bytes()
+        st.session_state["fb7_wm_text"] = ""
+        if not st.session_state.get("fb7_wm_br_initialized"):
+            st.session_state["fb7_wm_br_initialized"] = True
+            st.session_state["fb7_wm_type"] = "Ảnh Logo"
+            st.session_state["fb7_wm_logo_w"] = 22
+            st.session_state["fb7_wm_pos"] = "Góc dưới phải"
+            st.session_state["fb7_wm_x"] = 96
+            st.session_state["fb7_wm_y"] = 96
+            st.session_state["fb7_wm_opacity"] = 100
 except Exception:
     pass
 # === DEFAULT_SUDO_LOGO_INIT_END ===
