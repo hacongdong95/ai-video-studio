@@ -1093,23 +1093,9 @@ except Exception:
     pass
 
 # _FB_GIT_REPO_LOCAL_FALLBACK_
-_REPO_FB_PAGES_FILE = Path(__file__).resolve().parent.parent / "presets" / "fb_pages_vault.json"
-
-def _sync_repo_fb_pages_to_local():
-    try:
-        if not _PAGES_LOCAL_FILE.exists() and _REPO_FB_PAGES_FILE.exists():
-            _PAGES_LOCAL_FILE.parent.mkdir(parents=True, exist_ok=True)
-            _PAGES_LOCAL_FILE.write_bytes(_REPO_FB_PAGES_FILE.read_bytes())
-    except Exception:
-        pass
-
-_sync_repo_fb_pages_to_local()
-
 try:
-    from studio_all_in_one.admin_config import get_secret as _ac_get_secret_v2
+    from studio_all_in_one.admin_config import get_secret as _ac_get_secret_git
     def get_fb_credentials() -> tuple[str, str]:
-        pid = _ac_get_secret_v2("FB_PAGE_ID")
-        tok = _ac_get_secret_v2("FB_PAGE_ACCESS_TOKEN")
-        return pid, tok
+        return _ac_get_secret_git("FB_PAGE_ID"), _ac_get_secret_git("FB_PAGE_ACCESS_TOKEN")
 except Exception:
     pass
