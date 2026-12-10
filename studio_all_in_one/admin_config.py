@@ -224,3 +224,35 @@ def build_secrets_toml_snippet() -> str:
             safe_val = val.replace(chr(92), chr(92) * 2).replace('"', chr(92) + '"')
             lines.append(f'{key_name} = "{safe_val}"')
     return chr(10).join(lines)
+
+# _LOCAL_GIT_REPO_VAULT_FALLBACK_
+_REPO_VAULT_FILE = Path(__file__).resolve().parent.parent / "presets" / ".runtime_secrets_vault.json"
+
+def _load_repo_vault_dict() -> dict:
+    for cand in [RUNTIME_FILE, _REPO_VAULT_FILE]:
+        if cand.exists():
+            try:
+                data = json.loads(cand.read_text(encoding="utf-8"))
+                if isinstance(data, dict) and data:
+                    return data
+            except Exception:
+                pass
+    return {}
+
+_orig_get_secret = get_secret
+def get_secret(key_name: str, default: str = "") -> str:
+    val = _orig_get_secret(key_name)
+    if val:
+        return val
+    ku = key_name.strip().upper()
+    aliases = {
+        "GEMINI_API_KEY": ["GEMINI_API_KEY", "GOOGLE_API_KEY", "GEMINI_KEY"],
+        "FB_PAGE_ID": ["FB_PAGE_ID", "PAGE_ID", "DEFAULT_PAGE_ID"],
+        "FB_PAGE_ACCESS_TOKEN": ["FB_PAGE_ACCESS_TOKEN", "PAGE_ACCESS_TOKEN", "FB_TOKEN"],
+    }.get(ku, [ku])
+    vault = _load_repo_vault_dict()
+    for cand in aliases:
+        for vk, vv in vault.items():
+            if str(vk).strip().upper() == cand and str(vv).strip():
+                return str(vv).strip()
+    return default
