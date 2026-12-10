@@ -111,6 +111,45 @@ def _list_recent_videos():
 
 st.title("📱 Tab 8: Trạm Đồng Bộ Video AI sang Điện Thoại (Shopee & TikTok)")
 
+# _GDRIVE_PRO_SYNC_PANEL_
+try:
+    with st.container(border=True):
+        from studio_all_in_one.gdrive_sync import list_gdrive_videos, download_gdrive_video, sync_all_local_assets_to_gdrive
+        _gd_h1, _gd_h2, _gd_h3, _gd_h4 = st.columns([2.2, 1.3, 1.2, 1.3])
+        with _gd_h1:
+            st.markdown("☁️ **Google Drive Pro:** Tự động lưu mọi video xuất ra")
+        with _gd_h2:
+            if st.button("🚀 Đẩy tất cả lên Drive", key="sp8_gd_sync_all_top", type="primary", use_container_width=True):
+                with st.spinner("Đang đồng bộ toàn bộ video, sub, audio & cấu hình lên Google Drive Pro..."):
+                    _sres = sync_all_local_assets_to_gdrive()
+                st.session_state["sp8_gd_files"] = list_gdrive_videos(limit=40)
+                st.success(f"Đã đẩy xong {_sres.get('uploaded', 0)} tệp lên Google Drive Pro!")
+        with _gd_h3:
+            if st.button("🔄 Tải DS Drive", key="sp8_gd_refresh_top", use_container_width=True):
+                st.session_state["sp8_gd_files"] = list_gdrive_videos(limit=40)
+        with _gd_h4:
+            st.link_button("📂 Mở Drive Pro", "https://drive.google.com/drive/folders/1l4bvAIpMuhkaxcAVDb9NZGG23gz2CRuE", use_container_width=True)
+
+        with st.expander("📋 Xem & Kéo video từ Google Drive Pro về máy hiện tại", expanded=False):
+            _gd_list = st.session_state.get("sp8_gd_files")
+            if _gd_list is None:
+                _gd_list = list_gdrive_videos(limit=25)
+                st.session_state["sp8_gd_files"] = _gd_list
+            if _gd_list:
+                for _idx, _gf in enumerate(_gd_list[:15]):
+                    _r1, _r2, _r3 = st.columns([3.2, 1.1, 1.1])
+                    _r1.markdown(f"**{_gf['name']}** — `{_gf.get('folder', 'Drive')}` ({_gf['size_mb']} MB)")
+                    _r2.link_button("🔗 Xem Drive", _gf["view_url"], use_container_width=True)
+                    if _r3.button("⬇️ Kéo về máy", key=f"sp8_gd_dl_{idx}_{_gf['id']}", use_container_width=True):
+                        _saved_p = download_gdrive_video(_gf["id"], dest_dir="shared_videos")
+                        if _saved_p:
+                            st.success(f"Đã tải về: `{_saved_p}`")
+            else:
+                st.info("Chưa có video nào trên Drive hoặc chưa chia sẻ quyền Editor cho Service Account.")
+except Exception as _gd_ui_err:
+    st.warning(f"Lỗi kết nối Google Drive Pro: {_gd_ui_err}")
+
+
 # _TAB8_DIRECT_BRIDGE_FROM_TAB6_TAB7_
 try:
     import tempfile as _t8_tf, shutil as _t8_sh
@@ -292,38 +331,3 @@ else:
                 with b3:
                     if st.button("🗑️ Xóa", key=f"del_{item_id}", use_container_width=True):
                         delete_publish_item(item_id); st.rerun()
-
-# _GDRIVE_PRO_SYNC_PANEL_
-try:
-    with st.expander("☁️ Kho Lưu Trữ Google Drive Pro (Đồng bộ tất cả Video, Sub, Audio & Cấu hình)", expanded=False):
-        from studio_all_in_one.gdrive_sync import list_gdrive_videos, download_gdrive_video, sync_all_local_assets_to_gdrive
-        _gd_c1, _gd_c2, _gd_c3 = st.columns([1.3, 1.5, 2.2])
-        with _gd_c1:
-            if st.button("🔄 Làm mới danh sách", key="sp8_gd_refresh", use_container_width=True):
-                st.session_state["sp8_gd_files"] = list_gdrive_videos(limit=40)
-        with _gd_c2:
-            if st.button("☁️ Đẩy tất cả lên Drive", key="sp8_gd_sync_all", use_container_width=True):
-                with st.spinner("Đang đồng bộ toàn bộ video, sub, audio & cấu hình lên Google Drive Pro..."):
-                    _sres = sync_all_local_assets_to_gdrive()
-                st.session_state["sp8_gd_files"] = list_gdrive_videos(limit=40)
-                st.success(f"Đã đồng bộ xong {_sres.get('uploaded', 0)} tệp lên Google Drive Pro!")
-        with _gd_c3:
-            st.link_button("📂 Mở thư mục Google Drive Pro", "https://drive.google.com/drive/folders/1l4bvAIpMuhkaxcAVDb9NZGG23gz2CRuE", use_container_width=True)
-
-        _gd_list = st.session_state.get("sp8_gd_files")
-        if _gd_list is None:
-            _gd_list = list_gdrive_videos(limit=25)
-            st.session_state["sp8_gd_files"] = _gd_list
-        if _gd_list:
-            for _idx, _gf in enumerate(_gd_list[:15]):
-                _r1, _r2, _r3 = st.columns([3.2, 1.1, 1.1])
-                _r1.markdown(f"**{_gf['name']}** — `{_gf.get('folder', 'Drive')}` ({_gf['size_mb']} MB)")
-                _r2.link_button("🔗 Xem Drive", _gf["view_url"], use_container_width=True)
-                if _r3.button("⬇️ Kéo về máy", key=f"sp8_gd_dl_{idx}_{_gf['id']}", use_container_width=True):
-                    _saved_p = download_gdrive_video(_gf["id"], dest_dir="shared_videos")
-                    if _saved_p:
-                        st.success(f"Đã tải về: `{_saved_p}`")
-        else:
-            st.info("Chưa có video nào trên Drive. Bấm 'Đẩy tất cả lên Drive' hoặc xuất video mới để tự động đồng bộ.")
-except Exception:
-    pass
