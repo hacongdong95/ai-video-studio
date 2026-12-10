@@ -1099,3 +1099,15 @@ try:
         return _ac_get_secret_git("FB_PAGE_ID"), _ac_get_secret_git("FB_PAGE_ACCESS_TOKEN")
 except Exception:
     pass
+
+
+# === CACHE_FB_API_SPEEDUP_START ===
+try:
+    import streamlit as _st_fb_c
+    for _fn_n in ("get_managed_pages", "fetch_fanpages", "verify_fb_token", "check_fb_token"):
+        if _fn_n in globals() and callable(globals()[_fn_n]):
+            _orig_fb_fn = globals()[_fn_n]
+            globals()[_fn_n] = _st_fb_c.cache_data(ttl=300, show_spinner=False)(_orig_fb_fn)
+except Exception:
+    pass
+# === CACHE_FB_API_SPEEDUP_END ===

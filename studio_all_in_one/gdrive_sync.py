@@ -978,3 +978,20 @@ def upload_video_to_gdrive(
         file_path=file_path,
     )
 # === AUTO_AI_PRODUCT_FOLDER_BUNDLE_END ===
+
+
+# === CACHE_GDRIVE_LIST_SPEEDUP_START ===
+if "list_gdrive_videos" in globals():
+    _orig_list_gdrive_videos_uncached = list_gdrive_videos
+    try:
+        import streamlit as _st_gd_cache
+
+        @_st_gd_cache.cache_data(ttl=180, show_spinner=False)
+        def _cached_list_gdrive_videos(limit: int = 40):
+            return _orig_list_gdrive_videos_uncached(limit=limit)
+
+        def list_gdrive_videos(limit: int = 40):
+            return _cached_list_gdrive_videos(limit=limit)
+    except Exception:
+        pass
+# === CACHE_GDRIVE_LIST_SPEEDUP_END ===

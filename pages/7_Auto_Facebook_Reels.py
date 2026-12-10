@@ -454,7 +454,7 @@ try:
         with st.expander("📋 Xem & Kéo video từ Google Drive Pro về máy hiện tại", expanded=False):
             _gd_list = st.session_state.get("fb7_gd_files")
             if _gd_list is None:
-                _gd_list = list_gdrive_videos(limit=25)
+                _gd_list = st.session_state.get("fb7_gd_files") or []
                 st.session_state["fb7_gd_files"] = _gd_list
             if _gd_list:
                 for _idx, _gf in enumerate(_gd_list[:15]):
