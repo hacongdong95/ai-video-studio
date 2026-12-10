@@ -995,3 +995,156 @@ if "list_gdrive_videos" in globals():
     except Exception:
         pass
 # === CACHE_GDRIVE_LIST_SPEEDUP_END ===
+
+
+# === BACKGROUND_GDRIVE_WORKER_START ===
+import os as _bg_os
+import threading as _bg_th
+import time as _bg_tm
+from datetime import datetime as _bg_dt
+from pathlib import Path as _BgPath
+
+_BG_GDRIVE_LOCK = _bg_th.Lock()
+_BG_GDRIVE_JOBS = {}
+_BG_SCAN_LAST_TS = {}
+_BG_CTX_TLS = _bg_th.local()
+
+if "_extract_context_from_session_and_sidecars" in globals() and not getattr(
+    _extract_context_from_session_and_sidecars, "_bg_tls_wrapped", False
+):
+    _orig_extract_ctx_bg = _extract_context_from_session_and_sidecars
+
+    def _extract_context_from_session_and_sidecars(vp):
+        pre = getattr(_BG_CTX_TLS, "pre_ctx", None)
+        if isinstance(pre, dict):
+            return dict(pre)
+        return _orig_extract_ctx_bg(vp)
+
+    _extract_context_from_session_and_sidecars._bg_tls_wrapped = True
+
+def _bg_worker_run_upload(vp_str: str, tab_key: str, pre_ctx: dict, sig: str):
+    with _BG_GDRIVE_LOCK:
+        if sig in _BG_GDRIVE_JOBS:
+            _BG_GDRIVE_JOBS[sig]["status"] = "running"
+    try:
+        _BG_CTX_TLS.pre_ctx = pre_ctx
+        if "save_auto_ai_product_bundle_to_gdrive" in globals():
+            res = save_auto_ai_product_bundle_to_gdrive(vp_str, source_tab=tab_key)
+        else:
+            res = upload_video_to_gdrive(video_path=vp_str, source_tab=tab_key)
+        with _BG_GDRIVE_LOCK:
+            if sig in _BG_GDRIVE_JOBS:
+                _BG_GDRIVE_JOBS[sig]["status"] = "done" if (isinstance(res, dict) and res.get("ok")) else "error"
+                _BG_GDRIVE_JOBS[sig]["result"] = res if isinstance(res, dict) else {"ok": bool(res)}
+                _BG_GDRIVE_JOBS[sig]["finished_at"] = _bg_dt.now().strftime("%H:%M:%S")
+    except Exception as exc:
+        with _BG_GDRIVE_LOCK:
+            if sig in _BG_GDRIVE_JOBS:
+                _BG_GDRIVE_JOBS[sig]["status"] = "error"
+                _BG_GDRIVE_JOBS[sig]["result"] = {"ok": False, "error": str(exc)}
+                _BG_GDRIVE_JOBS[sig]["finished_at"] = _bg_dt.now().strftime("%H:%M:%S")
+    finally:
+        _BG_CTX_TLS.pre_ctx = None
+
+def enqueue_background_gdrive_sync(
+    video_path: str,
+    tab_key: str = "tab6",
+    only_recent_sec: int = 1800,
+    force: bool = False,
+) -> dict:
+    """Day luong tao folder ten san pham + AI .txt + upload Drive vao thread ngam (<1ms tren UI)."""
+    if not isinstance(video_path, (str, _BgPath)):
+        return {}
+    vp = _BgPath(str(video_path))
+    if vp.suffix.lower() not in (".mp4", ".mov", ".mkv") or not vp.exists() or not vp.is_file():
+        return {}
+    try:
+        st_info = vp.stat()
+    except Exception:
+        return {}
+    if st_info.st_size < 10_000:
+        return {}
+    if not force and only_recent_sec > 0 and (_bg_tm.time() - st_info.st_mtime) > only_recent_sec:
+        return {}
+
+    sig = f"{tab_key}:{vp.resolve()}:{int(st_info.st_mtime)}"
+    with _BG_GDRIVE_LOCK:
+        existing = _BG_GDRIVE_JOBS.get(sig)
+        if existing and not force:
+            return dict(existing)
+        job = {
+            "sig": sig,
+            "tab": tab_key,
+            "file_name": vp.name,
+            "file_path": str(vp.resolve()),
+            "status": "queued",
+            "queued_at": _bg_dt.now().strftime("%H:%M:%S"),
+            "finished_at": "",
+            "result": {},
+        }
+        _BG_GDRIVE_JOBS[sig] = job
+
+    # Chup nhanh ngu canh phu de / session_state tren main thread (mat ~1ms) truoc khi chay ngam
+    pre_ctx = {}
+    try:
+        if "_extract_context_from_session_and_sidecars" in globals():
+            pre_ctx = _extract_context_from_session_and_sidecars(vp)
+    except Exception:
+        pre_ctx = {}
+
+    th = _bg_th.Thread(
+        target=_bg_worker_run_upload,
+        args=(str(vp.resolve()), tab_key, pre_ctx, sig),
+        daemon=True,
+    )
+    th.start()
+    return dict(job)
+
+def scan_and_enqueue_recent_tab_video(tab_key: str = "tab7", only_recent_sec: int = 900) -> dict:
+    """Quet cuc nhanh (toi da 1 lan moi 10 giay) tim video moi xuat de day ngam len Drive."""
+    now = _bg_tm.time()
+    if (now - _BG_SCAN_LAST_TS.get(tab_key, 0.0)) < 10.0:
+        return {}
+    _BG_SCAN_LAST_TS[tab_key] = now
+
+    scan_dirs = [
+        _BgPath("fb_reels_out"),
+        _BgPath("output"),
+        _BgPath("outputs"),
+        _BgPath("studio_all_in_one/output"),
+        _BgPath("studio_all_in_one/outputs"),
+        _BgPath("data/output"),
+    ]
+    newest_p = None
+    newest_m = 0.0
+    for d in scan_dirs:
+        if not d.exists() or not d.is_dir():
+            continue
+        try:
+            with _bg_os.scandir(d) as it:
+                for entry in it:
+                    if not entry.is_file():
+                        continue
+                    low_n = entry.name.lower()
+                    if not low_n.endswith((".mp4", ".mov")):
+                        continue
+                    st_e = entry.stat()
+                    if st_e.st_size < 10_000:
+                        continue
+                    if (now - st_e.st_mtime) <= only_recent_sec and st_e.st_mtime > newest_m:
+                        newest_m = st_e.st_mtime
+                        newest_p = _BgPath(entry.path)
+        except Exception:
+            continue
+    if newest_p is not None:
+        return enqueue_background_gdrive_sync(str(newest_p), tab_key=tab_key, only_recent_sec=only_recent_sec)
+    return {}
+
+def get_background_gdrive_jobs() -> list:
+    with _BG_GDRIVE_LOCK:
+        return list(reversed(list(_BG_GDRIVE_JOBS.values())))
+
+def auto_sync_tab_video_to_gdrive(video_obj, tab_key: str = "tab6", only_recent_sec: int = 1800) -> dict:
+    """Ghi de chay ngam 100% de Tab 6 / Tab 7 khong bao gio bi do khi xuat hoac tuong tac."""
+    return enqueue_background_gdrive_sync(video_obj, tab_key=tab_key, only_recent_sec=only_recent_sec)
+# === BACKGROUND_GDRIVE_WORKER_END ===

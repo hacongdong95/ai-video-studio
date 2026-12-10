@@ -149,3 +149,185 @@ if tc4.button("♻️ Reset tạm", use_container_width=True):
 with st.expander("📋 Xuất TOML để lưu vĩnh viễn (không mất khi reboot)", expanded=False):
     if st.checkbox("Tôi chắc chắn không ai nhìn màn hình — hiện TOML", value=False):
         st.code(build_secrets_toml_snippet(), language="toml")
+
+
+# === TAB9_VIDEO_PREVIEW_AND_GDRIVE_HUB_START ===
+st.divider()
+st.header("🎬 Xem trước Video Thành Quả & Trạm Đồng Bộ Google Drive")
+st.caption("Khu vực tập trung để xem lại video đã xuất từ Tab 6 / Tab 7 (Reels) / Tab 8 và quản lý đồng bộ ngầm Google Drive (giúp Tab 6 & Tab 7 tải cực nhanh).")
+
+_t9_tab_prev, _t9_tab_bg, _t9_tab_cloud = st.tabs([
+    "🎬 Xem trước video thành quả (Tab Reels / Remix / Shopee)",
+    "⚙️ Tiến trình đồng bộ ngầm Google Drive",
+    "📂 Kho video trên Google Drive",
+])
+
+with _t9_tab_prev:
+    from pathlib import Path as _T9Path
+    from datetime import datetime as _T9Dt
+
+    _t9_src_filter = st.radio(
+        "Lọc theo nguồn video:",
+        ["Tất cả", "Tab 7 - Facebook Reels", "Tab 6 - Remix AI", "Tab 8 - Shopee Video"],
+        horizontal=True,
+        key="t9_video_src_filter",
+    )
+
+    _t9_scan_dirs = [
+        _T9Path("fb_reels_out"),
+        _T9Path("output"),
+        _T9Path("outputs"),
+        _T9Path("shared_videos"),
+        _T9Path("studio_all_in_one/output"),
+        _T9Path("studio_all_in_one/outputs"),
+        _T9Path("data/output"),
+    ]
+    _t9_videos = []
+    _t9_seen = set()
+    for _d in _t9_scan_dirs:
+        if not _d.exists():
+            continue
+        for _vf in _d.rglob("*.mp4"):
+            try:
+                _res_p = str(_vf.resolve())
+                if _res_p in _t9_seen:
+                    continue
+                _st = _vf.stat()
+                if _st.st_size < 10_000:
+                    continue
+                _t9_seen.add(_res_p)
+                _low_full = _res_p.lower()
+                if "fbreel" in _low_full or "fb_reels" in _low_full or "reel" in _low_full:
+                    _src_tag = "Tab 7 - Facebook Reels"
+                    _tab_key_guess = "tab7"
+                elif "shopee" in _low_full or "sp8" in _low_full:
+                    _src_tag = "Tab 8 - Shopee Video"
+                    _tab_key_guess = "tab8"
+                else:
+                    _src_tag = "Tab 6 - Remix AI"
+                    _tab_key_guess = "tab6"
+                if _t9_src_filter != "Tất cả" and _src_tag != _t9_src_filter:
+                    continue
+                _t9_videos.append((_st.st_mtime, _st.st_size, _vf, _src_tag, _tab_key_guess))
+            except Exception:
+                continue
+
+    _t9_videos.sort(key=lambda x: x[0], reverse=True)
+
+    if not _t9_videos:
+        st.info("Chưa có video thành quả nào trên máy (hoặc chưa khớp bộ lọc).")
+    else:
+        _t9_opts = list(range(len(_t9_videos[:50])))
+        _t9_sel_idx = st.selectbox(
+            f"Chọn video để xem trước ({len(_t9_videos)} video mới nhất):",
+            options=_t9_opts,
+            format_func=lambda idx: (
+                f"[{_t9_videos[idx][3]}] {_t9_videos[idx][2].name} "
+                f"({_t9_videos[idx][1] / (1024*1024):.1f} MB • "
+                f"{_T9Dt.fromtimestamp(_t9_videos[idx][0]).strftime('%d/%m %H:%M')})"
+            ),
+            key="t9_selected_video_idx",
+        )
+        _sel_mtime, _sel_size, _sel_vp, _sel_src, _sel_tkey = _t9_videos[_t9_sel_idx]
+
+        _c_vid, _c_act = st.columns([2, 1])
+        with _c_vid:
+            st.video(str(_sel_vp))
+        with _c_act:
+            st.markdown(f"**File:** `{_sel_vp.name}`")
+            st.markdown(f"**Nguồn:** {_sel_src}")
+            st.markdown(f"**Dung lượng:** {_sel_size / (1024*1024):.2f} MB")
+            try:
+                st.download_button(
+                    "⬇️ Tải video về máy",
+                    data=_sel_vp.read_bytes(),
+                    file_name=_sel_vp.name,
+                    mime="video/mp4",
+                    use_container_width=True,
+                    key=f"t9_dl_{_sel_vp.stem}",
+                )
+            except Exception:
+                pass
+            if st.button("☁️ Đẩy ngầm lên Google Drive (Tạo folder sản phẩm + .txt AI)", use_container_width=True, key="t9_btn_push_bg"):
+                try:
+                    from studio_all_in_one.gdrive_sync import enqueue_background_gdrive_sync as _t9_enq
+                    _t9_enq(str(_sel_vp), tab_key=_sel_tkey, force=True)
+                    st.success("Đã đưa vào hàng đợi đồng bộ ngầm! Xem tiến độ ở tab bên cạnh.")
+                except Exception as _e_push:
+                    st.error(f"Lỗi đưa vào hàng đợi Drive: {_e_push}")
+
+            # Hien thi file .txt noi dung AI di kem (neu da tao cung thu muc)
+            _txt_side = _sel_vp.with_suffix(".txt")
+            if _txt_side.exists():
+                with st.expander("📝 Nội dung Tiêu đề / Caption / CMT / Hashtag (.txt)", expanded=True):
+                    st.text_area(
+                        "Copy đăng bài:",
+                        value=_txt_side.read_text(encoding="utf-8", errors="ignore"),
+                        height=220,
+                        key=f"t9_txt_prev_{_sel_vp.stem}",
+                    )
+
+with _t9_tab_bg:
+    _col_r1, _col_r2 = st.columns(2)
+    with _col_r1:
+        if st.button("🔄 Làm mới trạng thái đồng bộ ngầm", use_container_width=True, key="t9_btn_refresh_bg"):
+            st.rerun()
+    with _col_r2:
+        if st.button("☁️ Đồng bộ toàn bộ tài sản cục bộ lên Drive", use_container_width=True, key="t9_btn_sync_all_local"):
+            try:
+                from studio_all_in_one.gdrive_sync import sync_all_local_assets_to_gdrive as _t9_sync_all
+                with st.spinner("Đang đồng bộ tài sản cục bộ lên Google Drive..."):
+                    _s_all = _t9_sync_all()
+                st.success(f"Hoàn tất đồng bộ cục bộ: {_s_all}")
+            except Exception as _e_sa:
+                st.error(f"Lỗi đồng bộ toàn bộ: {_e_sa}")
+
+    try:
+        from studio_all_in_one.gdrive_sync import get_background_gdrive_jobs as _t9_get_jobs
+        _bg_jobs = _t9_get_jobs()
+        if not _bg_jobs:
+            st.info("Chưa có tác vụ đồng bộ ngầm nào trong phiên này. Video xuất từ Tab 6, 7, 8 sẽ tự động chạy ngầm tại đây.")
+        else:
+            for _jb in _bg_jobs[:20]:
+                _st_j = _jb.get("status", "")
+                _res_j = _jb.get("result") or {}
+                if _st_j == "done":
+                    _f_url = _res_j.get("folder_url", "")
+                    _f_name = _res_j.get("folder_name", "")
+                    _link_md = f" — [Mở thư mục Drive]({_f_url})" if _f_url else ""
+                    st.success(f"✅ **[{_jb.get('tab')}]** `{_jb.get('file_name')}` → **{_f_name}** (xong lúc {_jb.get('finished_at')}){_link_md}")
+                elif _st_j in ("queued", "running"):
+                    st.info(f"⏳ **[{_jb.get('tab')}]** `{_jb.get('file_name')}` — Đang xử lý AI & đẩy ngầm lên Google Drive (bắt đầu {_jb.get('queued_at')})...")
+                else:
+                    st.warning(f"⚠️ **[{_jb.get('tab')}]** `{_jb.get('file_name')}` — Lỗi: {_res_j.get('error', 'Không rõ')}")
+    except Exception as _e_jb:
+        st.warning(f"Không đọc được hàng đợi đồng bộ ngầm: {_e_jb}")
+
+with _t9_tab_cloud:
+    if st.button("🔄 Tải danh sách video trên Google Drive", key="t9_btn_load_cloud"):
+        try:
+            from studio_all_in_one.gdrive_sync import list_gdrive_videos as _t9_list_gd
+            with st.spinner("Đang tải danh sách từ Google Drive..."):
+                st.session_state["t9_gd_cloud_files"] = _t9_list_gd(limit=40)
+        except Exception as _e_cl:
+            st.error(f"Lỗi tải danh sách Drive: {_e_cl}")
+
+    _cloud_list = st.session_state.get("t9_gd_cloud_files") or []
+    if not _cloud_list:
+        st.caption("Bấm nút **Tải danh sách video trên Google Drive** ở trên khi cần kiểm tra hoặc tải file từ Drive về máy.")
+    else:
+        for _idx_c, _gf in enumerate(_cloud_list[:30]):
+            _cc1, _cc2 = st.columns([4, 1])
+            with _cc1:
+                _vlink = _gf.get("webViewLink", "")
+                _lbl = f"📄 **{_gf.get('name', 'video')}**" + (f" — [Xem trên Drive]({_vlink})" if _vlink else "")
+                st.markdown(_lbl)
+            with _cc2:
+                if st.button("⬇️ Tải về", key=f"t9_dl_gd_{_idx_c}_{_gf.get('id', '')}"):
+                    try:
+                        from studio_all_in_one.gdrive_sync import download_gdrive_video as _t9_dl_gd
+                        _saved = _t9_dl_gd(_gf["id"], dest_dir="shared_videos")
+                        st.success(f"Đã tải về: `{_saved}`")
+                    except Exception as _e_dl:
+                        st.error(f"Lỗi tải: {_e_dl}")
+# === TAB9_VIDEO_PREVIEW_AND_GDRIVE_HUB_END ===

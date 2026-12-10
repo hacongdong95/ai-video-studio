@@ -2234,173 +2234,7 @@ except Exception:
 
 
 # _FB7_PREVIEW_AND_SAVE_TO_TAB8_
-try:
-    import shutil as _fb7_sh
-    _fb7_cands = []
-    import tempfile as _tf_scan
-    _scan_roots = ["output", "outputs", "shared_videos", "fb_reels_out", "studio_all_in_one/output", "studio_all_in_one/fb_reels", _tf_scan.gettempdir()]
-    for _d_name in _scan_roots:
-        _dp = Path(_d_name)
-        if _dp.exists():
-            _fb7_cands.extend([p for p in _dp.rglob("*.mp4") if p.is_file() and p.stat().st_size > 20_000 and "_tmp" not in p.name.lower()])
-    _ss_vid = st.session_state.get("fb7_last_rendered_mp4") or st.session_state.get("last_rendered_video") or st.session_state.get("final_video_path")
-    if _ss_vid and Path(str(_ss_vid)).exists():
-        _latest_fb7_mp4 = Path(str(_ss_vid))
-    elif _fb7_cands:
-        _fb7_cands.sort(key=lambda x: x.stat().st_mtime, reverse=True)
-        _latest_fb7_mp4 = _fb7_cands[0]
-    else:
-        _latest_fb7_mp4 = None
-
-    if _latest_fb7_mp4 and _latest_fb7_mp4.exists():
-        try:
-            Path("output").mkdir(parents=True, exist_ok=True)
-            _auto_out = Path("output") / _latest_fb7_mp4.name
-            if _latest_fb7_mp4.resolve() != _auto_out.resolve() and not _auto_out.exists():
-                import shutil as _sh_auto
-                _sh_auto.copy2(str(_latest_fb7_mp4), str(_auto_out))
-            _gl_list = list(st.session_state.get("_global_latest_rendered_videos") or [])
-            for _cand_p in [str(_auto_out.resolve()), str(_latest_fb7_mp4.resolve())]:
-                if Path(_cand_p).exists() and _cand_p not in _gl_list:
-                    _gl_list.insert(0, _cand_p)
-            st.session_state["_global_latest_rendered_videos"] = _gl_list[:30]
-        except Exception:
-            pass
-    if _latest_fb7_mp4 and _latest_fb7_mp4.exists():
-        _stamped_flag = f"_sudo_stamped_{_latest_fb7_mp4.name}_{_latest_fb7_mp4.stat().st_mtime_ns}"
-        if not st.session_state.get(_stamped_flag):
-            try:
-                from studio_all_in_one.video_remix_aio import apply_sudo_logo_ffmpeg as _apply_lg
-                _apply_lg(str(_latest_fb7_mp4))
-                st.session_state[_stamped_flag] = True
-            except Exception:
-                pass
-    if _latest_fb7_mp4 and _latest_fb7_mp4.exists():
-        st.divider()
-        st.subheader("🎬 Xem trước video thành quả (Tab Reels)")
-        _c_v7, _c_act7 = st.columns([1.15, 1])
-        with _c_v7:
-            st.video(str(_latest_fb7_mp4))
-        with _c_act7:
-            st.caption(f"File hiện tại: `{_latest_fb7_mp4.name}` ({_latest_fb7_mp4.stat().st_size / (1024*1024):.1f} MB)")
-            if st.button("💾 Lưu thành quả & Đẩy lên GitHub (Tải về ĐT / Tab 8)", key="fb7_btn_save_to_tab8", type="primary", use_container_width=True):
-                _out_shared = Path("output")
-                _out_shared.mkdir(parents=True, exist_ok=True)
-                _dest_mp4 = _out_shared / _latest_fb7_mp4.name
-                if _latest_fb7_mp4.resolve() != _dest_mp4.resolve():
-                    _fb7_sh.copy2(str(_latest_fb7_mp4), str(_dest_mp4))
-                try:
-                    from studio_all_in_one.shopee_video_scheduler import save_video_metadata as _sv_m7
-                    _t7 = str(st.session_state.get("fb7_hook_title") or st.session_state.get("rmx_hook_title") or _dest_mp4.stem).strip()
-                    _c7 = str(st.session_state.get("fb7_caption") or st.session_state.get("fb7_post_caption") or st.session_state.get("rmx_caption") or "").strip()
-                    _p7_ref = str(st.session_state.get("fb7_product_name") or st.session_state.get("fb7_prod_name") or st.session_state.get("rmx_product_name") or "").strip()
-                    _sv_m7(str(_dest_mp4), title=_t7, caption=_c7, product_ref=_p7_ref, source_tab="pages/7_Auto_Facebook_Reels.py")
-                except Exception:
-                    pass
-                st.session_state["fb7_last_rendered_mp4"] = str(_dest_mp4)
-                try:
-                    from studio_all_in_one.gsheet_webhook_sync import append_video_row_to_gsheet as _gs_append
-                    _gs_append(video_file=str(_dest_mp4), title=_t7, caption=_c7, product_ref=_p7_ref, status="Đã xuất (Tab 7 Reels)")
-                except Exception:
-                    pass
-                with st.spinner("Đang đồng bộ video thành quả lên GitHub..."):
-                    from studio_all_in_one.github_video_sync import push_video_to_github as _push_gh_vid
-                    _ok_gh, _msg_gh, _raw_gh_url = _push_gh_vid(str(_dest_mp4))
-                if _ok_gh:
-                    st.success(f"{_msg_gh} Đã sẵn sàng ở Tab 8 và tải trên điện thoại!")
-                    if _raw_gh_url:
-                        st.session_state["fb7_last_gh_raw_url"] = _raw_gh_url
-                else:
-                    st.warning(f"Đã lưu cục bộ sang Tab 8 (`{_dest_mp4}`). {_msg_gh}")
-
-            if st.session_state.get("fb7_last_gh_raw_url"):
-                st.text_input("🔗 Link tải trực tiếp trên điện thoại (GitHub Raw):", value=st.session_state["fb7_last_gh_raw_url"], key="fb7_gh_url_box")
-
-            with open(_latest_fb7_mp4, "rb") as _f_dl7:
-                st.download_button(
-                    "⬇️ Tải video MP4 về máy",
-                    data=_f_dl7.read(),
-                    file_name=_latest_fb7_mp4.name,
-                    mime="video/mp4",
-                    key="fb7_dl_rendered_mp4",
-                    use_container_width=True,
-                )
-except Exception:
-    pass
-
-# _FB7_SUB_WM_LOGO_POSTFX_
-try:
-    with st.expander("✨ Phụ đề (Sub), Watermark & Logo Sudo tự động khi xuất Reels", expanded=True):
-        _fx1, _fx2, _fx3 = st.columns([1, 1, 1.4])
-        with _fx1:
-            _fb7_en_sub = st.checkbox("Chèn Phụ đề cứng (Sub)", value=True, key="fb7_enable_sub")
-        with _fx2:
-            _fb7_en_wm = st.checkbox("Chèn Watermark mờ", value=True, key="fb7_enable_wm")
-        with _fx3:
-            _fb7_wm_txt = st.text_input("Nội dung Watermark", value="@SudoStore", key="fb7_wm_text")
-
-    # Tu dong ap dung Sub + Watermark + Logo cho file video moi nhat cua Tab 7 neu chua xu ly
-    _cand_vids = []
-    for _vk in ("fb7_last_rendered_mp4", "fb7_video_path", "reels_video_path", "out_video_path"):
-        _vv = st.session_state.get(_vk)
-        if _vv and Path(str(_vv)).exists():
-            _cand_vids.append(Path(str(_vv)))
-    for _dir_c in (Path("output"), Path("shared_videos")):
-        if _dir_c.exists():
-            _mp4s = sorted(_dir_c.glob("fbreel_*.mp4"), key=lambda x: x.stat().st_mtime, reverse=True)
-            if _mp4s:
-                _cand_vids.append(_mp4s[0])
-    if _cand_vids:
-        _target_v = _cand_vids[0]
-        _fx_sig = f"_fb7_postfx_done_{_target_v.name}_{_target_v.stat().st_mtime_ns}"
-        if not st.session_state.get(_fx_sig):
-            _script_guess = ""
-            for _sk, _sv in st.session_state.items():
-                if any(w in _sk.lower() for w in ("script", "kich_ban", "noi_dung", "tts_text", "voice_text", "caption")) and isinstance(_sv, str) and len(_sv.strip()) > 12:
-                    _script_guess = _sv.strip()
-                    break
-            from studio_all_in_one.reels_postfx import apply_reels_sub_watermark_logo as _run_postfx
-            _run_postfx(
-                str(_target_v),
-                script_text=_script_guess,
-                watermark_text=str(st.session_state.get("fb7_wm_text", "@SudoStore")),
-                enable_sub=bool(st.session_state.get("fb7_enable_sub", True)),
-                enable_watermark=bool(st.session_state.get("fb7_enable_wm", True)),
-                enable_logo=False,
-            )
-            st.session_state[_fx_sig] = True
-except Exception:
-    pass
-
-# _MANUAL_TAB_GDRIVE_PUSH_
-try:
-    with st.expander("☁️ Đồng bộ Google Drive (01_Videos_Reels_Tab7)", expanded=False):
-        from pathlib import Path as _GdPath
-        from studio_all_in_one.gdrive_sync import upload_video_to_gdrive as _up_tab_gd
-        _scan_dirs = [_GdPath("output"), _GdPath("outputs"), _GdPath("fb_reels_out"), _GdPath("shared_videos"), _GdPath("studio_all_in_one/output"), _GdPath("studio_all_in_one/outputs"), _GdPath("data/output"), _GdPath("uploads_video")]
-        _mp4s = []
-        for _sd in _scan_dirs:
-            if _sd.exists():
-                _mp4s.extend([f for f in _sd.rglob("*.mp4") if f.is_file() and f.stat().st_size > 20_000])
-        _mp4s.sort(key=lambda x: x.stat().st_mtime, reverse=True)
-        if _mp4s:
-            _sel_v = st.selectbox(
-                "Chọn video để đẩy vào thư mục 01_Videos_Reels_Tab7",
-                options=_mp4s[:20],
-                format_func=lambda p: f"{p.name} ({round(p.stat().st_size / 1048576, 1)} MB)",
-                key="sel_gd_tab7",
-            )
-            if st.button("🚀 Đẩy video này vào 01_Videos_Reels_Tab7", key="btn_gd_tab7", use_container_width=True):
-                with st.spinner("Đang tải video lên Google Drive..."):
-                    _r = _up_tab_gd(str(_sel_v), source_tab="tab7")
-                if _r.get("ok"):
-                    st.success(f"Đã lưu vào `01_Videos_Reels_Tab7`: **{_r['name']}** — [Mở trên Drive]({_r.get('view_url', '')})")
-                else:
-                    st.error(f"Lỗi đẩy Drive: {_r.get('error')}")
-        else:
-            st.caption("Chưa có file video .mp4 mới trên máy chủ.")
-except Exception:
-    pass
+_latest_fb7_mp4 = None  # [Da chuyen muc Xem truoc video thanh qua sang Tab 9]
 
 # === TAB7_ULTRA_PERF_FOOTER_START ===
 try:
@@ -2421,3 +2255,11 @@ except Exception:
     pass
 # === TAB7_ULTRA_PERF_FOOTER_END ===
 
+# === TAB7_BG_GDRIVE_TRIGGER_START ===
+try:
+    from studio_all_in_one.gdrive_sync import scan_and_enqueue_recent_tab_video as _bg_scan_tab7
+    _bg_scan_tab7("tab7", only_recent_sec=900)
+except Exception:
+    pass
+st.caption("⚡ Video mới xuất sẽ tự động đồng bộ ngầm lên Google Drive — xem lại video thành quả & quản lý Drive tại **Tab 9 (Admin Cấu Hình)**.")
+# === TAB7_BG_GDRIVE_TRIGGER_END ===

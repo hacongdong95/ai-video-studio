@@ -181,42 +181,7 @@ except Exception:
 st.title("🔁 Remix & Biến Đổi Video AI (Sub • Giọng Đọc • Watermark • BGM)")
 
 # _GDRIVE_PRO_SYNC_PANEL_
-try:
-    with st.container(border=True):
-        from studio_all_in_one.gdrive_sync import list_gdrive_videos, download_gdrive_video, sync_all_local_assets_to_gdrive
-        _gd_h1, _gd_h2, _gd_h3, _gd_h4 = st.columns([2.2, 1.3, 1.2, 1.3])
-        with _gd_h1:
-            st.markdown("☁️ **Google Drive Pro:** Tự động lưu mọi video xuất ra")
-        with _gd_h2:
-            if st.button("🚀 Đẩy tất cả lên Drive", key="rmx_gd_sync_all_top", type="primary", use_container_width=True):
-                with st.spinner("Đang đồng bộ toàn bộ video, sub, audio & cấu hình lên Google Drive Pro..."):
-                    _sres = sync_all_local_assets_to_gdrive()
-                st.session_state["rmx_gd_files"] = list_gdrive_videos(limit=40)
-                st.success(f"Đã đẩy xong {_sres.get('uploaded', 0)} tệp lên Google Drive Pro!")
-        with _gd_h3:
-            if st.button("🔄 Tải DS Drive", key="rmx_gd_refresh_top", use_container_width=True):
-                st.session_state["rmx_gd_files"] = list_gdrive_videos(limit=40)
-        with _gd_h4:
-            st.link_button("📂 Mở Drive Pro", "https://drive.google.com/drive/folders/1l4bvAIpMuhkaxcAVDb9NZGG23gz2CRuE", use_container_width=True)
-
-        with st.expander("📋 Xem & Kéo video từ Google Drive Pro về máy hiện tại", expanded=False):
-            _gd_list = st.session_state.get("rmx_gd_files")
-            if _gd_list is None:
-                _gd_list = list_gdrive_videos(limit=25)
-                st.session_state["rmx_gd_files"] = _gd_list
-            if _gd_list:
-                for _idx, _gf in enumerate(_gd_list[:15]):
-                    _r1, _r2, _r3 = st.columns([3.2, 1.1, 1.1])
-                    _r1.markdown(f"**{_gf['name']}** — `{_gf.get('folder', 'Drive')}` ({_gf['size_mb']} MB)")
-                    _r2.link_button("🔗 Xem Drive", _gf["view_url"], use_container_width=True)
-                    if _r3.button("⬇️ Kéo về máy", key=f"rmx_gd_dl_{_idx}_{_gf['id']}", use_container_width=True):
-                        _saved_p = download_gdrive_video(_gf["id"], dest_dir="shared_videos")
-                        if _saved_p:
-                            st.success(f"Đã tải về: `{_saved_p}`")
-            else:
-                st.info("Chưa có video nào trên Drive hoặc chưa chia sẻ quyền Editor cho Service Account.")
-except Exception as _gd_ui_err:
-    st.warning(f"Lỗi kết nối Google Drive Pro: {_gd_ui_err}")
+pass  # [Da chuyen giao dien Google Drive sang Tab 9]
 
 st.caption("Tải 1 hoặc nhiều video → AI tự lấy lời thoại cũ viết sub & caption mới → Đồng bộ 1–1 giọng TTS, sub & cảnh quay → Lưu/dùng lại mẫu tùy biến.")
 
@@ -1776,31 +1741,13 @@ except Exception:
     pass
 
 # _MANUAL_TAB_GDRIVE_PUSH_
+pass  # [Da chuyen giao dien Google Drive sang Tab 9]
+
+# === TAB6_BG_GDRIVE_TRIGGER_START ===
 try:
-    with st.expander("☁️ Đồng bộ Google Drive (02_Videos_Remix_Tab6)", expanded=False):
-        from pathlib import Path as _GdPath
-        from studio_all_in_one.gdrive_sync import upload_video_to_gdrive as _up_tab_gd
-        _scan_dirs = [_GdPath("output"), _GdPath("outputs"), _GdPath("fb_reels_out"), _GdPath("shared_videos"), _GdPath("studio_all_in_one/output"), _GdPath("studio_all_in_one/outputs"), _GdPath("data/output"), _GdPath("uploads_video")]
-        _mp4s = []
-        for _sd in _scan_dirs:
-            if _sd.exists():
-                _mp4s.extend([f for f in _sd.rglob("*.mp4") if f.is_file() and f.stat().st_size > 20_000])
-        _mp4s.sort(key=lambda x: x.stat().st_mtime, reverse=True)
-        if _mp4s:
-            _sel_v = st.selectbox(
-                "Chọn video để đẩy vào thư mục 02_Videos_Remix_Tab6",
-                options=_mp4s[:20],
-                format_func=lambda p: f"{p.name} ({round(p.stat().st_size / 1048576, 1)} MB)",
-                key="sel_gd_tab6",
-            )
-            if st.button("🚀 Đẩy video này vào 02_Videos_Remix_Tab6", key="btn_gd_tab6", use_container_width=True):
-                with st.spinner("Đang tải video lên Google Drive..."):
-                    _r = _up_tab_gd(str(_sel_v), source_tab="tab6")
-                if _r.get("ok"):
-                    st.success(f"Đã lưu vào `02_Videos_Remix_Tab6`: **{_r['name']}** — [Mở trên Drive]({_r.get('view_url', '')})")
-                else:
-                    st.error(f"Lỗi đẩy Drive: {_r.get('error')}")
-        else:
-            st.caption("Chưa có file video .mp4 mới trên máy chủ.")
+    from studio_all_in_one.gdrive_sync import scan_and_enqueue_recent_tab_video as _bg_scan_tab6
+    _bg_scan_tab6("tab6", only_recent_sec=900)
 except Exception:
     pass
+st.caption("⚡ Video mới xuất sẽ tự động đồng bộ ngầm lên Google Drive — xem lại video thành quả & quản lý Drive tại **Tab 9 (Admin Cấu Hình)**.")
+# === TAB6_BG_GDRIVE_TRIGGER_END ===
