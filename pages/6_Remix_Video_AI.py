@@ -130,7 +130,7 @@ try:
                     _r1, _r2, _r3 = st.columns([3.2, 1.1, 1.1])
                     _r1.markdown(f"**{_gf['name']}** — `{_gf.get('folder', 'Drive')}` ({_gf['size_mb']} MB)")
                     _r2.link_button("🔗 Xem Drive", _gf["view_url"], use_container_width=True)
-                    if _r3.button("⬇️ Kéo về máy", key=f"rmx_gd_dl_{idx}_{_gf['id']}", use_container_width=True):
+                    if _r3.button("⬇️ Kéo về máy", key=f"rmx_gd_dl_{_idx}_{_gf['id']}", use_container_width=True):
                         _saved_p = download_gdrive_video(_gf["id"], dest_dir="shared_videos")
                         if _saved_p:
                             st.success(f"Đã tải về: `{_saved_p}`")
