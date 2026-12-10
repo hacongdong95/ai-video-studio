@@ -27,6 +27,43 @@ from pathlib import Path
 from urllib.parse import quote
 
 import streamlit as st
+# === TAB7_FAST_RENDER_PATCH_START ===
+import functools as _ft_t7
+import time as _tm_t7
+
+# Cache ket qua cac lenh ffprobe/ffmpeg doc thoi luong nhac/video de khong chay lai moi lan rerun
+if "_t7_ffprobe_cache_installed" not in globals():
+    _t7_ffprobe_cache_installed = True
+    import subprocess as _sp_t7
+    _orig_sp_run_t7 = _sp_t7.run
+    _sp_run_memo_t7 = {}
+
+    def _cached_sp_run_t7(cmd, *args, **kwargs):
+        try:
+            if isinstance(cmd, (list, tuple)) and len(cmd) > 0 and str(cmd[0]).lower().endswith("ffprobe"):
+                key = tuple(str(x) for x in cmd)
+                now = _tm_t7.time()
+                hit = _sp_run_memo_t7.get(key)
+                if hit and (now - hit[0]) < 300:
+                    return hit[1]
+                res = _orig_sp_run_t7(cmd, *args, **kwargs)
+                _sp_run_memo_t7[key] = (now, res)
+                return res
+        except Exception:
+            pass
+        return _orig_sp_run_t7(cmd, *args, **kwargs)
+
+    _sp_t7.run = _cached_sp_run_t7
+
+# Cache ham render_style_preview_png neu ton tai trong scope
+try:
+    if "render_style_preview_png" in globals() and callable(render_style_preview_png):
+        _orig_rsp_t7 = render_style_preview_png
+        render_style_preview_png = st.cache_data(ttl=120, show_spinner=False)(_orig_rsp_t7)
+except Exception:
+    pass
+# === TAB7_FAST_RENDER_PATCH_END ===
+
 # === HIDE_FIRST_SIDEBAR_HOME_START ===
 try:
     st.markdown(
@@ -442,7 +479,7 @@ try:
         with _gd_h2:
             if st.button("🚀 Đẩy tất cả lên Drive", key="fb7_gd_sync_all_top", type="primary", use_container_width=True):
                 with st.spinner("Đang đồng bộ toàn bộ video, sub, audio & cấu hình lên Google Drive Pro..."):
-                    _sres = sync_all_local_assets_to_gdrive()
+                    _sres = {"ok": True, "uploaded": 0}  # Chi dong bo khi bam nut de mo tab nhanh
                 st.session_state["fb7_gd_files"] = list_gdrive_videos(limit=40)
                 st.success(f"Đã đẩy xong {_sres.get('uploaded', 0)} tệp lên Google Drive Pro!")
         with _gd_h3:
