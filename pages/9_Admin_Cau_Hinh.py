@@ -33,6 +33,13 @@ st.caption("Chỉ quản trị viên mới xem được trạng thái chi tiết
 
 if not admin_password_configured():
     st.error("Chưa thiết lập `ADMIN_PASSWORD` nên trang Admin đang tạm khóa để bảo vệ hệ thống.")
+    # _ADMIN_SECRETS_STATUS_BOX_
+    from studio_all_in_one.admin_config import inspect_st_secrets_status as _iss
+    _st_info = _iss()
+    if not _st_info.get("ok"):
+        st.error(f"Lỗi đọc Secrets trên Streamlit Cloud: `{_st_info.get('error')}`")
+    else:
+        st.warning(f"Server đang đọc được các khóa cấp 1: `{_st_info.get('top')}` | Lồng bên trong: `{_st_info.get('nested')}`")
     st.markdown(
         """
 **Cách bật trang Admin (làm 1 lần):**

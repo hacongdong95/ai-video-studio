@@ -227,8 +227,42 @@ def build_secrets_toml_snippet() -> str:
 
 # _LOCAL_GIT_REPO_VAULT_FALLBACK_
 _REPO_VAULT_JSON = Path(__file__).resolve().parent.parent / "presets" / ".runtime_secrets_vault.json"
+LAST_SECRETS_ERROR = ""
 
-def _load_git_vault_json() -> dict:
+def inspect_st_secrets_status() -> dict:
+    """Tra ve danh sach ten khoa (khong lo gia tri) va loi parse neu co trong st.secrets."""
+    global LAST_SECRETS_ERROR
+    try:
+        top_keys = list(st.secrets.keys())
+        nested = {}
+        for k in top_keys:
+            val = st.secrets[k]
+            if hasattr(val, "keys"):
+                nested[str(k)] = list(val.keys())
+        LAST_SECRETS_ERROR = ""
+        return {"ok": True, "top": [str(x) for x in top_keys], "nested": nested, "error": ""}
+    except Exception as e:
+        LAST_SECRETS_ERROR = str(e)
+        return {"ok": False, "top": [], "nested": {}, "error": str(e)}
+
+def _scan_st_secrets_recursive(obj, target_upper: str) -> str:
+    try:
+        items = obj.items()
+    except Exception:
+        return ""
+    for k, v in items:
+        ks = str(k).strip().upper()
+        if isinstance(v, (str, int, float, bool)):
+            sv = str(v).strip()
+            if ks == target_upper and sv:
+                return sv
+        else:
+            found = _scan_st_secrets_recursive(v, target_upper)
+            if found:
+                return found
+    return ""
+
+def _load_git_vault_dict() -> dict:
     for cand in [RUNTIME_FILE, _REPO_VAULT_JSON]:
         if cand.exists():
             try:
@@ -239,7 +273,7 @@ def _load_git_vault_json() -> dict:
                 pass
     return {}
 
-def _lookup_secret_clean(key_name: str) -> str:
+def _resolve_secret_final(key_name: str) -> str:
     ku = key_name.strip().upper()
     aliases = {
         "GEMINI_API_KEY": ["GEMINI_API_KEY", "GOOGLE_API_KEY", "GEMINI_KEY"],
@@ -248,14 +282,26 @@ def _lookup_secret_clean(key_name: str) -> str:
         "ADMIN_PASSWORD": ["ADMIN_PASSWORD", "ADMIN_PASS", "PASSWORD"],
     }.get(ku, [ku])
 
-    # 1. Uu tien doc tu Manage app Secrets (st.secrets) & bien moi truong
+    # 1. Quet toan bo st.secrets (ca cap 1 lan ben trong [gdrive] / section con)
+    inspect_st_secrets_status()
     for cand in aliases:
-        v = _read_base_secret(cand)
-        if v:
-            return v
+        try:
+            if cand in st.secrets and str(st.secrets[cand]).strip():
+                return str(st.secrets[cand]).strip()
+        except Exception:
+            pass
+        found = _scan_st_secrets_recursive(st.secrets, cand)
+        if found:
+            return found
 
-    # 2. Fallback sang file vault trong Git repo (presets/.runtime_secrets_vault.json)
-    vault = _load_git_vault_json()
+    # 2. Quet bien moi truong os.environ
+    for cand in aliases:
+        ev = (os.environ.get(cand) or os.environ.get(cand.lower()) or "").strip()
+        if ev:
+            return ev
+
+    # 3. Quet file vault trong Git repo (presets/.runtime_secrets_vault.json)
+    vault = _load_git_vault_dict()
     for cand in aliases:
         for vk, vv in vault.items():
             if str(vk).strip().upper() == cand and str(vv).strip():
@@ -263,14 +309,14 @@ def _lookup_secret_clean(key_name: str) -> str:
     return ""
 
 def get_secret(key_name: str, default: str = "") -> str:
-    val = _lookup_secret_clean(key_name)
+    val = _resolve_secret_final(key_name)
     return val if val else default
 
 def admin_password_configured() -> bool:
-    return bool(_lookup_secret_clean("ADMIN_PASSWORD"))
+    return bool(_resolve_secret_final("ADMIN_PASSWORD"))
 
 def verify_admin_password(pw_in: str) -> bool:
-    expected = _lookup_secret_clean("ADMIN_PASSWORD")
+    expected = _resolve_secret_final("ADMIN_PASSWORD")
     if not expected or not pw_in:
         return False
     return hmac.compare_digest(str(pw_in).strip(), str(expected).strip())
