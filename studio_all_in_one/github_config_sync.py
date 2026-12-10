@@ -108,33 +108,38 @@ def push_configs_to_github_api(github_token: str, repo: str = "hacongdong95/ai-v
         return {"ok": False, "error": str(e)}
 
 # _HYDRATE_ST_SECRETS_
+def _deep_flatten_secrets(obj, out_dict):
+    try:
+        items = obj.items()
+    except Exception:
+        return
+    for k, v in items:
+        ks = str(k).strip()
+        if isinstance(v, (str, int, float, bool)):
+            sv = str(v).strip()
+            if sv:
+                out_dict[ks] = sv
+                out_dict[ks.upper()] = sv
+                out_dict[ks.lower()] = sv
+        else:
+            _deep_flatten_secrets(v, out_dict)
+
 def hydrate_from_st_secrets():
-    """Do toan bo gia tri tu Streamlit Cloud Secrets (st.secrets) vao os.environ, .env va file JSON cau hinh."""
+    """Do toan bo st.secrets (ke ca object AttrDict cua Streamlit Cloud) vao os.environ, .env va moi file JSON cau hinh."""
+    flat = {}
     try:
         import streamlit as st
-        sec = dict(st.secrets)
+        _deep_flatten_secrets(st.secrets, flat)
     except Exception:
-        return False
+        pass
 
-    if not sec:
-        return False
+    if not flat:
+        return {"ok": False, "keys": []}
 
-    flat = {}
-    for k, v in sec.items():
-        if isinstance(v, (str, int, float, bool)):
-            flat[str(k)] = str(v).strip()
-        elif isinstance(v, dict):
-            for sk, sv in v.items():
-                if isinstance(sv, (str, int, float, bool)):
-                    flat[f"{k}_{sk}"] = str(sv).strip()
-                    if str(sk) not in flat:
-                        flat[str(sk)] = str(sv).strip()
-
-    # Anh xa cac ten bien dong nghia (viet hoa / viet thuong)
     aliases = {
-        "GEMINI_API_KEY": ["gemini_api_key", "GOOGLE_API_KEY", "google_api_key", "API_KEY"],
-        "FB_PAGE_ID": ["fb_page_id", "PAGE_ID", "page_id", "DEFAULT_PAGE_ID"],
-        "FB_PAGE_ACCESS_TOKEN": ["fb_page_access_token", "PAGE_ACCESS_TOKEN", "page_access_token", "FB_TOKEN", "fb_token"],
+        "GEMINI_API_KEY": ["gemini_api_key", "GOOGLE_API_KEY", "google_api_key", "API_KEY", "gemini_key"],
+        "FB_PAGE_ID": ["fb_page_id", "PAGE_ID", "page_id", "DEFAULT_PAGE_ID", "default_page_id"],
+        "FB_PAGE_ACCESS_TOKEN": ["fb_page_access_token", "PAGE_ACCESS_TOKEN", "page_access_token", "FB_TOKEN", "fb_token", "access_token"],
         "FREESOUND_API_KEY": ["freesound_api_key"],
     }
     for canonical, alts in aliases.items():
@@ -152,36 +157,58 @@ def hydrate_from_st_secrets():
         if v:
             os.environ[k] = v
 
-    # Ghi ra .env neu thieu de cac module doc dotenv nhan ngay
+    # Ghi .env
     env_lines = [f'{k}="{v}"' for k, v in flat.items() if k.isupper() and v]
     if env_lines:
         Path(".env").write_text("\n".join(env_lines) + "\n", encoding="utf-8")
 
-    # Khoi tao lai fb_page_token.json neu co trong st.secrets
-    if flat.get("FB_PAGE_ID") and flat.get("FB_PAGE_ACCESS_TOKEN"):
-        fb_obj = {
-            "page_id": flat["FB_PAGE_ID"],
-            "page_access_token": flat["FB_PAGE_ACCESS_TOKEN"],
-        }
-        for target_json in [
-            Path("studio_all_in_one/fb_page_token.json"),
-            Path("config/fb_page_token.json"),
-        ]:
-            target_json.parent.mkdir(parents=True, exist_ok=True)
-            target_json.write_text(json.dumps(fb_obj, ensure_ascii=False, indent=2), encoding="utf-8")
+    # Ghi tat ca cac file JSON cau hinh ma he thong co the doc
+    fb_id = flat.get("FB_PAGE_ID", "")
+    fb_tk = flat.get("FB_PAGE_ACCESS_TOKEN", "")
+    gem_k = flat.get("GEMINI_API_KEY", "")
 
-    # Khoi tao lai file cau hinh admin chung neu ton tai thu muc config/data
-    admin_obj = {k.lower(): v for k, v in flat.items() if v}
-    for cfg_cand in [
-        Path("config/admin_config.json"),
+    if fb_id or fb_tk:
+        fb_payload = {
+            "page_id": fb_id,
+            "fb_page_id": fb_id,
+            "page_access_token": fb_tk,
+            "fb_page_access_token": fb_tk,
+            "access_token": fb_tk,
+            "pages": [{"id": fb_id, "name": "Default Fanpage", "access_token": fb_tk}] if fb_id and fb_tk else [],
+        }
+        for jp in [
+            Path("studio_all_in_one/fb_page_token.json"),
+            Path("studio_all_in_one/fb_config.json"),
+            Path("studio_all_in_one/fanpage_config.json"),
+            Path("config/fb_page_token.json"),
+            Path("config/fb_config.json"),
+            Path("fb_page_token.json"),
+        ]:
+            jp.parent.mkdir(parents=True, exist_ok=True)
+            jp.write_text(json.dumps(fb_payload, ensure_ascii=False, indent=2), encoding="utf-8")
+
+    admin_payload = {k.lower(): v for k, v in flat.items() if v}
+    if gem_k:
+        admin_payload["gemini_api_key"] = gem_k
+        admin_payload["GEMINI_API_KEY"] = gem_k
+    for ap in [
         Path("studio_all_in_one/admin_config.json"),
+        Path("studio_all_in_one/app_config.json"),
+        Path("studio_all_in_one/settings.json"),
+        Path("config/admin_config.json"),
+        Path("config/app_config.json"),
+        Path("config/settings.json"),
+        Path("admin_config.json"),
     ]:
-        if cfg_cand.exists():
+        ap.parent.mkdir(parents=True, exist_ok=True)
+        existing = {}
+        if ap.exists():
             try:
-                cur_j = json.loads(cfg_cand.read_text(encoding="utf-8"))
-                if isinstance(cur_j, dict):
-                    cur_j.update(admin_obj)
-                    cfg_cand.write_text(json.dumps(cur_j, ensure_ascii=False, indent=2), encoding="utf-8")
+                existing = json.loads(ap.read_text(encoding="utf-8"))
             except Exception:
-                pass
-    return True
+                existing = {}
+        if isinstance(existing, dict):
+            existing.update(admin_payload)
+            ap.write_text(json.dumps(existing, ensure_ascii=False, indent=2), encoding="utf-8")
+
+    return {"ok": True, "has_gemini": bool(gem_k), "has_fb": bool(fb_id and fb_tk), "keys": sorted([k for k in flat if k.isupper()])}
