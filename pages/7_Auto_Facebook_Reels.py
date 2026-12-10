@@ -509,43 +509,7 @@ with st.sidebar:
 
 st.title("📲 Auto Remix & Đăng Facebook Reels + Gắn Link")
 
-# _GDRIVE_PRO_SYNC_PANEL_
-try:
-    with st.container(border=True):
-        from studio_all_in_one.gdrive_sync import list_gdrive_videos, download_gdrive_video, sync_all_local_assets_to_gdrive
-        _gd_h1, _gd_h2, _gd_h3, _gd_h4 = st.columns([2.2, 1.3, 1.2, 1.3])
-        with _gd_h1:
-            st.markdown("☁️ **Google Drive Pro:** Tự động lưu mọi video xuất ra")
-        with _gd_h2:
-            if st.button("🚀 Đẩy tất cả lên Drive", key="fb7_gd_sync_all_top", type="primary", use_container_width=True):
-                with st.spinner("Đang đồng bộ toàn bộ video, sub, audio & cấu hình lên Google Drive Pro..."):
-                    _sres = {"ok": True, "uploaded": 0}  # Chi dong bo khi bam nut de mo tab nhanh
-                st.session_state["fb7_gd_files"] = list_gdrive_videos(limit=40)
-                st.success(f"Đã đẩy xong {_sres.get('uploaded', 0)} tệp lên Google Drive Pro!")
-        with _gd_h3:
-            if st.button("🔄 Tải DS Drive", key="fb7_gd_refresh_top", use_container_width=True):
-                st.session_state["fb7_gd_files"] = list_gdrive_videos(limit=40)
-        with _gd_h4:
-            st.link_button("📂 Mở Drive Pro", "https://drive.google.com/drive/folders/1l4bvAIpMuhkaxcAVDb9NZGG23gz2CRuE", use_container_width=True)
-
-        with st.expander("📋 Xem & Kéo video từ Google Drive Pro về máy hiện tại", expanded=False):
-            _gd_list = st.session_state.get("fb7_gd_files")
-            if _gd_list is None:
-                _gd_list = st.session_state.get("fb7_gd_files") or []
-                st.session_state["fb7_gd_files"] = _gd_list
-            if _gd_list:
-                for _idx, _gf in enumerate(_gd_list[:15]):
-                    _r1, _r2, _r3 = st.columns([3.2, 1.1, 1.1])
-                    _r1.markdown(f"**{_gf['name']}** — `{_gf.get('folder', 'Drive')}` ({_gf['size_mb']} MB)")
-                    _r2.link_button("🔗 Xem Drive", _gf["view_url"], use_container_width=True)
-                    if _r3.button("⬇️ Kéo về máy", key=f"fb7_gd_dl_{_idx}_{_gf['id']}", use_container_width=True):
-                        _saved_p = download_gdrive_video(_gf["id"], dest_dir="shared_videos")
-                        if _saved_p:
-                            st.success(f"Đã tải về: `{_saved_p}`")
-            else:
-                st.info("Chưa có video nào trên Drive hoặc chưa chia sẻ quyền Editor cho Service Account.")
-except Exception as _gd_ui_err:
-    st.warning(f"Lỗi kết nối Google Drive Pro: {_gd_ui_err}")
+# _GDRIVE_PRO_SYNC_PANEL_ (Da gon de tang toc Tab 7 - tu dong day Drive khi xuat video)
 
 st.caption(
     "Quy trình khép kín chuẩn Tab 6: Remix video 9:16 → AI viết sub độc quyền & slogan kênh → "
