@@ -25,6 +25,46 @@ from pathlib import Path
 from urllib.parse import quote
 
 import streamlit as st
+# === INSTANT_WIDGET_RERUN_CACHE_START ===
+import subprocess as _sp_inst
+import time as _tm_inst
+from pathlib import Path as _InstPath
+
+if "_inst_ffmpeg_trim_cache_installed" not in globals():
+    _inst_ffmpeg_trim_cache_installed = True
+    _orig_sp_run_inst = _sp_inst.run
+    _memo_sp_inst = {}
+
+    def _fast_sp_run_inst(cmd, *args, **kwargs):
+        try:
+            if isinstance(cmd, (list, tuple)) and len(cmd) >= 4:
+                exe = str(cmd[0]).lower()
+                # Neu la lenh ffmpeg cat nhac nghe thu (-ss ... -t ...) ra file _out_play da ton tai -> bo qua chay lai!
+                if exe.endswith("ffmpeg") and "-ss" in cmd and "-t" in cmd:
+                    out_arg = str(cmd[-1])
+                    out_p = _InstPath(out_arg)
+                    if out_p.suffix.lower() in (".mp3", ".wav", ".m4a") and out_p.exists() and out_p.stat().st_size > 2048:
+                        class _DummyCompleted:
+                            returncode = 0
+                            stdout = b""
+                            stderr = b""
+                        return _DummyCompleted()
+                if exe.endswith("ffprobe"):
+                    key = tuple(str(x) for x in cmd)
+                    now = _tm_inst.time()
+                    hit = _memo_sp_inst.get(key)
+                    if hit and (now - hit[0]) < 600:
+                        return hit[1]
+                    res = _orig_sp_run_inst(cmd, *args, **kwargs)
+                    _memo_sp_inst[key] = (now, res)
+                    return res
+        except Exception:
+            pass
+        return _orig_sp_run_inst(cmd, *args, **kwargs)
+
+    _sp_inst.run = _fast_sp_run_inst
+# === INSTANT_WIDGET_RERUN_CACHE_END ===
+
 # === HIDE_FIRST_SIDEBAR_HOME_START ===
 try:
     st.markdown(

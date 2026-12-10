@@ -4,3 +4,6 @@ headless = true
 
 [browser]
 gatherUsageStats = false
+
+[runner]
+fastReruns = true
