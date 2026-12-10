@@ -300,13 +300,39 @@ def sync_all_local_assets_to_gdrive() -> Dict[str, int]:
 # _OAUTH_GDRIVE_OVERRIDE_
 def _read_gdrive_toml_dict():
     cfg = {}
-    folder_id = "1l4bvAIpMuhkaxcAVDb9NZGG23gz2CRuE"
+    folder_id = ""
     try:
         import streamlit as st
         if "gdrive" in st.secrets:
-            cfg = dict(st.secrets["gdrive"])
+            st_gd = dict(st.secrets["gdrive"])
+            if st_gd.get("folder_id"):
+                folder_id = str(st_gd["folder_id"]).strip()
+            if st_gd.get("refresh_token") and st_gd.get("client_id") and st_gd.get("client_secret"):
+                cfg = st_gd
     except Exception:
         pass
+
+    if not (cfg.get("refresh_token") and cfg.get("client_id") and cfg.get("client_secret")):
+        try:
+            from studio_all_in_one.admin_config import get_secret as _ac_get_gd
+            rt = _ac_get_gd("GDRIVE_REFRESH_TOKEN")
+            cid = _ac_get_gd("GDRIVE_CLIENT_ID")
+            csec = _ac_get_gd("GDRIVE_CLIENT_SECRET")
+            fid = _ac_get_gd("GDRIVE_FOLDER_ID")
+            if fid and not folder_id:
+                folder_id = fid
+            if rt and cid and csec:
+                cfg = {
+                    "auth_mode": "oauth_user",
+                    "client_id": cid,
+                    "client_secret": csec,
+                    "refresh_token": rt,
+                    "token_uri": "https://oauth2.googleapis.com/token",
+                    "folder_id": folder_id,
+                }
+        except Exception:
+            pass
+
     if not cfg:
         for cand in [Path(".streamlit/secrets.toml"), Path(__file__).resolve().parent.parent / ".streamlit/secrets.toml"]:
             if cand.exists():
@@ -324,9 +350,9 @@ def _read_gdrive_toml_dict():
                         parsed = toml.loads(raw)
                 if isinstance(parsed.get("gdrive"), dict):
                     cfg = dict(parsed["gdrive"])
+                    if cfg.get("folder_id") and not folder_id:
+                        folder_id = str(cfg["folder_id"]).strip()
                     break
-    if cfg.get("folder_id"):
-        folder_id = str(cfg["folder_id"]).strip()
     return cfg, folder_id
 
 
@@ -357,7 +383,6 @@ def _build_gdrive_oauth_or_sa_service():
     return None, folder_id
 
 
-# Ghi de tat ca cac ham doc config / build service hien co trong module nay
 for _fn_name in ["_load_gdrive_cfg", "_get_gdrive_config", "load_gdrive_config"]:
     if _fn_name in globals():
         globals()[_fn_name] = _read_gdrive_toml_dict
@@ -365,134 +390,3 @@ for _fn_name in ["_load_gdrive_cfg", "_get_gdrive_config", "load_gdrive_config"]
 for _bs_name in ["_build_service", "_get_drive_service", "_get_gdrive_service", "get_drive_service"]:
     if _bs_name in globals():
         globals()[_bs_name] = _build_gdrive_oauth_or_sa_service
-
-# _STRICT_GDRIVE_UPLOAD_VERIFY_
-def check_gdrive_auth_mode() -> tuple[bool, str]:
-    """Kiem tra xem he thong dang dung OAuth Google One Pro hay Service Account 0GB."""
-    try:
-        import streamlit as _st_gd
-        gd_sec = dict(_st_gd.secrets.get("gdrive", {})) if "gdrive" in _st_gd.secrets else {}
-    except Exception:
-        gd_sec = {}
-    if gd_sec.get("refresh_token") and gd_sec.get("client_id") and gd_sec.get("client_secret"):
-        return True, "OAuth Google One Pro (Có dung lượng lưu video)"
-    if gd_sec.get("type") == "service_account":
-        return False, "Service Account (0 GB trên Gmail cá nhân — cần thêm refresh_token OAuth vào Secrets)"
-    return False, "Chưa cấu hình OAuth Google Drive"
-
-# _TAB_ROUTED_GDRIVE_UPLOAD_
-import time as _gd_time
-from googleapiclient.http import MediaFileUpload as _GdMediaFileUpload
-
-TAB_FOLDER_MAP = {
-    "tab6": "02_Videos_Remix_Tab6",
-    "tab7": "01_Videos_Reels_Tab7",
-    "tab8": "03_Videos_Shopee_Tab8",
-}
-
-def _infer_target_subfolder(file_path: str, source_tab: str = "") -> str:
-    st_key = (source_tab or "").strip().lower()
-    if st_key in TAB_FOLDER_MAP:
-        return TAB_FOLDER_MAP[st_key]
-    fname = Path(file_path).name.lower()
-    if "remix" in fname or "rmx" in fname:
-        return TAB_FOLDER_MAP["tab6"]
-    if "fbreel" in fname or "reel" in fname:
-        return TAB_FOLDER_MAP["tab7"]
-    if "shopee" in fname or "sp_" in fname:
-        return TAB_FOLDER_MAP["tab8"]
-    return TAB_FOLDER_MAP["tab6"]
-
-def _get_or_create_drive_subfolder(service, root_folder_id: str, subfolder_name: str) -> str:
-    safe_name = subfolder_name.replace("'", "\'")
-    q = (
-        f"'{root_folder_id}' in parents and name = '{safe_name}' "
-        "and mimeType = 'application/vnd.google-apps.folder' and trashed = false"
-    )
-    res = service.files().list(q=q, fields="files(id, name)", pageSize=5).execute()
-    files = res.get("files", [])
-    if files:
-        return files[0]["id"]
-    meta = {
-        "name": subfolder_name,
-        "mimeType": "application/vnd.google-apps.folder",
-        "parents": [root_folder_id],
-    }
-    created = service.files().create(body=meta, fields="id").execute()
-    return created["id"]
-
-def upload_video_to_gdrive(file_path: str, title: str = "", source_tab: str = "", folder_name: str = "") -> dict:
-    """Tai video MP4 len dung thu muc con cua Tab 6 / Tab 7 / Tab 8 trong AI_Video_Studio_Output."""
-    p = Path(file_path)
-    if not p.exists() or not p.is_file():
-        return {"ok": False, "error": f"Khong tim thay file: {file_path}"}
-    try:
-        service, root_fid = _build_service()
-        if not service or not root_fid:
-            return {"ok": False, "error": "Chua ket noi duoc Google Drive OAuth Pro trong Secrets."}
-        target_sub = (folder_name or "").strip() or _infer_target_subfolder(str(p), source_tab=source_tab)
-        sub_fid = _get_or_create_drive_subfolder(service, root_fid, target_sub)
-        up_name = (title or "").strip() or p.name
-        if not up_name.lower().endswith(p.suffix.lower()):
-            up_name += p.suffix
-
-        # Tranh trung lap neu file cung ten da ton tai trong thu muc con
-        safe_up = up_name.replace("'", "\'")
-        q_dup = f"'{sub_fid}' in parents and name = '{safe_up}' and trashed = false"
-        dup = service.files().list(q=q_dup, fields="files(id, webViewLink)", pageSize=1).execute().get("files", [])
-        media = _GdMediaFileUpload(str(p), mimetype="video/mp4", resumable=True)
-        if dup:
-            updated = service.files().update(
-                fileId=dup[0]["id"],
-                media_body=media,
-                fields="id, name, webViewLink",
-            ).execute()
-            return {
-                "ok": True,
-                "id": updated.get("id", ""),
-                "name": updated.get("name", up_name),
-                "folder_name": target_sub,
-                "view_url": updated.get("webViewLink", ""),
-            }
-
-        meta = {"name": up_name, "parents": [sub_fid]}
-        created = service.files().create(body=meta, media_body=media, fields="id, name, webViewLink").execute()
-        return {
-            "ok": True,
-            "id": created.get("id", ""),
-            "name": created.get("name", up_name),
-            "folder_name": target_sub,
-            "view_url": created.get("webViewLink", ""),
-        }
-    except Exception as e:
-        return {"ok": False, "error": str(e)}
-
-def auto_sync_tab_video_to_gdrive(video_obj, tab_key: str, only_recent_sec: int = 300) -> dict:
-    """Tu dong day video moi xuat cua Tab len Google Drive dung thu muc con."""
-    try:
-        if not isinstance(video_obj, (str, Path)):
-            return {}
-        p = Path(str(video_obj))
-        if p.suffix.lower() not in (".mp4", ".mov", ".mkv") or not p.exists() or not p.is_file():
-            return {}
-        if p.stat().st_size < 20_000:
-            return {}
-        if only_recent_sec > 0 and (_gd_time.time() - p.stat().st_mtime) > only_recent_sec:
-            return {}
-        import streamlit as _st
-        synced = _st.session_state.setdefault("_gd_auto_synced_set", {})
-        sig = f"{tab_key}:{p.resolve()}:{int(p.stat().st_mtime)}"
-        if sig in synced:
-            return synced[sig]
-        res = upload_video_to_gdrive(str(p), source_tab=tab_key)
-        if res.get("ok"):
-            synced[sig] = res
-            _st.success(
-                f"☁️ Đã tự động lưu vào Google Drive (`AI_Video_Studio_Output / {res['folder_name']}`): "
-                f"**{res['name']}**" + (f" — [Mở trên Drive]({res['view_url']})" if res.get("view_url") else "")
-            )
-        elif res.get("error"):
-            _st.warning(f"⚠️ Chưa đẩy được lên Google Drive: {res['error']}")
-        return res
-    except Exception:
-        return {}
