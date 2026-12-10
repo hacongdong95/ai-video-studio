@@ -629,3 +629,294 @@ def _resolve_target_folder(service, root_id: str, file_path, category: str = "")
         return c_sub["id"]
     return folder_id
 # === FIX_EMPTY_FOLDER_ID_404_END ===
+
+
+# === AUTO_AI_PRODUCT_FOLDER_BUNDLE_START ===
+import json as _json_ai
+import re as _re_ai
+import unicodedata as _ud_ai
+from datetime import datetime as _dt_ai
+from pathlib import Path as _AiPath
+
+def _ai_clean_folder_label(raw: str, fallback: str = "Video_San_Pham") -> str:
+    s = str(raw or "").strip()
+    if not s:
+        return fallback
+    s = _re_ai.sub(r'[\\/:*?"<>|]+', " ", s)
+    s = _re_ai.sub(r"\s+", " ", s).strip()
+    return s[:68] if s else fallback
+
+def _ai_slug_stem(raw: str, fallback: str = "video_san_pham") -> str:
+    s = str(raw or "").strip().replace("đ", "d").replace("Đ", "D")
+    s = _ud_ai.normalize("NFKD", s).encode("ascii", "ignore").decode("ascii")
+    s = _re_ai.sub(r"[^a-zA-Z0-9]+", "_", s).strip("_")
+    return s[:48].strip("_") or fallback
+
+def _extract_context_from_session_and_sidecars(vp: _AiPath) -> dict:
+    """Tu dong gom moi manh moi co san (ten san pham, kich ban, link, file .srt/.json di kem)."""
+    ctx = {
+        "product_name": "",
+        "script_or_sub": "",
+        "existing_title": "",
+        "existing_caption": "",
+        "existing_comment": "",
+        "existing_hashtags": "",
+        "product_url": "",
+    }
+    # 1. Doc file .srt hoac .json cung ten voi video neu co
+    for ext in (".srt", ".txt", ".json"):
+        sc = vp.with_suffix(ext)
+        if sc.exists() and sc.is_file() and sc.stat().st_size < 50_000:
+            try:
+                raw_c = sc.read_text(encoding="utf-8", errors="ignore").strip()
+                if raw_c:
+                    ctx["script_or_sub"] += "\n" + raw_c[:1500]
+            except Exception:
+                pass
+
+    # 2. Quet st.session_state tim ten san pham, kich ban, link
+    try:
+        import streamlit as _st_ai
+        for k, v in _st_ai.session_state.items():
+            if not isinstance(v, (str, int, float)):
+                continue
+            sv = str(v).strip()
+            if not sv or len(sv) > 4000:
+                continue
+            kl = str(k).lower()
+            if not ctx["product_name"] and any(t in kl for t in ("product_name", "ten_sp", "tensp", "prod_name", "item_name", "sp_name", "ten_san_pham")):
+                ctx["product_name"] = sv
+            elif not ctx["existing_title"] and any(t in kl for t in ("video_title", "post_title", "tieu_de", "tieude", "hook_text", "headline")):
+                ctx["existing_title"] = sv
+            elif not ctx["existing_caption"] and any(t in kl for t in ("caption", "noi_dung", "noidung", "description", "mo_ta")):
+                ctx["existing_caption"] = sv
+            elif not ctx["existing_comment"] and any(t in kl for t in ("comment", "cmt", "binh_luan", "binhluan", "pin_cmt")):
+                ctx["existing_comment"] = sv
+            elif not ctx["existing_hashtags"] and any(t in kl for t in ("hashtag", "tags")):
+                ctx["existing_hashtags"] = sv
+            elif not ctx["product_url"] and any(t in kl for t in ("aff_link", "affiliate", "product_url", "product_link", "shopee_link", "link_sp")):
+                if sv.startswith("http"):
+                    ctx["product_url"] = sv
+            elif len(ctx["script_or_sub"]) < 1200 and any(t in kl for t in ("script", "kich_ban", "kichban", "sub", "voice_text", "tts_text", "prompt")):
+                ctx["script_or_sub"] += "\n" + sv[:1000]
+    except Exception:
+        pass
+    return ctx
+
+def _generate_post_pack_with_gemini(vp: _AiPath, ctx: dict) -> dict:
+    """Tu dong goi Gemini API sinh Ten san pham, Tieu de/Hook, Caption, Binh luan ghim (CMT) va Hashtag."""
+    fallback_prod = ctx.get("product_name") or ctx.get("existing_title") or vp.stem
+    result = {
+        "product_name": fallback_prod,
+        "title": ctx.get("existing_title") or f"Review chi tiết {fallback_prod}",
+        "caption": ctx.get("existing_caption") or f"Trải nghiệm thực tế {fallback_prod} cực kỳ tiện lợi, đáng thử ngay hôm nay!",
+        "comment": ctx.get("existing_comment") or f"Link sản phẩm chính hãng mình để ngay ở giỏ hàng / bình luận này nhé: {ctx.get('product_url') or '(Gắn link sản phẩm tại đây)'}",
+        "hashtags": ctx.get("existing_hashtags") or "#review #xuhuong #giadinhsudo #shopeevideo #tiktokshop",
+        "product_url": ctx.get("product_url") or "",
+    }
+
+    # Neu nguoi dung da dien san du ca title, caption, comment, hashtags thi giu nguyen
+    if ctx.get("existing_title") and ctx.get("existing_caption") and ctx.get("existing_comment") and ctx.get("existing_hashtags"):
+        return result
+
+    api_key = ""
+    try:
+        from studio_all_in_one.admin_config import get_secret as _gs_gem
+        api_key = str(_gs_gem("GEMINI_API_KEY") or "").strip()
+    except Exception:
+        pass
+    if not api_key:
+        import os as _os_gem
+        api_key = (_os_gem.environ.get("GEMINI_API_KEY") or _os_gem.environ.get("GOOGLE_API_KEY") or "").strip()
+    if not api_key:
+        return result
+
+    prompt = (
+        "Bạn là chuyên gia viết nội dung bán hàng video ngắn (Facebook Reels, TikTok, Shopee Video).\n"
+        "Dựa vào thông tin sau của video vừa xuất, hãy tự động tạo trọn bộ nội dung đăng bài hấp dẫn bằng tiếng Việt tự nhiên.\n"
+        f"- Tên file video: {vp.name}\n"
+        f"- Tên sản phẩm gợi ý: {ctx.get('product_name') or '(Tự suy luận từ kịch bản/tên file)'}\n"
+        f"- Tiêu đề có sẵn: {ctx.get('existing_title') or ''}\n"
+        f"- Link sản phẩm: {ctx.get('product_url') or ''}\n"
+        f"- Kịch bản / Phụ đề video: {(ctx.get('script_or_sub') or '')[:1800]}\n\n"
+        "Trả về DUY NHẤT 1 object JSON hợp lệ (không giải thích thêm) theo đúng 5 khóa sau:\n"
+        '{"product_name": "Tên sản phẩm ngắn gọn rõ ràng (3-8 từ) để đặt tên thư mục", '
+        '"title": "Tiêu đề / Hook giật tít ngắn gọn thu hút người xem", '
+        '"caption": "Đoạn mô tả bài đăng tự nhiên, nêu lợi ích nổi bật và kêu gọi hành động", '
+        '"comment": "Bình luận ghim (CMT) điều hướng người mua bấm vào giỏ hàng hoặc link sản phẩm", '
+        '"hashtags": "5-8 hashtag tiếng Việt liên quan viết liền có dấu #"}'
+    )
+
+    try:
+        import urllib.request as _ureq
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key={api_key}"
+        payload = {
+            "contents": [{"parts": [{"text": prompt}]}],
+            "generationConfig": {"temperature": 0.7, "responseMimeType": "application/json"},
+        }
+        req = _ureq.Request(
+            url,
+            data=_json_ai.dumps(payload).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with _ureq.urlopen(req, timeout=20) as resp:
+            body = _json_ai.loads(resp.read().decode("utf-8"))
+        raw_txt = body["candidates"][0]["content"]["parts"][0]["text"].strip()
+        raw_txt = _re_ai.sub(r"^```(?:json)?|```$", "", raw_txt, flags=_re_ai.MULTILINE).strip()
+        parsed = _json_ai.loads(raw_txt)
+        if isinstance(parsed, dict):
+            for k in ("product_name", "title", "caption", "comment", "hashtags"):
+                if str(parsed.get(k, "")).strip():
+                    result[k] = str(parsed[k]).strip()
+    except Exception:
+        pass
+
+    return result
+
+def save_auto_ai_product_bundle_to_gdrive(video_path: str, source_tab: str = "tab6") -> dict:
+    """Tu dong goi AI sinh thong tin + tao folder ten san pham tren Google Drive + luu du video .mp4 & file .txt."""
+    vp = _AiPath(str(video_path or "").strip())
+    if not vp.exists() or not vp.is_file():
+        return {"ok": False, "error": f"Khong tim thay file video: {video_path}"}
+
+    try:
+        service, raw_root_id = _build_service()
+        if not service:
+            return {"ok": False, "error": "Chua ket noi duoc Google Drive OAuth Pro"}
+        root_id = _ensure_valid_root_folder_id(service, raw_root_id) if "_ensure_valid_root_folder_id" in globals() else raw_root_id
+
+        t_low = (source_tab or "").strip().lower()
+        if "tab7" in t_low or "reel" in t_low:
+            tab_sub = "01_Videos_Reels_Tab7"
+        elif "tab8" in t_low or "shopee" in t_low:
+            tab_sub = "03_Videos_Shopee_Tab8"
+        else:
+            tab_sub = "02_Videos_Remix_Tab6"
+
+        tab_folder_id = _get_or_create_subfolder(service, root_id, tab_sub)
+
+        ctx = _extract_context_from_session_and_sidecars(vp)
+        pack = _generate_post_pack_with_gemini(vp, ctx)
+
+        folder_label = _ai_clean_folder_label(pack["product_name"], fallback=vp.stem)
+        ts_tag = _dt_ai.now().strftime("%d-%m_%H%M")
+        prod_folder_name = f"{folder_label} ({ts_tag})"
+        prod_folder_id = _get_or_create_subfolder(service, tab_folder_id, prod_folder_name)
+
+        stem = _ai_slug_stem(pack["product_name"], fallback=vp.stem)
+        video_drive_name = f"{stem}{vp.suffix}"
+        txt_drive_name = f"{stem}.txt"
+
+        txt_content = [
+            f"TÊN SẢN PHẨM: {pack['product_name']}",
+            f"THỜI GIAN TẠO: {_dt_ai.now().strftime('%Y-%m-%d %H:%M:%S')}",
+        ]
+        if pack.get("product_url"):
+            txt_content.append(f"LINK SẢN PHẨM: {pack['product_url']}")
+        txt_content.extend([
+            "=" * 50,
+            "1. TIÊU ĐỀ / HOOK VIDEO:",
+            pack["title"],
+            "",
+            "2. CAPTION MÔ TẢ BÀI ĐĂNG:",
+            pack["caption"],
+            "",
+            "3. BÌNH LUẬN GHIM (CMT):",
+            pack["comment"],
+            "",
+            "4. HASHTAG:",
+            pack["hashtags"],
+        ])
+
+        local_txt = vp.parent / txt_drive_name
+        local_txt.write_text("\n".join(txt_content) + "\n", encoding="utf-8")
+
+        from googleapiclient.http import MediaFileUpload as _AiMedia
+        import mimetypes as _ai_mime
+
+        def _upload_item(local_f: _AiPath, d_name: str, fallback_mime: str):
+            mt, _ = _ai_mime.guess_type(str(local_f))
+            mt = mt or fallback_mime
+            safe_n = d_name.replace("'", "\\'")
+            q = f"name = '{safe_n}' and '{prod_folder_id}' in parents and trashed = false"
+            ex = service.files().list(q=q, fields="files(id, name, webViewLink)").execute().get("files", [])
+            media = _AiMedia(str(local_f), mimetype=mt, resumable=True)
+            if ex:
+                return service.files().update(fileId=ex[0]["id"], media_body=media, fields="id, name, webViewLink").execute()
+            return service.files().create(
+                body={"name": d_name, "parents": [prod_folder_id]},
+                media_body=media,
+                fields="id, name, webViewLink",
+            ).execute()
+
+        up_v = _upload_item(vp, video_drive_name, "video/mp4")
+        up_t = _upload_item(local_txt, txt_drive_name, "text/plain; charset=utf-8")
+
+        return {
+            "ok": True,
+            "folder_name": f"{tab_sub} / {prod_folder_name}",
+            "product_folder": prod_folder_name,
+            "folder_url": f"https://drive.google.com/drive/folders/{prod_folder_id}",
+            "video_name": up_v.get("name", video_drive_name),
+            "txt_name": up_t.get("name", txt_drive_name),
+        }
+    except Exception as exc:
+        return {"ok": False, "error": str(exc)}
+
+# Noi vao auto_sync_tab_video_to_gdrive va upload_video_to_gdrive de moi video xuat ra tu dong tao folder + AI txt
+def auto_sync_tab_video_to_gdrive(video_obj, tab_key: str = "tab6", only_recent_sec: int = 1800) -> dict:
+    import time as _ai_t
+    if not isinstance(video_obj, (str, _AiPath)):
+        return {}
+    vp = _AiPath(str(video_obj))
+    if vp.suffix.lower() not in (".mp4", ".mov", ".mkv") or not vp.exists() or not vp.is_file():
+        return {}
+    if vp.stat().st_size < 10_000:
+        return {}
+    if only_recent_sec > 0 and (_ai_t.time() - vp.stat().st_mtime) > only_recent_sec:
+        return {}
+    try:
+        import streamlit as _st_ai_sync
+        synced = _st_ai_sync.session_state.setdefault("_gd_ai_bundle_synced_map", {})
+        sig = f"{tab_key}:{vp.resolve()}:{int(vp.stat().st_mtime)}"
+        if sig in synced:
+            return synced[sig]
+        out = save_auto_ai_product_bundle_to_gdrive(str(vp), source_tab=tab_key)
+        synced[sig] = out
+        if out.get("ok"):
+            _st_ai_sync.success(
+                f"Đã tự động tạo bộ nội dung AI & lưu vào Google Drive (**{out['folder_name']}**): "
+                f"`{out['video_name']}` + `{out['txt_name']}` — [Mở thư mục]({out['folder_url']})"
+            )
+        elif out.get("error"):
+            _st_ai_sync.warning(f"Chưa đẩy được bộ sản phẩm lên Google Drive: {out['error']}")
+        return out
+    except Exception as exc:
+        return {"ok": False, "error": str(exc)}
+
+_prev_upload_video_before_ai_bundle = upload_video_to_gdrive
+
+def upload_video_to_gdrive(
+    video_path: str = "",
+    title: str = "",
+    category: str = "",
+    source_tab: str = "",
+    folder_name: str = "",
+    file_path: str = "",
+) -> dict:
+    target = str(video_path or file_path or "").strip()
+    if target and _AiPath(target).exists():
+        tab_hint = source_tab or category or folder_name or "tab6"
+        res = save_auto_ai_product_bundle_to_gdrive(target, source_tab=tab_hint)
+        if res.get("ok"):
+            return res
+    return _prev_upload_video_before_ai_bundle(
+        video_path=video_path,
+        title=title,
+        category=category,
+        source_tab=source_tab,
+        folder_name=folder_name,
+        file_path=file_path,
+    )
+# === AUTO_AI_PRODUCT_FOLDER_BUNDLE_END ===
