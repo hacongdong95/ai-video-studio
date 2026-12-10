@@ -1114,7 +1114,7 @@ except Exception:
 
 # === REELS_POST_ID_COMMENT_FIX_START ===
 def _resolve_reels_comment_targets(video_id: str, page_id: str, token: str) -> list[str]:
-    """Tim tat ca ID hop le de binh luan duoi Reels (post_id tren bang tin, page_id_post_id, va video_id)."""
+    """Tim tat ca ID hop le de binh luan duoi Reels (post_id tren feed/published_posts, page_id_post_id, video_id)."""
     graph_base = "https://graph.facebook.com/v21.0"
     targets: list[str] = []
     vid = str(video_id or "").strip()
@@ -1146,24 +1146,29 @@ def _resolve_reels_comment_targets(video_id: str, page_id: str, token: str) -> l
     except Exception:
         pass
 
-    # 2. Tra cuu them trong danh sach video_reels cua Page (truong hop video vua chuyen tu DRAFT sang PUBLISHED)
+    # 2. Tra cuu trong published_posts va feed cua Page (Reels da dang luon co 1 post_id dang {page_id}_{post_id})
     if pid:
-        try:
-            r_list = requests.get(
-                f"{graph_base}/{pid}/video_reels",
-                params={"fields": "id,post_id,permalink_url,status", "limit": 15, "access_token": token},
-                timeout=15,
-            )
-            if r_list.status_code == 200:
-                for item in (r_list.json() or {}).get("data") or []:
-                    if str(item.get("id") or "") == vid:
-                        p_sub = str(item.get("post_id") or "").strip()
-                        if p_sub:
-                            _add(p_sub)
-                            if "_" not in p_sub:
-                                _add(f"{pid}_{p_sub}")
-        except Exception:
-            pass
+        for edge in ("published_posts", "feed", "video_reels"):
+            try:
+                fields_q = "id,post_id,permalink_url,attachments{target{id},url}" if edge != "video_reels" else "id,post_id,permalink_url,status"
+                r_ed = requests.get(
+                    f"{graph_base}/{pid}/{edge}",
+                    params={"fields": fields_q, "limit": 15, "access_token": token},
+                    timeout=15,
+                )
+                if r_ed.status_code == 200:
+                    for item in (r_ed.json() or {}).get("data") or []:
+                        raw_str = json.dumps(item)
+                        if vid in raw_str:
+                            item_id = str(item.get("id") or "").strip()
+                            p_sub = str(item.get("post_id") or "").strip()
+                            if p_sub:
+                                _add(f"{pid}_{p_sub}" if "_" not in p_sub else p_sub)
+                                _add(p_sub)
+                            if item_id and item_id != vid:
+                                _add(item_id)
+            except Exception:
+                pass
 
     _add(vid)
     return targets
