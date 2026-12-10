@@ -3,6 +3,16 @@ import socket, sys
 from datetime import datetime, timedelta
 from pathlib import Path
 import streamlit as st
+# === HIDE_FIRST_SIDEBAR_HOME_START ===
+try:
+    st.markdown(
+        "<style>[data-testid='stSidebarNav'] ul li:first-child { display: none !important; }</style>",
+        unsafe_allow_html=True,
+    )
+except Exception:
+    pass
+# === HIDE_FIRST_SIDEBAR_HOME_END ===
+
 # _AUTO_GDRIVE_TAB_HOOK_
 try:
     import streamlit as _st_gd_hook

@@ -25,6 +25,23 @@ from pathlib import Path
 import imageio_ffmpeg
 import numpy as np
 import streamlit as st
+# === DIRECT_TO_TAB6_HIDE_HOME_START ===
+import streamlit as _st_entry
+try:
+    _st_entry.markdown(
+        """
+        <style>
+        [data-testid="stSidebarNav"] ul li:first-child { display: none !important; }
+        </style>
+        """,
+        unsafe_allow_html=True,
+    )
+    if hasattr(_st_entry, "switch_page"):
+        _st_entry.switch_page("pages/6_Remix_Video_AI.py")
+except Exception:
+    pass
+# === DIRECT_TO_TAB6_HIDE_HOME_END ===
+
 # _HYDRATE_SECRETS_HOOK_
 try:
     from studio_all_in_one.github_config_sync import hydrate_from_st_secrets as _hsec

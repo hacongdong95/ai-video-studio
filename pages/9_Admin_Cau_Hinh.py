@@ -3,6 +3,16 @@ from pathlib import Path
 
 import requests
 import streamlit as st
+# === HIDE_FIRST_SIDEBAR_HOME_START ===
+try:
+    st.markdown(
+        "<style>[data-testid='stSidebarNav'] ul li:first-child { display: none !important; }</style>",
+        unsafe_allow_html=True,
+    )
+except Exception:
+    pass
+# === HIDE_FIRST_SIDEBAR_HOME_END ===
+
 # _HYDRATE_SECRETS_HOOK_
 try:
     from studio_all_in_one.github_config_sync import hydrate_from_st_secrets as _hsec
