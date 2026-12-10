@@ -53,8 +53,22 @@ def _build_service():
     info, folder_id = _load_gdrive_cfg()
     if not info:
         return None, folder_id
-    from google.oauth2 import service_account
     from googleapiclient.discovery import build
+    if info.get("refresh_token") and info.get("client_id") and info.get("client_secret"):
+        from google.oauth2.credentials import Credentials
+        from google.auth.transport.requests import Request
+        creds = Credentials(
+            token=None,
+            refresh_token=info["refresh_token"],
+            token_uri=info.get("token_uri", "https://oauth2.googleapis.com/token"),
+            client_id=info["client_id"],
+            client_secret=info["client_secret"],
+            scopes=["https://www.googleapis.com/auth/drive"],
+        )
+        creds.refresh(Request())
+        service = build("drive", "v3", credentials=creds, cache_discovery=False)
+        return service, folder_id
+    from google.oauth2 import service_account
     creds = service_account.Credentials.from_service_account_info(
         info, scopes=["https://www.googleapis.com/auth/drive"]
     )
