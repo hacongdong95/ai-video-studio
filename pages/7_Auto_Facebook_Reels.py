@@ -386,17 +386,7 @@ remove_protected_page = getattr(_fb_pub, "remove_protected_page", lambda *a, **k
 load_pending_draft_comments = getattr(_fb_pub, "load_pending_draft_comments", lambda: {})
 check_and_flush_published_drafts = getattr(_fb_pub, "check_and_flush_published_drafts", lambda *a, **kw: [])
 ensure_draft_watcher_running = getattr(_fb_pub, "ensure_draft_watcher_running", lambda: None)
-
-st.set_page_config(page_title="Auto Facebook Reels & Gắn Link", page_icon="📲", layout="wide")
-
-# === QUICK_STRUCTURE_SELECTOR_START ===
-try:
-    from studio_all_in_one.structure_registry import render_quick_structure_selector as _render_qstruct_tab7
-    _selected_struct_tab7 = _render_qstruct_tab7("tab7")
-except Exception:
-    _selected_struct_tab7 = {}
-# === QUICK_STRUCTURE_SELECTOR_END ===
-
+pass  # set_page_config da dat tai app.py
 BGM_SOURCES = ["Không dùng", "Thư mục có sẵn (bgm/)", "Tải file nhạc lên", "Tìm CC0 (Freesound API)"]
 SUB_ALIGNS = ["Giữa", "Trái", "Phải"]
 SUB_ANIMS = ["Tĩnh", "Hiện dần (Fade-in)", "Nhún nhẹ (Pop)"]

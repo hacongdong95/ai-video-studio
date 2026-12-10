@@ -27,8 +27,7 @@ from studio_all_in_one.admin_config import (
     verify_admin_password,
 )
 from studio_all_in_one.mc_avatar_aio import check_colab_gpu
-
-st.set_page_config(page_title="Admin – Cấu Hình API", page_icon="🔐", layout="centered")
+pass  # set_page_config da dat tai app.py
 st.title("🔐 Trang Admin – Quản Lý API Key & Colab GPU")
 st.caption("Chỉ quản trị viên mới xem được trạng thái chi tiết và cập nhật key. Người dùng thường không bao giờ thấy key.")
 

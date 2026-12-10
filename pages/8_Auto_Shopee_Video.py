@@ -53,8 +53,7 @@ from studio_all_in_one.shopee_video_scheduler import (
     is_valid_video_file, load_publish_items, lookup_video_metadata,
     now_vn, sync_all_recent_outputs_to_queue, toggle_platform_status,
 )
-
-st.set_page_config(page_title="Tab 8: Đồng bộ Video sang Điện Thoại (Shopee & TikTok)", page_icon="📱", layout="wide")
+pass  # set_page_config da dat tai app.py
 ROOT_DIR = Path(__file__).resolve().parent.parent
 OUT_DIR = ROOT_DIR / "studio_all_in_one" / "output"
 UPLOAD_DIR = ROOT_DIR / "studio_all_in_one" / "shopee_jobs" / "uploaded_videos"
