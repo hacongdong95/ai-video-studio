@@ -2059,28 +2059,35 @@ except Exception:
 
 # _GDRIVE_PRO_SYNC_PANEL_
 try:
-    with st.expander("☁️ Kho Video Google Drive Pro (Đồng bộ tự động Máy Nhà ↔ Máy Công Ty ↔ Điện Thoại)", expanded=False):
-        from studio_all_in_one.gdrive_sync import list_gdrive_videos, download_gdrive_video
-        _gd_c1, _gd_c2 = st.columns([1.4, 2.6])
+    with st.expander("☁️ Kho Lưu Trữ Google Drive Pro (Đồng bộ tất cả Video, Sub, Audio & Cấu hình)", expanded=False):
+        from studio_all_in_one.gdrive_sync import list_gdrive_videos, download_gdrive_video, sync_all_local_assets_to_gdrive
+        _gd_c1, _gd_c2, _gd_c3 = st.columns([1.3, 1.5, 2.2])
         with _gd_c1:
-            if st.button("🔄 Tải danh sách từ Google Drive", key="fb7_gd_refresh", use_container_width=True):
-                st.session_state["fb7_gd_files"] = list_gdrive_videos(limit=25)
+            if st.button("🔄 Làm mới danh sách", key="fb7_gd_refresh", use_container_width=True):
+                st.session_state["fb7_gd_files"] = list_gdrive_videos(limit=40)
         with _gd_c2:
-            st.caption("Đồng bộ trực tiếp với thư mục Google Drive Pro (Tự động lưu mọi video xuất ra)")
+            if st.button("☁️ Đẩy tất cả lên Drive", key="fb7_gd_sync_all", use_container_width=True):
+                with st.spinner("Đang đồng bộ toàn bộ video, sub, audio & cấu hình lên Google Drive Pro..."):
+                    _sres = sync_all_local_assets_to_gdrive()
+                st.session_state["fb7_gd_files"] = list_gdrive_videos(limit=40)
+                st.success(f"Đã đồng bộ xong {_sres.get('uploaded', 0)} tệp lên Google Drive Pro!")
+        with _gd_c3:
+            st.link_button("📂 Mở thư mục Google Drive Pro", "https://drive.google.com/drive/folders/1l4bvAIpMuhkaxcAVDb9NZGG23gz2CRuE", use_container_width=True)
+
         _gd_list = st.session_state.get("fb7_gd_files")
         if _gd_list is None:
-            _gd_list = list_gdrive_videos(limit=15)
+            _gd_list = list_gdrive_videos(limit=25)
             st.session_state["fb7_gd_files"] = _gd_list
         if _gd_list:
-            for _idx, _gf in enumerate(_gd_list[:10]):
-                _r1, _r2, _r3 = st.columns([3, 1.2, 1.2])
-                _r1.markdown(f"**{_gf['name']}** ({_gf['size_mb']} MB)")
-                _r2.link_button("🔗 Mở Drive", _gf["view_url"], use_container_width=True)
+            for _idx, _gf in enumerate(_gd_list[:15]):
+                _r1, _r2, _r3 = st.columns([3.2, 1.1, 1.1])
+                _r1.markdown(f"**{_gf['name']}** — `{_gf.get('folder', 'Drive')}` ({_gf['size_mb']} MB)")
+                _r2.link_button("🔗 Xem Drive", _gf["view_url"], use_container_width=True)
                 if _r3.button("⬇️ Kéo về máy", key=f"fb7_gd_dl_{idx}_{_gf['id']}", use_container_width=True):
                     _saved_p = download_gdrive_video(_gf["id"], dest_dir="shared_videos")
                     if _saved_p:
                         st.success(f"Đã tải về: `{_saved_p}`")
         else:
-            st.info("Chưa có video nào trong thư mục Google Drive hoặc chưa chia sẻ quyền Editor cho Service Account.")
+            st.info("Chưa có video nào trên Drive. Bấm 'Đẩy tất cả lên Drive' hoặc xuất video mới để tự động đồng bộ.")
 except Exception:
     pass

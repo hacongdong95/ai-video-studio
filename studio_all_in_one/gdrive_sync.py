@@ -1,9 +1,21 @@
-import json
-import os
+import io
+import mimetypes
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
 DEFAULT_FOLDER_ID = "1l4bvAIpMuhkaxcAVDb9NZGG23gz2CRuE"
+
+SUBFOLDER_MAP = {
+    "tab6": "02_Videos_Remix_Tab6",
+    "remix": "02_Videos_Remix_Tab6",
+    "tab7": "01_Videos_Reels_Tab7",
+    "reels": "01_Videos_Reels_Tab7",
+    "fb": "01_Videos_Reels_Tab7",
+    "tab8": "03_Videos_Shopee_Tab8",
+    "shopee": "03_Videos_Shopee_Tab8",
+    "assets": "04_Audio_Sub_Assets",
+    "config": "05_Backup_Configs",
+}
 
 
 def _load_gdrive_cfg() -> Tuple[Optional[dict], str]:
@@ -20,7 +32,6 @@ def _load_gdrive_cfg() -> Tuple[Optional[dict], str]:
     except Exception:
         pass
 
-    # Fallback doc file .streamlit/secrets.toml thu cong neu chay ngoai Streamlit
     sec_file = Path(__file__).resolve().parent.parent / ".streamlit" / "secrets.toml"
     if sec_file.exists():
         try:
@@ -51,34 +62,80 @@ def _build_service():
     return service, folder_id
 
 
-def upload_video_to_gdrive(video_path: str, title: str = "") -> Dict[str, str]:
-    """Upload file MP4 len thu muc Google Drive Pro va tra ve link xem/tai."""
-    vp = Path(str(video_path))
-    if not vp.exists() or vp.stat().st_size < 10_000:
-        return {"ok": False, "error": "File video khong ton tai hoac qua nho"}
+def _get_or_create_subfolder(service, parent_id: str, subfolder_name: str) -> str:
+    if not subfolder_name:
+        return parent_id
     try:
-        service, folder_id = _build_service()
+        q = (
+            f"name = '{subfolder_name}' and '{parent_id}' in parents "
+            f"and mimeType = 'application/vnd.google-apps.folder' and trashed = false"
+        )
+        found = service.files().list(q=q, fields="files(id, name)").execute().get("files", [])
+        if found:
+            return found[0]["id"]
+        meta = {
+            "name": subfolder_name,
+            "mimeType": "application/vnd.google-apps.folder",
+            "parents": [parent_id],
+        }
+        created = service.files().create(body=meta, fields="id").execute()
+        return created.get("id", parent_id)
+    except Exception:
+        return parent_id
+
+
+def _resolve_target_folder(service, root_id: str, file_path: Path, category: str = "") -> str:
+    cat = (category or "").strip().lower()
+    sub_name = SUBFOLDER_MAP.get(cat, "")
+    if not sub_name:
+        ext = file_path.suffix.lower()
+        stem_low = file_path.stem.lower()
+        if ext in {".mp3", ".wav", ".srt", ".ass", ".png", ".jpg", ".jpeg", ".webp"}:
+            sub_name = "04_Audio_Sub_Assets"
+        elif ext in {".json", ".csv", ".txt"}:
+            sub_name = "05_Backup_Configs"
+        elif "shopee" in stem_low or "sp8" in stem_low:
+            sub_name = "03_Videos_Shopee_Tab8"
+        elif "remix" in stem_low or "rmx" in stem_low:
+            sub_name = "02_Videos_Remix_Tab6"
+        else:
+            sub_name = "01_Videos_Reels_Tab7"
+    return _get_or_create_subfolder(service, root_id, sub_name)
+
+
+def upload_file_to_gdrive(file_path: str, title: str = "", category: str = "") -> Dict[str, str]:
+    """Upload bat ky file nao (MP4, MP3, SRT, PNG, JSON) len thu muc con tuong ung tren Google Drive Pro."""
+    fp = Path(str(file_path))
+    if not fp.exists() or not fp.is_file() or fp.stat().st_size < 10:
+        return {"ok": False, "error": "File khong ton tai hoac rong"}
+    try:
+        service, root_id = _build_service()
         if not service:
             return {"ok": False, "error": "Chua cau hinh [gdrive] trong secrets.toml"}
         from googleapiclient.http import MediaFileUpload
 
-        # Kiem tra xem file trung ten da co tren Drive chua de tranh upload trung
-        q = f"name = '{vp.name}' and '{folder_id}' in parents and trashed = false"
+        target_folder_id = _resolve_target_folder(service, root_id, fp, category=category)
+        q = f"name = '{fp.name}' and '{target_folder_id}' in parents and trashed = false"
         existing = service.files().list(q=q, fields="files(id, name, webViewLink, webContentLink)").execute().get("files", [])
         if existing:
             f0 = existing[0]
+            fid = f0.get("id", "")
             return {
                 "ok": True,
-                "file_id": f0.get("id", ""),
-                "name": f0.get("name", vp.name),
-                "view_url": f0.get("webViewLink", f"https://drive.google.com/file/d/{f0.get('id', '')}/view"),
-                "download_url": f0.get("webContentLink", f"https://drive.google.com/uc?id={f0.get('id', '')}&export=download"),
+                "file_id": fid,
+                "name": f0.get("name", fp.name),
+                "view_url": f0.get("webViewLink", f"https://drive.google.com/file/d/{fid}/view"),
+                "download_url": f0.get("webContentLink", f"https://drive.google.com/uc?id={fid}&export=download"),
             }
 
-        meta = {"name": vp.name, "parents": [folder_id]}
+        mime_t, _ = mimetypes.guess_type(str(fp))
+        if not mime_t:
+            mime_t = "video/mp4" if fp.suffix.lower() == ".mp4" else "application/octet-stream"
+
+        meta = {"name": fp.name, "parents": [target_folder_id]}
         if title:
             meta["description"] = str(title)[:500]
-        media = MediaFileUpload(str(vp), mimetype="video/mp4", resumable=True)
+        media = MediaFileUpload(str(fp), mimetype=mime_t, resumable=True)
         created = service.files().create(
             body=meta,
             media_body=media,
@@ -88,7 +145,7 @@ def upload_video_to_gdrive(video_path: str, title: str = "") -> Dict[str, str]:
         return {
             "ok": True,
             "file_id": fid,
-            "name": created.get("name", vp.name),
+            "name": created.get("name", fp.name),
             "view_url": created.get("webViewLink", f"https://drive.google.com/file/d/{fid}/view"),
             "download_url": created.get("webContentLink", f"https://drive.google.com/uc?id={fid}&export=download"),
         }
@@ -96,25 +153,53 @@ def upload_video_to_gdrive(video_path: str, title: str = "") -> Dict[str, str]:
         return {"ok": False, "error": str(e)}
 
 
-def list_gdrive_videos(limit: int = 30) -> List[Dict[str, str]]:
-    """Lay danh sach video da dong bo tren Google Drive Pro."""
+def upload_video_to_gdrive(video_path: str, title: str = "", category: str = "") -> Dict[str, str]:
+    """Upload video MP4 kem theo file phu de (.srt) va am thanh (.mp3) cung ten (neu co) len Google Drive Pro."""
+    vp = Path(str(video_path))
+    res = upload_file_to_gdrive(str(vp), title=title, category=category)
+    # Tu dong upload them file .srt va .mp3 di kem cung stem (neu co)
     try:
-        service, folder_id = _build_service()
+        for ext in [".srt", ".mp3", ".json"]:
+            sidecar = vp.with_suffix(ext)
+            if sidecar.exists() and sidecar.stat().st_size > 10:
+                upload_file_to_gdrive(str(sidecar), title=title, category="assets" if ext in {".srt", ".mp3"} else "config")
+    except Exception:
+        pass
+    return res
+
+
+def list_gdrive_videos(limit: int = 40) -> List[Dict[str, str]]:
+    """Lay danh sach tat ca video trong thu muc goc va cac thu muc con tren Google Drive Pro."""
+    try:
+        service, root_id = _build_service()
         if not service:
             return []
-        q = f"'{folder_id}' in parents and mimeType contains 'video/' and trashed = false"
+        # Lay ID thu muc goc + cac thu muc con cap 1
+        folder_ids = [root_id]
+        sub_q = f"'{root_id}' in parents and mimeType = 'application/vnd.google-apps.folder' and trashed = false"
+        subs = service.files().list(q=sub_q, fields="files(id, name)").execute().get("files", [])
+        folder_name_map = {root_id: "Gốc"}
+        for s in subs:
+            folder_ids.append(s["id"])
+            folder_name_map[s["id"]] = s.get("name", "")
+
+        parents_clause = " or ".join([f"'{fid}' in parents" for fid in folder_ids])
+        q = f"({parents_clause}) and mimeType contains 'video/' and trashed = false"
         res = service.files().list(
             q=q,
             pageSize=limit,
             orderBy="createdTime desc",
-            fields="files(id, name, size, createdTime, webViewLink, webContentLink)",
+            fields="files(id, name, size, parents, createdTime, webViewLink, webContentLink)",
         ).execute()
         out = []
         for f in res.get("files", []):
             fid = f.get("id", "")
+            p_list = f.get("parents") or []
+            f_label = folder_name_map.get(p_list[0], "Drive") if p_list else "Drive"
             out.append({
                 "id": fid,
                 "name": f.get("name", ""),
+                "folder": f_label,
                 "size_mb": round(int(f.get("size", 0)) / (1024 * 1024), 2) if f.get("size") else 0,
                 "created": f.get("createdTime", ""),
                 "view_url": f.get("webViewLink", f"https://drive.google.com/file/d/{fid}/view"),
@@ -131,7 +216,6 @@ def download_gdrive_video(file_id: str, dest_dir: str = "shared_videos") -> Opti
         service, _ = _build_service()
         if not service:
             return None
-        import io
         from googleapiclient.http import MediaIoBaseDownload
 
         meta = service.files().get(fileId=file_id, fields="name").execute()
@@ -152,3 +236,46 @@ def download_gdrive_video(file_id: str, dest_dir: str = "shared_videos") -> Opti
         return str(dest_p) if dest_p.exists() else None
     except Exception:
         return None
+
+
+def sync_all_local_assets_to_gdrive() -> Dict[str, int]:
+    """Quet va dong bo toan bo video, audio, sub, logo va cau hinh trong may len Google Drive Pro."""
+    uploaded = 0
+    skipped = 0
+    root = Path(__file__).resolve().parent.parent
+
+    # 1. Cac thu muc chua video & tai nguyen
+    scan_dirs = [
+        (root / "shared_videos", "reels"),
+        (root / "outputs", "remix"),
+        (root / "output", "remix"),
+        (root / "data", "config"),
+    ]
+    allowed_exts = {".mp4", ".mov", ".mkv", ".mp3", ".wav", ".srt", ".json"}
+    for sdir, cat in scan_dirs:
+        if not sdir.exists():
+            continue
+        for fp in sdir.rglob("*"):
+            if not fp.is_file() or fp.suffix.lower() not in allowed_exts:
+                continue
+            if "_tmp_" in fp.name or "_sudo_branded" in fp.name:
+                continue
+            r = upload_file_to_gdrive(str(fp), category=cat if fp.suffix.lower() == ".mp4" else "")
+            if r.get("ok"):
+                uploaded += 1
+            else:
+                skipped += 1
+
+    # 2. Cac file cau hinh & logo thuong hieu trong studio_all_in_one
+    for cfg_name, cat in [
+        ("sudo_logo_config.json", "config"),
+        ("brand_logo_sudo_clean.png", "assets"),
+        ("gsheet_webhook.json", "config"),
+    ]:
+        cp = root / "studio_all_in_one" / cfg_name
+        if cp.exists():
+            r = upload_file_to_gdrive(str(cp), category=cat)
+            if r.get("ok"):
+                uploaded += 1
+
+    return {"uploaded": uploaded, "skipped": skipped}

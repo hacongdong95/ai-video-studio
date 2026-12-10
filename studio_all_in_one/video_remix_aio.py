@@ -1773,6 +1773,11 @@ def apply_sudo_logo_ffmpeg(video_path: str, pos_choice: str = None, scale_pct: i
         if res.returncode == 0 and tmp_out.exists() and tmp_out.stat().st_size > 20_000:
             _sh.move(str(tmp_out), str(vp))
             _done_marker.write_text("ok", encoding="utf-8")
+            try:
+                from studio_all_in_one.gdrive_sync import upload_video_to_gdrive
+                upload_video_to_gdrive(str(vp))
+            except Exception:
+                pass
         elif tmp_out.exists():
             tmp_out.unlink(missing_ok=True)
         if tmp_prepared_logo.exists():
