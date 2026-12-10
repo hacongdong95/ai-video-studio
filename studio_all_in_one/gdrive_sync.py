@@ -1073,302 +1073,152 @@ def upload_video_to_gdrive(
 # === AUTO_AI_PRODUCT_FOLDER_BUNDLE_END ===
 
 
-# === STRICT_TAB_DRIVE_ROUTING_START ===
-import os as _sr_os
-import threading as _sr_th
-import time as _sr_tm
-from pathlib import Path as _SrPath
+# === MASTER_GDRIVE_V5_START ===
+import mimetypes as _mg_mime
+import os as _mg_os
+import tempfile as _mg_tf
+import threading as _mg_th
+import time as _mg_tm
+from pathlib import Path as _MgPath
+from studio_all_in_one.product_namer import extract_product_label_and_stem as _mg_extract_prod, now_vn as _mg_now_vn
 
-_GLOBAL_UPLOADED_VIDEO_PATHS = set()
-_GLOBAL_UPLOAD_ROUTE_LOCK = _sr_th.Lock()
+_MG_UPLOADED_KEYS = set()
+_MG_LOCK = _mg_th.Lock()
 
-def _resolve_strict_tab_folder(source_tab: str, vp: _SrPath) -> tuple[str, str]:
-    """Phan loai chinh xac 1 folder duy nhat tren Google Drive theo dung tab tao video."""
-    t_low = str(source_tab or "").strip().lower()
-    full_low = f"{t_low} {str(vp).lower()}"
-
-    # Uu tien nhan dien theo source_tab truyen vao truoc, sau do moi xet ten file/thu muc
-    if any(k in t_low for k in ("tab7", "tab2", "reel", "fb")):
+def _mg_route_tab(source_tab: str, vp: _MgPath) -> tuple[str, str]:
+    t = f"{source_tab} {vp}".lower()
+    if "tab4" in t or "douyin" in t:
+        return "tab4", "04_Douyin_Viet_Hoa"
+    if "tab2" in t or "tab7" in t or "reel" in t or "fbreel" in t:
         return "tab2", "02_Auto_Facebook_Reels"
-    if any(k in t_low for k in ("tab8", "tab3", "shopee")):
-        return "tab3", "03_Auto_Shopee_Video"
-    if any(k in t_low for k in ("tab6", "tab1", "remix")):
-        return "tab1", "01_Remix_Video_AI"
-
-    # Neu source_tab de trong -> phan loai theo duong dan/ten file video
-    if any(k in full_low for k in ("fbreel", "fb_reels", "reels")):
-        return "tab2", "02_Auto_Facebook_Reels"
-    if any(k in full_low for k in ("shopee", "sp8", "sp_")):
+    if "tab3" in t or "tab8" in t or "shopee" in t:
         return "tab3", "03_Auto_Shopee_Video"
     return "tab1", "01_Remix_Video_AI"
 
-# Ghi de ham phan loai thu muc tab trong _get_or_create_subfolder neu ten cu duoc goi
-if "_get_or_create_subfolder" in globals() and not getattr(_get_or_create_subfolder, "_strict_tab_renamed", False):
-    _orig_get_sub_sr = _get_or_create_subfolder
-    _TAB_FOLDER_RENAME_MAP = {
+if "_get_or_create_subfolder" in globals() and not getattr(_get_or_create_subfolder, "_mg_v5", False):
+    _orig_sub_mg = _get_or_create_subfolder
+    _RENAME_OLD_FOLDERS = {
         "02_Videos_Remix_Tab6": "01_Remix_Video_AI",
         "01_Videos_Reels_Tab7": "02_Auto_Facebook_Reels",
         "03_Videos_Shopee_Tab8": "03_Auto_Shopee_Video",
     }
-
     def _get_or_create_subfolder(service, parent_id: str, folder_name: str):
-        mapped = _TAB_FOLDER_RENAME_MAP.get(str(folder_name).strip(), folder_name)
-        return _orig_get_sub_sr(service, parent_id, mapped)
+        return _orig_sub_mg(service, parent_id, _RENAME_OLD_FOLDERS.get(str(folder_name).strip(), folder_name))
+    _get_or_create_subfolder._mg_v5 = True
 
-    _get_or_create_subfolder._strict_tab_renamed = True
+def save_auto_ai_product_bundle_to_gdrive(video_path: str, source_tab: str = "tab2") -> dict:
+    vp = _MgPath(str(video_path or "").strip())
+    if not vp.exists() or not vp.is_file():
+        return {"ok": False, "error": f"Khong tim thay file: {video_path}"}
 
-# Khoa chong day trung 1 video sang nhieu thu muc tab khac nhau
-if "save_auto_ai_product_bundle_to_gdrive" in globals():
-    _orig_save_bundle_sr = save_auto_ai_product_bundle_to_gdrive
+    canon = f"{vp.resolve()}:{int(vp.stat().st_mtime)}"
+    with _MG_LOCK:
+        if canon in _MG_UPLOADED_KEYS:
+            return {"ok": True, "skipped": True}
+        _MG_UPLOADED_KEYS.add(canon)
 
-    def save_auto_ai_product_bundle_to_gdrive(video_path: str, source_tab: str = "tab1") -> dict:
-        vp = _SrPath(str(video_path or "").strip())
-        if not vp.exists():
-            return {"ok": False, "error": f"Khong tim thay file: {video_path}"}
-        canon_key = f"{vp.resolve()}:{int(vp.stat().st_mtime)}"
-        with _GLOBAL_UPLOAD_ROUTE_LOCK:
-            if canon_key in _GLOBAL_UPLOADED_VIDEO_PATHS:
-                return {"ok": True, "skipped": True, "reason": "Video da duoc dong bo vao dung thu muc tab truoc do"}
-            _GLOBAL_UPLOADED_VIDEO_PATHS.add(canon_key)
-        norm_tab, _ = _resolve_strict_tab_folder(source_tab, vp)
-        res = _orig_save_bundle_sr(str(vp), source_tab=norm_tab)
-        if not res.get("ok"):
-            with _GLOBAL_UPLOAD_ROUTE_LOCK:
-                _GLOBAL_UPLOADED_VIDEO_PATHS.discard(canon_key)
-        return res
+    try:
+        service, raw_root_id = _build_service()
+        if not service:
+            raise RuntimeError("Chua ket noi Google Drive OAuth Pro")
+        root_id = _ensure_valid_root_folder_id(service, raw_root_id) if "_ensure_valid_root_folder_id" in globals() else raw_root_id
+        _, tab_folder_name = _mg_route_tab(source_tab, vp)
+        tab_fid = _get_or_create_subfolder(service, root_id, tab_folder_name)
 
-# Chi quet file thuoc dung thu muc/prefix cua tab dang chay (khong quet lan sang video cua tab khac)
-def scan_and_enqueue_recent_tab_video(tab_key: str = "tab2", only_recent_sec: int = 900) -> dict:
-    now = _sr_tm.time()
-    if "_BG_SCAN_LAST_TS" in globals():
-        if (now - _BG_SCAN_LAST_TS.get(tab_key, 0.0)) < 10.0:
-            return {}
-        _BG_SCAN_LAST_TS[tab_key] = now
+        ctx = _extract_context_from_session_and_sidecars(vp) if "_extract_context_from_session_and_sidecars" in globals() else {}
+        pack = _generate_post_pack_with_gemini(vp, ctx) if "_generate_post_pack_with_gemini" in globals() else {}
+        prod_label, file_stem = _mg_extract_prod(
+            (ctx.get("script_or_sub") or "") + "\n" + (pack.get("caption") or ""),
+            pack.get("product_name") or ctx.get("product_name") or vp.stem,
+        )
 
-    norm_tab, _ = _resolve_strict_tab_folder(tab_key, _SrPath("dummy.mp4"))
-    scan_dirs = [
-        _SrPath("fb_reels_out"),
-        _SrPath("output"),
-        _SrPath("outputs"),
-        _SrPath("studio_all_in_one/output"),
-        _SrPath("studio_all_in_one/outputs"),
-        _SrPath("data/output"),
-    ]
-    newest_p = None
-    newest_m = 0.0
-    for d in scan_dirs:
-        if not d.exists() or not d.is_dir():
-            continue
-        try:
-            with _sr_os.scandir(d) as it:
-                for entry in it:
-                    if not entry.is_file() or not entry.name.lower().endswith((".mp4", ".mov")):
-                        continue
-                    ep = _SrPath(entry.path)
-                    owner_tab, _ = _resolve_strict_tab_folder("", ep)
-                    if owner_tab != norm_tab:
-                        continue
-                    st_e = entry.stat()
-                    if st_e.st_size < 10_000:
-                        continue
-                    if (now - st_e.st_mtime) <= only_recent_sec and st_e.st_mtime > newest_m:
-                        newest_m = st_e.st_mtime
-                        newest_p = ep
-        except Exception:
-            continue
-    if newest_p is not None and "enqueue_background_gdrive_sync" in globals():
-        return enqueue_background_gdrive_sync(str(newest_p), tab_key=norm_tab, only_recent_sec=only_recent_sec)
-    return {}
-# === STRICT_TAB_DRIVE_ROUTING_END ===
+        folder_dt = _mg_now_vn("%d-%m-%Y %Hh%M")
+        prod_folder_name = f"{prod_label} ({folder_dt})"
+        prod_fid = _get_or_create_subfolder(service, tab_fid, prod_folder_name)
 
+        vid_drive_name = f"{file_stem}{vp.suffix}"
+        txt_drive_name = f"{file_stem}.txt"
 
-# === DOUYIN_TAB4_DRIVE_ROUTE_START ===
-if "_resolve_strict_tab_folder" in globals():
-    _orig_resolve_tab_for_dy = _resolve_strict_tab_folder
+        txt_lines = [
+            f"TÊN SẢN PHẨM: {prod_label}",
+            f"NGÀY GIỜ TẠO: {_mg_now_vn('%d/%m/%Y %H:%M:%S')}",
+            "=" * 50,
+            "1. TIÊU ĐỀ / HOOK:",
+            pack.get("title", prod_label),
+            "",
+            "2. CAPTION BÀI ĐĂNG:",
+            pack.get("caption", ""),
+            "",
+            "3. BÌNH LUẬN GHIM (CMT):",
+            pack.get("comment", ""),
+            "",
+            "4. HASHTAG:",
+            pack.get("hashtags", "#reviewchantat #giadinhsudo #xuhuong"),
+        ]
+        local_txt = vp.parent / txt_drive_name
+        local_txt.write_text("\n".join(txt_lines) + "\n", encoding="utf-8")
 
-    def _resolve_strict_tab_folder(source_tab: str, vp):
-        t_low = str(source_tab or "").strip().lower()
-        f_low = f"{t_low} {str(vp).lower()}"
-        if "tab4" in t_low or "douyin" in f_low:
-            return "tab4", "04_Douyin_Viet_Hoa"
-        return _orig_resolve_tab_for_dy(source_tab, vp)
-# === DOUYIN_TAB4_DRIVE_ROUTE_END ===
+        from googleapiclient.http import MediaFileUpload as _MgMedia
 
+        def _up(lf: _MgPath, dn: str, fb_mime: str):
+            mt, _ = _mg_mime.guess_type(str(lf))
+            mt = mt or fb_mime
+            sn = dn.replace("'", "\\'")
+            ex = service.files().list(q=f"name = '{sn}' and '{prod_fid}' in parents and trashed = false", fields="files(id, name, webViewLink)").execute().get("files", [])
+            media = _MgMedia(str(lf), mimetype=mt, resumable=True)
+            if ex:
+                return service.files().update(fileId=ex[0]["id"], media_body=media, fields="id, name, webViewLink").execute()
+            return service.files().create(body={"name": dn, "parents": [prod_fid]}, media_body=media, fields="id, name, webViewLink").execute()
 
-# === FULL_TIMESTAMP_AND_RELIABLE_SYNC_START ===
-import os as _ft_os
-import tempfile as _ft_tf
-import threading as _ft_th
-import time as _ft_tm
-from datetime import datetime as _ft_dt, timezone as _ft_tz, timedelta as _ft_td
-from pathlib import Path as _FtPath
+        uv = _up(vp, vid_drive_name, "video/mp4")
+        ut = _up(local_txt, txt_drive_name, "text/plain; charset=utf-8")
+        return {
+            "ok": True,
+            "folder_name": f"{tab_folder_name} / {prod_folder_name}",
+            "product_folder": prod_folder_name,
+            "folder_url": f"https://drive.google.com/drive/folders/{prod_fid}",
+            "video_name": uv.get("name", vid_drive_name),
+            "txt_name": ut.get("name", txt_drive_name),
+        }
+    except Exception as exc:
+        with _MG_LOCK:
+            _MG_UPLOADED_KEYS.discard(canon)
+        return {"ok": False, "error": str(exc)}
 
-_VN_TZ = _ft_tz(_ft_td(hours=7))
-
-def _now_vn_str(fmt: str) -> str:
-    return _ft_dt.now(_VN_TZ).strftime(fmt)
-
-# 1. Ghi de ham dong goi len Google Drive voi day du Ngay-Thang-Nam + Gio:Phut cho ca Folder lan File
-if "save_auto_ai_product_bundle_to_gdrive" in globals():
-    _orig_bundle_before_ft = save_auto_ai_product_bundle_to_gdrive
-
-    def save_auto_ai_product_bundle_to_gdrive(video_path: str, source_tab: str = "tab2") -> dict:
-        vp = _FtPath(str(video_path or "").strip())
-        if not vp.exists() or not vp.is_file():
-            return {"ok": False, "error": f"Khong tim thay file video: {video_path}"}
-
-        try:
-            service, raw_root_id = _build_service()
-            if not service:
-                return {"ok": False, "error": "Chua ket noi duoc Google Drive OAuth Pro"}
-            root_id = (
-                _ensure_valid_root_folder_id(service, raw_root_id)
-                if "_ensure_valid_root_folder_id" in globals()
-                else raw_root_id
-            )
-
-            if "_resolve_strict_tab_folder" in globals():
-                _, tab_sub = _resolve_strict_tab_folder(source_tab, vp)
-            else:
-                tab_sub = "02_Auto_Facebook_Reels"
-
-            tab_folder_id = _get_or_create_subfolder(service, root_id, tab_sub)
-
-            ctx = _extract_context_from_session_and_sidecars(vp) if "_extract_context_from_session_and_sidecars" in globals() else {}
-            pack = _generate_post_pack_with_gemini(vp, ctx) if "_generate_post_pack_with_gemini" in globals() else {
-                "product_name": vp.stem,
-                "title": vp.stem,
-                "caption": "",
-                "comment": "",
-                "hashtags": "",
-            }
-
-            folder_label = (
-                _ai_clean_folder_label(pack["product_name"], fallback=f"Video_{vp.stem}")
-                if "_ai_clean_folder_label" in globals()
-                else pack["product_name"]
-            )
-            date_folder_tag = _now_vn_str("%d-%m-%Y %Hh%M")
-            prod_folder_name = f"{folder_label} ({date_folder_tag})"
-            prod_folder_id = _get_or_create_subfolder(service, tab_folder_id, prod_folder_name)
-
-            stem = (
-                _ai_slug_stem(pack["product_name"], fallback=vp.stem)
-                if "_ai_slug_stem" in globals()
-                else vp.stem
-            )
-            file_dt_tag = _now_vn_str("%d-%m-%Y_%Hh%M")
-            video_drive_name = f"{stem}_{file_dt_tag}{vp.suffix}"
-            txt_drive_name = f"{stem}_{file_dt_tag}.txt"
-
-            txt_content = [
-                f"TÊN SẢN PHẨM: {pack['product_name']}",
-                f"NGÀY GIỜ TẠO: {_now_vn_str('%d/%m/%Y %H:%M:%S')}",
-            ]
-            if pack.get("product_url"):
-                txt_content.append(f"LINK SẢN PHẨM: {pack['product_url']}")
-            txt_content.extend([
-                "=" * 50,
-                "1. TIÊU ĐỀ / HOOK VIDEO:",
-                pack.get("title", ""),
-                "",
-                "2. CAPTION MÔ TẢ BÀI ĐĂNG:",
-                pack.get("caption", ""),
-                "",
-                "3. BÌNH LUẬN GHIM (CMT):",
-                pack.get("comment", ""),
-                "",
-                "4. HASHTAG:",
-                pack.get("hashtags", ""),
-            ])
-
-            local_txt = vp.parent / txt_drive_name
-            local_txt.write_text("\n".join(txt_content) + "\n", encoding="utf-8")
-
-            from googleapiclient.http import MediaFileUpload as _FtMedia
-            import mimetypes as _ft_mime
-
-            def _upload_one(local_f: _FtPath, d_name: str, fallback_mime: str):
-                mt, _ = _ft_mime.guess_type(str(local_f))
-                mt = mt or fallback_mime
-                safe_n = d_name.replace("'", "\\'")
-                q = f"name = '{safe_n}' and '{prod_folder_id}' in parents and trashed = false"
-                ex = service.files().list(q=q, fields="files(id, name, webViewLink)").execute().get("files", [])
-                media = _FtMedia(str(local_f), mimetype=mt, resumable=True)
-                if ex:
-                    return service.files().update(fileId=ex[0]["id"], media_body=media, fields="id, name, webViewLink").execute()
-                return service.files().create(
-                    body={"name": d_name, "parents": [prod_folder_id]},
-                    media_body=media,
-                    fields="id, name, webViewLink",
-                ).execute()
-
-            up_v = _upload_one(vp, video_drive_name, "video/mp4")
-            up_t = _upload_one(local_txt, txt_drive_name, "text/plain; charset=utf-8")
-
-            return {
-                "ok": True,
-                "folder_name": f"{tab_sub} / {prod_folder_name}",
-                "product_folder": prod_folder_name,
-                "folder_url": f"https://drive.google.com/drive/folders/{prod_folder_id}",
-                "video_name": up_v.get("name", video_drive_name),
-                "txt_name": up_t.get("name", txt_drive_name),
-            }
-        except Exception as exc:
-            return {"ok": False, "error": str(exc)}
-
-# 2. Mo rong quet ca thu muc tam (temp) & dam bao thread upload khong bi ngat ngang
 def scan_and_enqueue_recent_tab_video(tab_key: str = "tab2", only_recent_sec: int = 1800) -> dict:
-    now = _ft_tm.time()
+    now = _mg_tm.time()
     if "_BG_SCAN_LAST_TS" in globals():
         if (now - _BG_SCAN_LAST_TS.get(tab_key, 0.0)) < 6.0:
             return {}
         _BG_SCAN_LAST_TS[tab_key] = now
 
-    if "_resolve_strict_tab_folder" in globals():
-        norm_tab, _ = _resolve_strict_tab_folder(tab_key, _FtPath("dummy.mp4"))
-    else:
-        norm_tab = tab_key
-
-    tmp_root = _FtPath(_ft_tf.gettempdir())
+    norm_tab, _ = _mg_route_tab(tab_key, _MgPath("x.mp4"))
     scan_dirs = [
-        _FtPath("fb_reels_out"),
-        _FtPath("output"),
-        _FtPath("outputs"),
-        _FtPath("output/douyin_out"),
-        _FtPath("studio_all_in_one/output"),
-        _FtPath("studio_all_in_one/outputs"),
-        _FtPath("data/output"),
-        tmp_root,
+        _MgPath("fb_reels_out"), _MgPath("output"), _MgPath("outputs"),
+        _MgPath("output/douyin_out"), _MgPath("studio_all_in_one/output"),
+        _MgPath(_mg_tf.gettempdir()),
     ]
-    newest_p = None
-    newest_m = 0.0
+    newest_p, newest_m = None, 0.0
     for d in scan_dirs:
         if not d.exists() or not d.is_dir():
             continue
         try:
-            with _ft_os.scandir(d) as it:
-                for entry in it:
-                    if not entry.is_file() or not entry.name.lower().endswith((".mp4", ".mov")):
+            with _mg_os.scandir(d) as it:
+                for e in it:
+                    if not e.is_file() or not e.name.lower().endswith((".mp4", ".mov")):
                         continue
-                    low_n = entry.name.lower()
-                    if low_n.startswith(("dy_src_", "raw_", "input_", "upload_")):
+                    if e.name.lower().startswith(("dy_src_", "raw_", "input_", "upload_")):
                         continue
-                    ep = _FtPath(entry.path)
-                    if "_resolve_strict_tab_folder" in globals():
-                        owner_tab, _ = _resolve_strict_tab_folder("", ep)
-                        if owner_tab != norm_tab:
-                            continue
-                    st_e = entry.stat()
-                    if st_e.st_size < 50_000:
+                    ep = _MgPath(e.path)
+                    ot, _ = _mg_route_tab("", ep)
+                    if ot != norm_tab:
                         continue
-                    if (now - st_e.st_mtime) <= only_recent_sec and st_e.st_mtime > newest_m:
-                        newest_m = st_e.st_mtime
-                        newest_p = ep
+                    st_e = e.stat()
+                    if st_e.st_size >= 50_000 and (now - st_e.st_mtime) <= only_recent_sec and st_e.st_mtime > newest_m:
+                        newest_m, newest_p = st_e.st_mtime, ep
         except Exception:
             continue
-
     if newest_p is not None and "enqueue_background_gdrive_sync" in globals():
         return enqueue_background_gdrive_sync(str(newest_p), tab_key=norm_tab, only_recent_sec=only_recent_sec)
     return {}
-# === FULL_TIMESTAMP_AND_RELIABLE_SYNC_END ===
+# === MASTER_GDRIVE_V5_END ===

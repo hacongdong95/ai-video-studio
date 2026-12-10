@@ -29,6 +29,49 @@ from urllib.parse import quote
 import streamlit as st
 
 
+# === MASTER_CORE_LOCK_FB7_START ===
+import os as _mc_os
+from pathlib import Path as _McPath
+from studio_all_in_one.product_namer import extract_product_label_and_stem as _extract_prod_pair
+
+def _master_prod_stem() -> str:
+    lbl, stem = _extract_prod_pair()
+    st.session_state["product_name"] = lbl
+    st.session_state["fb7_product_name"] = lbl
+    return stem
+
+@st.cache_data(ttl=180, show_spinner=False)
+def _cached_media_scan(dir_str: str, exts: tuple[str, ...]) -> list[str]:
+    d = _McPath(dir_str)
+    if not d.exists() or not d.is_dir():
+        return []
+    out = []
+    try:
+        with _mc_os.scandir(d) as it:
+            for e in it:
+                if e.is_file() and e.name.lower().endswith(exts):
+                    out.append(str(_McPath(e.path)))
+    except Exception:
+        pass
+    return sorted(out)
+
+try:
+    _lg_p = _McPath(__file__).resolve().parent.parent / "studio_all_in_one" / "brand_logo_sudo_clean.png"
+    if _lg_p.exists():
+        st.session_state["fb7_wm_logo_saved_bytes"] = _lg_p.read_bytes()
+    st.session_state["fb7_wm_type"] = "Ảnh Logo"
+    st.session_state["fb7_wm_text"] = ""
+    st.session_state["fb7_wm_marquee"] = False
+    st.session_state["fb7_wm_scroll"] = False
+    st.session_state["fb7_wm_pos"] = "Góc dưới phải"
+    st.session_state["fb7_wm_x"] = 96
+    st.session_state["fb7_wm_y"] = 96
+    st.session_state["fb7_wm_logo_w"] = 22
+    st.session_state["fb7_wm_opacity"] = 100
+except Exception:
+    pass
+# === MASTER_CORE_LOCK_FB7_END ===
+
 # === TAB2_ANTI_LAG_TURBO_START ===
 import os as _t2_os
 from pathlib import Path as _t2_Path
@@ -604,7 +647,7 @@ def _collect_current_preset_fb7(logo_bytes: bytes | None) -> dict:
         "sub_shadow": bool(st.session_state.get("fb7_sub_shadow", True)),
         "chunk_sub": bool(st.session_state.get("fb7_chunk_sub", True)),
         "words_per_chunk": int(st.session_state.get("fb7_words_per_chunk", 5)),
-        "wm_type": st.session_state.get("fb7_wm_type", "Tắt"),
+        "wm_type": st.session_state.get("fb7_wm_type", "Ảnh Logo"),
         "wm_mode": st.session_state.get("fb7_wm_mode", "Chạy xung quanh viền"),
         "wm_text": str(st.session_state.get("fb7_wm_text", "@tenkenh_cua_ban")),
         "wm_font_sz": int(st.session_state.get("fb7_wm_font_sz", 26)),
@@ -763,7 +806,7 @@ if _fb_jobs:
                 c2.download_button(
                     "⬇️ Tải MP4",
                     data=Path(jb.out_mp4).read_bytes(),
-                    file_name=f"fbreel_{_top_jid}.mp4",
+                    file_name=f"{_master_prod_stem()}.mp4",
                     mime="video/mp4",
                     key=f"fb7_dl_{_top_jid}",
                     use_container_width=True,
@@ -1964,7 +2007,7 @@ def _render_detail_fb_jobs_fragment() -> None:
                 c2.download_button(
                     "⬇️ Tải MP4",
                     data=Path(_out_f).read_bytes(),
-                    file_name=f"fb_reel_{_jid_val}.mp4",
+                    file_name=f"{_master_prod_stem()}.mp4",
                     mime="video/mp4",
                     key=f"dl_fb_{_jid_val}",
                     use_container_width=True,
@@ -2264,3 +2307,9 @@ except Exception:
     pass
 st.caption("⚡ Video mới xuất sẽ tự động đồng bộ ngầm lên Google Drive — xem lại video thành quả & quản lý Drive tại **Tab 4 (Admin Cấu Hình)**.")
 # === TAB7_BG_GDRIVE_TRIGGER_END ===
+
+# === MASTER_POST_WIDGET_LOCK_FB7 ===
+st.session_state["fb7_wm_type"] = "Ảnh Logo"
+st.session_state["fb7_wm_text"] = ""
+st.session_state["fb7_wm_marquee"] = False
+st.session_state["fb7_wm_pos"] = "Góc dưới phải"

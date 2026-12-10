@@ -25,6 +25,49 @@ from pathlib import Path
 from urllib.parse import quote
 
 import streamlit as st
+# === MASTER_CORE_LOCK_RMX_START ===
+import os as _mc_os
+from pathlib import Path as _McPath
+from studio_all_in_one.product_namer import extract_product_label_and_stem as _extract_prod_pair
+
+def _master_prod_stem() -> str:
+    lbl, stem = _extract_prod_pair()
+    st.session_state["product_name"] = lbl
+    st.session_state["rmx_product_name"] = lbl
+    return stem
+
+@st.cache_data(ttl=180, show_spinner=False)
+def _cached_media_scan(dir_str: str, exts: tuple[str, ...]) -> list[str]:
+    d = _McPath(dir_str)
+    if not d.exists() or not d.is_dir():
+        return []
+    out = []
+    try:
+        with _mc_os.scandir(d) as it:
+            for e in it:
+                if e.is_file() and e.name.lower().endswith(exts):
+                    out.append(str(_McPath(e.path)))
+    except Exception:
+        pass
+    return sorted(out)
+
+try:
+    _lg_p = _McPath(__file__).resolve().parent.parent / "studio_all_in_one" / "brand_logo_sudo_clean.png"
+    if _lg_p.exists():
+        st.session_state["rmx_wm_logo_saved_bytes"] = _lg_p.read_bytes()
+    st.session_state["rmx_wm_type"] = "Ảnh Logo"
+    st.session_state["rmx_wm_text"] = ""
+    st.session_state["rmx_wm_marquee"] = False
+    st.session_state["rmx_wm_scroll"] = False
+    st.session_state["rmx_wm_pos"] = "Góc dưới phải"
+    st.session_state["rmx_wm_x"] = 96
+    st.session_state["rmx_wm_y"] = 96
+    st.session_state["rmx_wm_logo_w"] = 22
+    st.session_state["rmx_wm_opacity"] = 100
+except Exception:
+    pass
+# === MASTER_CORE_LOCK_RMX_END ===
+
 # === INSTANT_WIDGET_RERUN_CACHE_START ===
 import subprocess as _sp_inst
 import time as _tm_inst
@@ -468,7 +511,7 @@ def _collect_current_preset(logo_bytes: bytes | None) -> dict:
         "sub_shadow": bool(st.session_state.get("rmx_sub_shadow", True)),
         "chunk_sub": bool(st.session_state.get("rmx_chunk_sub", True)),
         "words_per_chunk": int(st.session_state.get("rmx_words_per_chunk", 5)),
-        "wm_type": st.session_state.get("rmx_wm_type", "Tắt"),
+        "wm_type": st.session_state.get("rmx_wm_type", "Ảnh Logo"),
         "wm_mode": st.session_state.get("rmx_wm_mode", "Chạy xung quanh viền"),
         "wm_text": str(st.session_state.get("rmx_wm_text", "@tenkenh_cua_ban")),
         "wm_font_sz": int(st.session_state.get("rmx_wm_font_sz", 26)),
@@ -710,7 +753,7 @@ with t_voice:
     speed_pct = int(vc2.slider("Tốc độ thêm (%)", min_value=-30, max_value=40, step=5, key="rmx_speed_pct"))
     pitch_hz = int(vc3.slider("Cao độ thêm (Hz)", min_value=-15, max_value=15, step=1, key="rmx_pitch_hz"))
 
-    with st.expander("🛍️ Video không tiếng? Tạo Sub & Giọng đọc từ Tên / Ảnh / Câu gợi ý sản phẩm", expanded=True):
+    with st.expander("🛍️ Video không tiếng? Tạo Sub & Giọng đọc từ Tên / Ảnh / Câu gợi ý sản phẩm", expanded=False):
         _pc1, _pc2 = st.columns([1.6, 1.0])
         _prod_brief = _pc1.text_area(
             "Tên sản phẩm, công dụng hoặc các câu bạn muốn có trong sub",
@@ -1733,3 +1776,9 @@ except Exception:
     pass
 st.caption("⚡ Video mới xuất sẽ tự động đồng bộ ngầm lên Google Drive — xem lại video thành quả & quản lý Drive tại **Tab 4 (Admin Cấu Hình)**.")
 # === TAB6_BG_GDRIVE_TRIGGER_END ===
+
+# === MASTER_POST_WIDGET_LOCK_RMX ===
+st.session_state["rmx_wm_type"] = "Ảnh Logo"
+st.session_state["rmx_wm_text"] = ""
+st.session_state["rmx_wm_marquee"] = False
+st.session_state["rmx_wm_pos"] = "Góc dưới phải"
