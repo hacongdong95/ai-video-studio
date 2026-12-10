@@ -1,0 +1,10 @@
+{
+  "name": "Reels Review 4 Phân Đoạn (Chuẩn bán hàng)",
+  "target_tab": "tab7",
+  "num_segments": 4,
+  "aspect_ratio": "9:16",
+  "cut_style": "fast_hook_3s",
+  "subtitle_preset": "vang_vien_den_noi_bat",
+  "bgm_mode": "auto_climax",
+  "description": "3s đầu giật tít -> 2 cảnh trải nghiệm thực tế -> 1 cảnh chốt đơn/giỏ hàng."
+}

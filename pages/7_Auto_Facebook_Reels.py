@@ -229,6 +229,14 @@ ensure_draft_watcher_running = getattr(_fb_pub, "ensure_draft_watcher_running", 
 
 st.set_page_config(page_title="Auto Facebook Reels & Gắn Link", page_icon="📲", layout="wide")
 
+# === QUICK_STRUCTURE_SELECTOR_START ===
+try:
+    from studio_all_in_one.structure_registry import render_quick_structure_selector as _render_qstruct_tab7
+    _selected_struct_tab7 = _render_qstruct_tab7("tab7")
+except Exception:
+    _selected_struct_tab7 = {}
+# === QUICK_STRUCTURE_SELECTOR_END ===
+
 BGM_SOURCES = ["Không dùng", "Thư mục có sẵn (bgm/)", "Tải file nhạc lên", "Tìm CC0 (Freesound API)"]
 SUB_ALIGNS = ["Giữa", "Trái", "Phải"]
 SUB_ANIMS = ["Tĩnh", "Hiện dần (Fade-in)", "Nhún nhẹ (Pop)"]

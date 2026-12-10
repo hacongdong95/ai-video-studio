@@ -170,6 +170,14 @@ from studio_all_in_one.video_remix_aio import (
 )
 
 st.set_page_config(page_title="Remix Video AI", page_icon="🔁", layout="wide")
+# === QUICK_STRUCTURE_SELECTOR_START ===
+try:
+    from studio_all_in_one.structure_registry import render_quick_structure_selector as _render_qstruct_tab6
+    _selected_struct_tab6 = _render_qstruct_tab6("tab6")
+except Exception:
+    _selected_struct_tab6 = {}
+# === QUICK_STRUCTURE_SELECTOR_END ===
+
 st.title("🔁 Remix & Biến Đổi Video AI (Sub • Giọng Đọc • Watermark • BGM)")
 
 # _GDRIVE_PRO_SYNC_PANEL_

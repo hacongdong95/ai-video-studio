@@ -1,0 +1,10 @@
+{
+  "name": "Remix Nhịp Nhanh 5 Phân Đoạn (Giữ chân cao)",
+  "target_tab": "tab6",
+  "num_segments": 5,
+  "aspect_ratio": "9:16",
+  "cut_style": "beat_sync_zoom",
+  "subtitle_preset": "trang_vien_den_gon",
+  "bgm_mode": "auto_climax",
+  "description": "Đảo cảnh liên tục mỗi 2.5s kèm hiệu ứng zoom nhẹ chống trùng lặp."
+}
