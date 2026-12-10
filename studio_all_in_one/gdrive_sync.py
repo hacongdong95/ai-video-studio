@@ -296,3 +296,72 @@ def sync_all_local_assets_to_gdrive() -> Dict[str, int]:
                 uploaded += 1
 
     return {"uploaded": uploaded, "skipped": skipped}
+
+# _OAUTH_GDRIVE_OVERRIDE_
+def _read_gdrive_toml_dict():
+    cfg = {}
+    folder_id = "1l4bvAIpMuhkaxcAVDb9NZGG23gz2CRuE"
+    try:
+        import streamlit as st
+        if "gdrive" in st.secrets:
+            cfg = dict(st.secrets["gdrive"])
+    except Exception:
+        pass
+    if not cfg:
+        for cand in [Path(".streamlit/secrets.toml"), Path(__file__).resolve().parent.parent / ".streamlit/secrets.toml"]:
+            if cand.exists():
+                raw = cand.read_text(encoding="utf-8-sig")
+                parsed = {}
+                try:
+                    import tomllib
+                    parsed = tomllib.loads(raw)
+                except Exception:
+                    try:
+                        import tomli
+                        parsed = tomli.loads(raw)
+                    except Exception:
+                        import toml
+                        parsed = toml.loads(raw)
+                if isinstance(parsed.get("gdrive"), dict):
+                    cfg = dict(parsed["gdrive"])
+                    break
+    if cfg.get("folder_id"):
+        folder_id = str(cfg["folder_id"]).strip()
+    return cfg, folder_id
+
+
+def _build_gdrive_oauth_or_sa_service():
+    info, folder_id = _read_gdrive_toml_dict()
+    if not info:
+        return None, folder_id
+    from googleapiclient.discovery import build
+    if info.get("refresh_token") and info.get("client_id") and info.get("client_secret"):
+        from google.oauth2.credentials import Credentials
+        from google.auth.transport.requests import Request
+        creds = Credentials(
+            token=None,
+            refresh_token=info["refresh_token"],
+            token_uri=info.get("token_uri", "https://oauth2.googleapis.com/token"),
+            client_id=info["client_id"],
+            client_secret=info["client_secret"],
+            scopes=["https://www.googleapis.com/auth/drive"],
+        )
+        creds.refresh(Request())
+        return build("drive", "v3", credentials=creds, cache_discovery=False), folder_id
+    if info.get("client_email") and info.get("private_key"):
+        from google.oauth2 import service_account
+        creds = service_account.Credentials.from_service_account_info(
+            info, scopes=["https://www.googleapis.com/auth/drive"]
+        )
+        return build("drive", "v3", credentials=creds, cache_discovery=False), folder_id
+    return None, folder_id
+
+
+# Ghi de tat ca cac ham doc config / build service hien co trong module nay
+for _fn_name in ["_load_gdrive_cfg", "_get_gdrive_config", "load_gdrive_config"]:
+    if _fn_name in globals():
+        globals()[_fn_name] = _read_gdrive_toml_dict
+
+for _bs_name in ["_build_service", "_get_drive_service", "_get_gdrive_service", "get_drive_service"]:
+    if _bs_name in globals():
+        globals()[_bs_name] = _build_gdrive_oauth_or_sa_service
