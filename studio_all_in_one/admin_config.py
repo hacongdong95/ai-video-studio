@@ -226,10 +226,10 @@ def build_secrets_toml_snippet() -> str:
     return chr(10).join(lines)
 
 # _LOCAL_GIT_REPO_VAULT_FALLBACK_
-_REPO_VAULT_FILE = Path(__file__).resolve().parent.parent / "presets" / ".runtime_secrets_vault.json"
+_REPO_VAULT_JSON = Path(__file__).resolve().parent.parent / "presets" / ".runtime_secrets_vault.json"
 
-def _load_repo_vault_dict() -> dict:
-    for cand in [RUNTIME_FILE, _REPO_VAULT_FILE]:
+def _load_git_vault_json() -> dict:
+    for cand in [RUNTIME_FILE, _REPO_VAULT_JSON]:
         if cand.exists():
             try:
                 data = json.loads(cand.read_text(encoding="utf-8"))
@@ -239,7 +239,7 @@ def _load_repo_vault_dict() -> dict:
                 pass
     return {}
 
-def _lookup_any_secret_universal(key_name: str) -> str:
+def _lookup_secret_clean(key_name: str) -> str:
     ku = key_name.strip().upper()
     aliases = {
         "GEMINI_API_KEY": ["GEMINI_API_KEY", "GOOGLE_API_KEY", "GEMINI_KEY"],
@@ -248,14 +248,14 @@ def _lookup_any_secret_universal(key_name: str) -> str:
         "ADMIN_PASSWORD": ["ADMIN_PASSWORD", "ADMIN_PASS", "PASSWORD"],
     }.get(ku, [ku])
 
-    # 1. Tim trong os.environ va st.secrets o moi cap do
+    # 1. Uu tien doc tu Manage app Secrets (st.secrets) & bien moi truong
     for cand in aliases:
         v = _read_base_secret(cand)
         if v:
             return v
 
-    # 2. Tim trong file vault cua repo Git
-    vault = _load_repo_vault_dict()
+    # 2. Fallback sang file vault trong Git repo (presets/.runtime_secrets_vault.json)
+    vault = _load_git_vault_json()
     for cand in aliases:
         for vk, vv in vault.items():
             if str(vk).strip().upper() == cand and str(vv).strip():
@@ -263,14 +263,14 @@ def _lookup_any_secret_universal(key_name: str) -> str:
     return ""
 
 def get_secret(key_name: str, default: str = "") -> str:
-    val = _lookup_any_secret_universal(key_name)
+    val = _lookup_secret_clean(key_name)
     return val if val else default
 
 def admin_password_configured() -> bool:
-    return bool(_lookup_any_secret_universal("ADMIN_PASSWORD"))
+    return bool(_lookup_secret_clean("ADMIN_PASSWORD"))
 
 def verify_admin_password(pw_in: str) -> bool:
-    expected = _lookup_any_secret_universal("ADMIN_PASSWORD")
+    expected = _lookup_secret_clean("ADMIN_PASSWORD")
     if not expected or not pw_in:
         return False
     return hmac.compare_digest(str(pw_in).strip(), str(expected).strip())

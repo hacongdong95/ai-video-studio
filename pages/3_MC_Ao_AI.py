@@ -12,17 +12,6 @@ try:
     _hsec()
 except Exception:
     pass
-# _AUTO_RESTORE_GDRIVE_CFG_
-try:
-    import streamlit as _st_cfg
-    if not _st_cfg.session_state.get("_gdrive_cfg_restored_once"):
-        from studio_all_in_one.github_config_sync import restore_configs_from_local_repo_file as _rgh
-        _rgh(force=False)
-        from studio_all_in_one.gdrive_sync import restore_configs_from_gdrive as _rcfg
-        _rcfg(force=False)
-        _st_cfg.session_state["_gdrive_cfg_restored_once"] = True
-except Exception:
-    pass
 from studio_all_in_one.bg_worker import run_with_smooth_progress
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
