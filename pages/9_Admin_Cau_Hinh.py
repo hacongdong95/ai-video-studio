@@ -138,3 +138,13 @@ if tc4.button("♻️ Reset tạm", use_container_width=True):
 with st.expander("📋 Xuất TOML để lưu vĩnh viễn (không mất khi reboot)", expanded=False):
     if st.checkbox("Tôi chắc chắn không ai nhìn màn hình — hiện TOML", value=False):
         st.code(build_secrets_toml_snippet(), language="toml")
+
+
+# _DEBUG_SECRET_KEYS_
+try:
+    import streamlit as _st_dbg
+    _top_keys = list(_st_dbg.secrets.keys())
+    _sub_keys = {k: list(_st_dbg.secrets[k].keys()) for k in _top_keys if hasattr(_st_dbg.secrets[k], "keys")}
+    _st_dbg.caption(f"Keys cấp 1 trong st.secrets: {_top_keys} | Keys lồng bên trong: {_sub_keys}")
+except Exception as _e_dbg:
+    pass
