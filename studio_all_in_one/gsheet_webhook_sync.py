@@ -36,7 +36,19 @@ def append_video_row_to_gsheet(
     price: str = "",
     script: str = "",
     status: str = "Đã lưu thành quả",
-) -> tuple[bool, str]:
+) -> tuple[bool, str]:    # Tu dong upload video len Google Drive Pro neu co duong dan file cuc bo
+    try:
+        _v_local = str(payload.get("video_path") or payload.get("file_path") or "").strip()
+        if _v_local and Path(_v_local).exists():
+            from studio_all_in_one.gdrive_sync import upload_video_to_gdrive
+            _gd_res = upload_video_to_gdrive(_v_local, title=str(payload.get("title", "")))
+            if _gd_res.get("ok") and _gd_res.get("view_url"):
+                payload["gdrive_url"] = _gd_res["view_url"]
+                payload["drive_link"] = _gd_res["view_url"]
+                if not str(payload.get("video_url", "")).startswith("http"):
+                    payload["video_url"] = _gd_res["view_url"]
+    except Exception:
+        pass
     url = get_webhook_url()
     if not url:
         return False, "Chưa có URL Apps Script"

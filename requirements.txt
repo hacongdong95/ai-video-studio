@@ -6,3 +6,6 @@ imageio-ffmpeg
 moviepy
 edge-tts
 yt-dlp>=2024.10.0
+google-api-python-client
+google-auth
+google-auth-httplib2
