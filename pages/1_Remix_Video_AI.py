@@ -1688,7 +1688,7 @@ try:
                     _t6 = str(st.session_state.get("rmx_hook_title") or st.session_state.get("fb7_hook_title") or _dest_mp46.stem).strip()
                     _c6 = str(st.session_state.get("rmx_caption") or st.session_state.get("rmx_post_caption") or st.session_state.get("fb7_caption") or "").strip()
                     _p6_ref = str(st.session_state.get("rmx_product_name") or st.session_state.get("rmx_prod_name") or st.session_state.get("fb7_product_name") or "").strip()
-                    _sv_m6(str(_dest_mp46), title=_t6, caption=_c6, product_ref=_p6_ref, source_tab="pages/6_Remix_Video_AI.py")
+                    _sv_m6(str(_dest_mp46), title=_t6, caption=_c6, product_ref=_p6_ref, source_tab="pages/1_Remix_Video_AI.py")
                 except Exception:
                     pass
                 st.session_state["rmx6_last_rendered_mp4"] = str(_dest_mp46)
