@@ -379,3 +379,120 @@ def check_gdrive_auth_mode() -> tuple[bool, str]:
     if gd_sec.get("type") == "service_account":
         return False, "Service Account (0 GB trên Gmail cá nhân — cần thêm refresh_token OAuth vào Secrets)"
     return False, "Chưa cấu hình OAuth Google Drive"
+
+# _TAB_ROUTED_GDRIVE_UPLOAD_
+import time as _gd_time
+from googleapiclient.http import MediaFileUpload as _GdMediaFileUpload
+
+TAB_FOLDER_MAP = {
+    "tab6": "02_Videos_Remix_Tab6",
+    "tab7": "01_Videos_Reels_Tab7",
+    "tab8": "03_Videos_Shopee_Tab8",
+}
+
+def _infer_target_subfolder(file_path: str, source_tab: str = "") -> str:
+    st_key = (source_tab or "").strip().lower()
+    if st_key in TAB_FOLDER_MAP:
+        return TAB_FOLDER_MAP[st_key]
+    fname = Path(file_path).name.lower()
+    if "remix" in fname or "rmx" in fname:
+        return TAB_FOLDER_MAP["tab6"]
+    if "fbreel" in fname or "reel" in fname:
+        return TAB_FOLDER_MAP["tab7"]
+    if "shopee" in fname or "sp_" in fname:
+        return TAB_FOLDER_MAP["tab8"]
+    return TAB_FOLDER_MAP["tab6"]
+
+def _get_or_create_drive_subfolder(service, root_folder_id: str, subfolder_name: str) -> str:
+    safe_name = subfolder_name.replace("'", "\'")
+    q = (
+        f"'{root_folder_id}' in parents and name = '{safe_name}' "
+        "and mimeType = 'application/vnd.google-apps.folder' and trashed = false"
+    )
+    res = service.files().list(q=q, fields="files(id, name)", pageSize=5).execute()
+    files = res.get("files", [])
+    if files:
+        return files[0]["id"]
+    meta = {
+        "name": subfolder_name,
+        "mimeType": "application/vnd.google-apps.folder",
+        "parents": [root_folder_id],
+    }
+    created = service.files().create(body=meta, fields="id").execute()
+    return created["id"]
+
+def upload_video_to_gdrive(file_path: str, title: str = "", source_tab: str = "", folder_name: str = "") -> dict:
+    """Tai video MP4 len dung thu muc con cua Tab 6 / Tab 7 / Tab 8 trong AI_Video_Studio_Output."""
+    p = Path(file_path)
+    if not p.exists() or not p.is_file():
+        return {"ok": False, "error": f"Khong tim thay file: {file_path}"}
+    try:
+        service, root_fid = _build_service()
+        if not service or not root_fid:
+            return {"ok": False, "error": "Chua ket noi duoc Google Drive OAuth Pro trong Secrets."}
+        target_sub = (folder_name or "").strip() or _infer_target_subfolder(str(p), source_tab=source_tab)
+        sub_fid = _get_or_create_drive_subfolder(service, root_fid, target_sub)
+        up_name = (title or "").strip() or p.name
+        if not up_name.lower().endswith(p.suffix.lower()):
+            up_name += p.suffix
+
+        # Tranh trung lap neu file cung ten da ton tai trong thu muc con
+        safe_up = up_name.replace("'", "\'")
+        q_dup = f"'{sub_fid}' in parents and name = '{safe_up}' and trashed = false"
+        dup = service.files().list(q=q_dup, fields="files(id, webViewLink)", pageSize=1).execute().get("files", [])
+        media = _GdMediaFileUpload(str(p), mimetype="video/mp4", resumable=True)
+        if dup:
+            updated = service.files().update(
+                fileId=dup[0]["id"],
+                media_body=media,
+                fields="id, name, webViewLink",
+            ).execute()
+            return {
+                "ok": True,
+                "id": updated.get("id", ""),
+                "name": updated.get("name", up_name),
+                "folder_name": target_sub,
+                "view_url": updated.get("webViewLink", ""),
+            }
+
+        meta = {"name": up_name, "parents": [sub_fid]}
+        created = service.files().create(body=meta, media_body=media, fields="id, name, webViewLink").execute()
+        return {
+            "ok": True,
+            "id": created.get("id", ""),
+            "name": created.get("name", up_name),
+            "folder_name": target_sub,
+            "view_url": created.get("webViewLink", ""),
+        }
+    except Exception as e:
+        return {"ok": False, "error": str(e)}
+
+def auto_sync_tab_video_to_gdrive(video_obj, tab_key: str, only_recent_sec: int = 300) -> dict:
+    """Tu dong day video moi xuat cua Tab len Google Drive dung thu muc con."""
+    try:
+        if not isinstance(video_obj, (str, Path)):
+            return {}
+        p = Path(str(video_obj))
+        if p.suffix.lower() not in (".mp4", ".mov", ".mkv") or not p.exists() or not p.is_file():
+            return {}
+        if p.stat().st_size < 20_000:
+            return {}
+        if only_recent_sec > 0 and (_gd_time.time() - p.stat().st_mtime) > only_recent_sec:
+            return {}
+        import streamlit as _st
+        synced = _st.session_state.setdefault("_gd_auto_synced_set", {})
+        sig = f"{tab_key}:{p.resolve()}:{int(p.stat().st_mtime)}"
+        if sig in synced:
+            return synced[sig]
+        res = upload_video_to_gdrive(str(p), source_tab=tab_key)
+        if res.get("ok"):
+            synced[sig] = res
+            _st.success(
+                f"☁️ Đã tự động lưu vào Google Drive (`AI_Video_Studio_Output / {res['folder_name']}`): "
+                f"**{res['name']}**" + (f" — [Mở trên Drive]({res['view_url']})" if res.get("view_url") else "")
+            )
+        elif res.get("error"):
+            _st.warning(f"⚠️ Chưa đẩy được lên Google Drive: {res['error']}")
+        return res
+    except Exception:
+        return {}

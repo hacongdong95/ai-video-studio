@@ -27,6 +27,21 @@ from pathlib import Path
 from urllib.parse import quote
 
 import streamlit as st
+# _AUTO_GDRIVE_TAB_HOOK_
+try:
+    import streamlit as _st_gd_hook
+    from studio_all_in_one.gdrive_sync import auto_sync_tab_video_to_gdrive as _auto_gd_sync
+    if not getattr(_st_gd_hook.video, "_gd_wrapped_tab7", False):
+        _orig_st_video_tab7 = _st_gd_hook.video
+        def _wrapped_st_video_tab7(data, *args, **kwargs):
+            _auto_gd_sync(data, tab_key="tab7", only_recent_sec=300)
+            return _orig_st_video_tab7(data, *args, **kwargs)
+        _wrapped_st_video_tab7._gd_wrapped_tab7 = True
+        _st_gd_hook.video = _wrapped_st_video_tab7
+except Exception:
+    pass
+# _END_AUTO_GDRIVE_TAB_HOOK_
+
 # _HYDRATE_SECRETS_HOOK_
 try:
     from studio_all_in_one.github_config_sync import hydrate_from_st_secrets as _hsec
@@ -2099,5 +2114,35 @@ try:
                 enable_logo=False,
             )
             st.session_state[_fx_sig] = True
+except Exception:
+    pass
+
+# _MANUAL_TAB_GDRIVE_PUSH_
+try:
+    with st.expander("☁️ Đồng bộ Google Drive (01_Videos_Reels_Tab7)", expanded=False):
+        from pathlib import Path as _GdPath
+        from studio_all_in_one.gdrive_sync import upload_video_to_gdrive as _up_tab_gd
+        _scan_dirs = [_GdPath("output"), _GdPath("outputs"), _GdPath("fb_reels_out"), _GdPath("shared_videos")]
+        _mp4s = []
+        for _sd in _scan_dirs:
+            if _sd.exists():
+                _mp4s.extend([f for f in _sd.rglob("*.mp4") if f.is_file() and f.stat().st_size > 20_000])
+        _mp4s.sort(key=lambda x: x.stat().st_mtime, reverse=True)
+        if _mp4s:
+            _sel_v = st.selectbox(
+                "Chọn video để đẩy vào thư mục 01_Videos_Reels_Tab7",
+                options=_mp4s[:20],
+                format_func=lambda p: f"{p.name} ({round(p.stat().st_size / 1048576, 1)} MB)",
+                key="sel_gd_tab7",
+            )
+            if st.button("🚀 Đẩy video này vào 01_Videos_Reels_Tab7", key="btn_gd_tab7", use_container_width=True):
+                with st.spinner("Đang tải video lên Google Drive..."):
+                    _r = _up_tab_gd(str(_sel_v), source_tab="tab7")
+                if _r.get("ok"):
+                    st.success(f"Đã lưu vào `01_Videos_Reels_Tab7`: **{_r['name']}** — [Mở trên Drive]({_r.get('view_url', '')})")
+                else:
+                    st.error(f"Lỗi đẩy Drive: {_r.get('error')}")
+        else:
+            st.caption("Chưa có file video .mp4 mới trên máy chủ.")
 except Exception:
     pass
