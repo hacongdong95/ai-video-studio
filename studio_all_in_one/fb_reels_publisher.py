@@ -1125,7 +1125,6 @@ def _resolve_reels_comment_targets(video_id: str, page_id: str, token: str) -> l
         if s and s not in targets:
             targets.append(s)
 
-    # 1. Tra cuu post_id / permalink_url tu object video
     try:
         r_v = requests.get(
             f"{graph_base}/{vid}",
@@ -1146,14 +1145,13 @@ def _resolve_reels_comment_targets(video_id: str, page_id: str, token: str) -> l
     except Exception:
         pass
 
-    # 2. Tra cuu trong published_posts va feed cua Page (Reels da dang luon co 1 post_id dang {page_id}_{post_id})
     if pid:
         for edge in ("published_posts", "feed", "video_reels"):
             try:
                 fields_q = "id,post_id,permalink_url,attachments{target{id},url}" if edge != "video_reels" else "id,post_id,permalink_url,status"
                 r_ed = requests.get(
                     f"{graph_base}/{pid}/{edge}",
-                    params={"fields": fields_q, "limit": 15, "access_token": token},
+                    params={"fields": fields_q, "limit": 20, "access_token": token},
                     timeout=15,
                 )
                 if r_ed.status_code == 200:
