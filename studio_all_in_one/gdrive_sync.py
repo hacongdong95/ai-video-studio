@@ -563,3 +563,69 @@ def auto_sync_tab_video_to_gdrive(video_obj, tab_key: str = "tab6", only_recent_
     except Exception as exc:
         return {"ok": False, "error": str(exc)}
 # === TAB_ROUTED_UPLOAD_WRAPPER_END ===
+
+
+# === FIX_EMPTY_FOLDER_ID_404_START ===
+_DEFAULT_GDRIVE_ROOT_ID = "114bvAIpMuhkaxcAVDb9NZGG23gz2CRUE"
+
+def _ensure_valid_root_folder_id(service, root_id: str = "") -> str:
+    rid = str(root_id or "").strip()
+    if not rid:
+        try:
+            from studio_all_in_one.admin_config import get_secret as _gs_fid
+            rid = str(_gs_fid("GDRIVE_FOLDER_ID") or _gs_fid("FOLDER_ID") or "").strip()
+        except Exception:
+            pass
+    if not rid:
+        try:
+            import streamlit as _st_fid
+            if "gdrive" in _st_fid.secrets:
+                rid = str(dict(_st_fid.secrets["gdrive"]).get("folder_id", "")).strip()
+        except Exception:
+            pass
+    if not rid:
+        rid = _DEFAULT_GDRIVE_ROOT_ID
+
+    # Kiem tra xem rid co ton tai va truy cap duoc tren Drive khong; neu khong thi tim/tao AI_Video_Studio_Output
+    try:
+        meta = service.files().get(fileId=rid, fields="id, name, trashed").execute()
+        if meta and not meta.get("trashed"):
+            return meta["id"]
+    except Exception:
+        pass
+
+    q_root = "name = 'AI_Video_Studio_Output' and mimeType = 'application/vnd.google-apps.folder' and trashed = false"
+    found = service.files().list(q=q_root, fields="files(id, name)", pageSize=1).execute().get("files", [])
+    if found:
+        return found[0]["id"]
+    created = service.files().create(
+        body={"name": "AI_Video_Studio_Output", "mimeType": "application/vnd.google-apps.folder"},
+        fields="id",
+    ).execute()
+    return created["id"]
+
+_prev_resolve_target_folder = _resolve_target_folder
+
+def _resolve_target_folder(service, root_id: str, file_path, category: str = "") -> str:
+    valid_root = _ensure_valid_root_folder_id(service, root_id)
+    folder_id = _prev_resolve_target_folder(service, valid_root, file_path, category=category)
+    if not str(folder_id or "").strip():
+        # Fallback tao truc tiep thu muc con ben trong valid_root
+        cat = str(category or "").strip().lower()
+        if "02_videos_remix_tab6" in cat or "tab6" in cat or "remix" in cat:
+            sub_n = "02_Videos_Remix_Tab6"
+        elif "03_videos_shopee_tab8" in cat or "tab8" in cat or "shopee" in cat:
+            sub_n = "03_Videos_Shopee_Tab8"
+        else:
+            sub_n = "01_Videos_Reels_Tab7"
+        q_sub = f"'{valid_root}' in parents and name = '{sub_n}' and mimeType = 'application/vnd.google-apps.folder' and trashed = false"
+        res_s = service.files().list(q=q_sub, fields="files(id)", pageSize=1).execute().get("files", [])
+        if res_s:
+            return res_s[0]["id"]
+        c_sub = service.files().create(
+            body={"name": sub_n, "mimeType": "application/vnd.google-apps.folder", "parents": [valid_root]},
+            fields="id",
+        ).execute()
+        return c_sub["id"]
+    return folder_id
+# === FIX_EMPTY_FOLDER_ID_404_END ===
