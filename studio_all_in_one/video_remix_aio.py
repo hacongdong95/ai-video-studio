@@ -996,12 +996,17 @@ def _build_corner_logo_patch(wm_cfg: dict, out_size: tuple[int, int]) -> tuple[O
 def _prepare_dual_watermark_layers(
     wm_cfg: dict, out_size: tuple[int, int]
 ) -> tuple[Optional[Image.Image], tuple[int, int], Optional[Image.Image]]:
-    """Tra ve (fixed_corner_logo, (lx, ly), moving_text_or_logo_patch)."""
-    w_type = str(wm_cfg.get("type", "Tắt"))
-    if w_type == "Tắt":
+    """Tra ve (fixed_corner_logo, (lx, ly), moving_text_or_logo_patch) — chong lech font/encoding."""
+    w_type_raw = str(wm_cfg.get("type", "")).strip()
+    w_low = w_type_raw.lower()
+    if not w_type_raw or w_low in ("tắt", "tat", "off", "none"):
         return None, (0, 0), None
 
-    if w_type == DUAL_WM_LABEL:
+    # Nhan dien che do "Ca 2" bat ke dau tieng Viet
+    is_dual = ("cả 2" in w_low) or ("ca 2" in w_low) or ("+" in w_low)
+    is_logo_only = ("logo" in w_low) and not is_dual
+
+    if is_dual:
         fixed_logo, fixed_xy = _build_corner_logo_patch(wm_cfg, out_size)
         txt_val = str(wm_cfg.get("text") or "GiaDinhSuDo").strip() or "GiaDinhSuDo"
         txt_cfg = dict(wm_cfg)
@@ -1010,14 +1015,23 @@ def _prepare_dual_watermark_layers(
         moving_txt = _prepare_watermark_patch(txt_cfg, out_size)
         return fixed_logo, fixed_xy, moving_txt
 
-    if w_type == "Ảnh Logo" and str(wm_cfg.get("mode", "")) == "Góc dưới phải":
-        cfg_single = dict(wm_cfg)
-        cfg_single.setdefault("logo_opacity", wm_cfg.get("opacity", 35))
-        fixed_logo, fixed_xy = _build_corner_logo_patch(cfg_single, out_size)
-        return fixed_logo, fixed_xy, None
+    if is_logo_only:
+        mode_low = str(wm_cfg.get("mode", "")).strip().lower()
+        # Neu de goc duoi phai hoac mac dinh -> ghim co dinh goc duoi phai
+        if "dưới phải" in mode_low or "duoi phai" in mode_low or not mode_low:
+            cfg_single = dict(wm_cfg)
+            cfg_single.setdefault("logo_opacity", wm_cfg.get("opacity", 35))
+            fixed_logo, fixed_xy = _build_corner_logo_patch(cfg_single, out_size)
+            return fixed_logo, fixed_xy, None
+        cfg_mv = dict(wm_cfg)
+        cfg_mv["type"] = "Ảnh Logo"
+        if not cfg_mv.get("logo_bytes"):
+            cfg_mv["logo_bytes"] = _load_default_sudo_logo_bytes()
+        return None, (0, 0), _prepare_watermark_patch(cfg_mv, out_size)
 
-    moving_patch = _prepare_watermark_patch(wm_cfg, out_size)
-    return None, (0, 0), moving_patch
+    cfg_txt = dict(wm_cfg)
+    cfg_txt["type"] = "Chữ (Text)"
+    return None, (0, 0), _prepare_watermark_patch(cfg_txt, out_size)
 # === DUAL_WATERMARK_ENGINE_END ===
 
 
@@ -1461,7 +1475,7 @@ def remix_videos_auto(
             enc_preset = "faster" if is_1080p else "veryfast"
 
             out_mp4.parent.mkdir(parents=True, exist_ok=True)
-            if _wm_fixed_logo is None and str(w_cfg.get("type", "")) not in ("Cả 2 (Logo góc dưới phải + Chữ chạy)", "Ảnh Logo"):
+            if _wm_fixed_logo is None and "logo" not in str(w_cfg.get("type", "")).lower() and "cả 2" not in str(w_cfg.get("type", "")).lower():
                 final_clip = _apply_sudo_brand_logo(final_clip)
             final_clip.write_videofile(
                 str(out_mp4),

@@ -1111,3 +1111,190 @@ try:
 except Exception:
     pass
 # === CACHE_FB_API_SPEEDUP_END ===
+
+# === REELS_POST_ID_COMMENT_FIX_START ===
+def _resolve_reels_comment_targets(video_id: str, page_id: str, token: str) -> list[str]:
+    """Tim tat ca ID hop le de binh luan duoi Reels (post_id tren bang tin, page_id_post_id, va video_id)."""
+    graph_base = "https://graph.facebook.com/v21.0"
+    targets: list[str] = []
+    vid = str(video_id or "").strip()
+    pid = str(page_id or "").strip()
+
+    def _add(x: str):
+        s = str(x or "").strip()
+        if s and s not in targets:
+            targets.append(s)
+
+    # 1. Tra cuu post_id / permalink_url tu object video
+    try:
+        r_v = requests.get(
+            f"{graph_base}/{vid}",
+            params={"fields": "id,post_id,permalink_url,status", "access_token": token},
+            timeout=15,
+        )
+        if r_v.status_code == 200:
+            jd = r_v.json() or {}
+            post_id = str(jd.get("post_id") or "").strip()
+            if post_id:
+                _add(post_id)
+                if pid and "_" not in post_id:
+                    _add(f"{pid}_{post_id}")
+            perma = str(jd.get("permalink_url") or "").strip()
+            m_reel = re.search(r"/reel/(\d+)", perma)
+            if m_reel:
+                _add(m_reel.group(1))
+    except Exception:
+        pass
+
+    # 2. Tra cuu them trong danh sach video_reels cua Page (truong hop video vua chuyen tu DRAFT sang PUBLISHED)
+    if pid:
+        try:
+            r_list = requests.get(
+                f"{graph_base}/{pid}/video_reels",
+                params={"fields": "id,post_id,permalink_url,status", "limit": 15, "access_token": token},
+                timeout=15,
+            )
+            if r_list.status_code == 200:
+                for item in (r_list.json() or {}).get("data") or []:
+                    if str(item.get("id") or "") == vid:
+                        p_sub = str(item.get("post_id") or "").strip()
+                        if p_sub:
+                            _add(p_sub)
+                            if "_" not in p_sub:
+                                _add(f"{pid}_{p_sub}")
+        except Exception:
+            pass
+
+    _add(vid)
+    return targets
+
+
+def _post_comment_with_optional_photo(
+    video_id: str,
+    page_id: str,
+    access_token: str,
+    comment_text: str,
+    image_path: str = "",
+) -> tuple[bool, str]:
+    """Thu ban binh luan vao dung post_id cua Reels (va fallback video_id) kem anh san pham."""
+    graph_base = "https://graph.facebook.com/v21.0"
+    tok = _extract_valid_ea_token(_strict_sanitize_fb_token(access_token))
+    if not tok:
+        return False, "Thieu Page Access Token hop le"
+
+    photo_id = ""
+    img_err = ""
+    if image_path and Path(image_path).exists() and Path(image_path).stat().st_size > 100 and page_id:
+        p_img = Path(image_path)
+        mime_guess = "image/png" if p_img.suffix.lower() == ".png" else "image/jpeg"
+        try:
+            with p_img.open("rb") as f_img:
+                r_photo = requests.post(
+                    f"{graph_base}/{page_id}/photos",
+                    data={"published": "false", "access_token": tok},
+                    files={"source": (p_img.name, f_img, mime_guess)},
+                    timeout=45,
+                )
+            if r_photo.status_code == 200:
+                photo_id = str(r_photo.json().get("id") or "").strip()
+            else:
+                img_err = f" (anh loi HTTP {r_photo.status_code})"
+        except Exception as e_img:
+            img_err = f" (anh loi: {str(e_img)[:50]})"
+
+    targets = _resolve_reels_comment_targets(video_id, page_id, tok)
+    last_err = ""
+    for tid in targets:
+        payload: dict[str, str] = {"access_token": tok}
+        if comment_text:
+            payload["message"] = comment_text
+        if photo_id:
+            payload["attachment_id"] = photo_id
+        try:
+            r_cmt = requests.post(f"{graph_base}/{tid}/comments", data=payload, timeout=30)
+            if r_cmt.status_code == 200:
+                note = (
+                    f"Đã bắn bình luận gắn link + ảnh sản phẩm thành công (ID: {tid})"
+                    if photo_id
+                    else f"Đã bắn bình luận gắn link thành công (ID: {tid}){img_err}"
+                )
+                return True, note
+            last_err = f"ID {tid} -> HTTP {r_cmt.status_code}: {r_cmt.text[:140]}"
+        except Exception as ex_c:
+            last_err = f"ID {tid} -> {str(ex_c)[:100]}"
+
+    return False, f"Không bắn được bình luận ({last_err})"
+
+
+def check_and_flush_published_drafts(target_video_id: Optional[str] = None) -> list[str]:
+    """Kiem tra ban nhap qua Graph API; khi bam nut 'Ban CMT ngay' se ep ban binh luan vao dung Reels."""
+    queue = load_pending_draft_comments()
+    if not queue:
+        return []
+
+    logs: list[str] = []
+    changed = False
+    graph_base = "https://graph.facebook.com/v21.0"
+    now = time.time()
+
+    for vid, item in list(queue.items()):
+        if target_video_id and vid != target_video_id:
+            continue
+
+        if not target_video_id and (now - float(item.get("created_ts") or now)) > 7 * 86400:
+            queue.pop(vid, None)
+            changed = True
+            continue
+
+        tok = _extract_valid_ea_token(_strict_sanitize_fb_token(item.get("access_token") or ""))
+        pid = str(item.get("page_id") or "").strip()
+        if not tok and pid:
+            try:
+                _, _, _, fallback_tok = verify_and_get_page(pid, "")
+                tok = fallback_tok or tok
+            except Exception:
+                pass
+        if not tok:
+            try:
+                _, tok = get_fb_credentials()
+            except Exception:
+                pass
+
+        is_manual_force = bool(target_video_id == vid)
+        is_ready = is_manual_force
+
+        if not is_ready:
+            try:
+                r_chk = requests.get(
+                    f"{graph_base}/{vid}",
+                    params={"fields": "status,published,permalink_url", "access_token": tok},
+                    timeout=15,
+                )
+                if r_chk.status_code == 200:
+                    jd = r_chk.json() or {}
+                    st_str = json.dumps(jd.get("status") or {}).lower()
+                    if jd.get("published") is True or "published" in st_str:
+                        is_ready = True
+            except Exception:
+                pass
+
+        if is_ready:
+            ok_c, msg_c = _post_comment_with_optional_photo(
+                video_id=vid,
+                page_id=pid,
+                access_token=tok,
+                comment_text=str(item.get("comment_with_link") or "").strip(),
+                image_path=str(item.get("comment_image_local") or "").strip(),
+            )
+            title_lbl = item.get("title") or vid
+            if ok_c:
+                logs.append(f"✅ [{title_lbl}]: {msg_c}")
+                queue.pop(vid, None)
+                changed = True
+            else:
+                logs.append(f"⚠️ [{title_lbl}]: {msg_c}")
+
+    if changed:
+        _save_pending_draft_comments(queue)
+    return logs
+# === REELS_POST_ID_COMMENT_FIX_END ===
