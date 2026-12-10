@@ -26,6 +26,19 @@ from urllib.parse import quote
 
 import streamlit as st
 
+# === SAFE_LOGO_CACHE_HELPER_START ===
+from pathlib import Path as _McPath
+
+@st.cache_data(ttl=3600, show_spinner=False)
+def _cached_brand_logo_bytes(path_str: str) -> bytes:
+    try:
+        p = _McPath(str(path_str))
+        if p.exists() and p.is_file() and p.stat().st_size > 100:
+            return p.read_bytes()
+    except Exception:
+        pass
+    return b""
+# === SAFE_LOGO_CACHE_HELPER_END ===
 # === INSTANT_WIDGET_RERUN_CACHE_START ===
 import subprocess as _sp_inst
 import time as _tm_inst

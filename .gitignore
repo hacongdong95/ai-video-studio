@@ -9,3 +9,4 @@ _gdrive_cfg_manifest.json
 __pycache__/
 *.pyc
 _local_trash_backup/
+.venv/

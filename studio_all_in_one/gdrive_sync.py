@@ -630,7 +630,6 @@ def _resolve_target_folder(service, root_id: str, file_path, category: str = "")
     return folder_id
 # === FIX_EMPTY_FOLDER_ID_404_END ===
 
-
 # === AUTO_AI_PRODUCT_FOLDER_BUNDLE_START ===
 import base64 as _b64_ai
 import json as _json_ai
@@ -645,9 +644,13 @@ from datetime import datetime as _dt_ai
 from pathlib import Path as _AiPath
 
 _GENERIC_FILE_STEM_PAT = _re_ai.compile(
-    r"^(fbreel|reel|remix|rmx|shopee|sp|video|vid|out|output|final|clip|trim|merged|export)[-_0-9a-f]*$",
+    r"^(fbreel|reel|remix|rmx|shopee|sp|video|vid|out|output|final|clip|trim|merged|export)[-_0-9a-zA-Z]*$",
     flags=_re_ai.IGNORECASE,
 )
+
+_HEX_COLOR_PAT = _re_ai.compile(r"^#[0-9a-fA-F]{3,8}$")
+_NEURAL_VOICE_PAT = _re_ai.compile(r"^[a-z]{2}-[A-Z]{2}-[A-Za-z0-9]+Neural$", flags=_re_ai.IGNORECASE)
+_SUB_INDEX_KEY_PAT = _re_ai.compile(r"^(?:remix|rmx|fb7|tab\d+)_sub_\d+$", flags=_re_ai.IGNORECASE)
 
 _BANNED_VAGUE_PRODUCT_NAMES = {
     "san pham hot trend",
@@ -658,22 +661,75 @@ _BANNED_VAGUE_PRODUCT_NAMES = {
     "san pham moi",
     "do gia dung",
     "video review",
+    "hien dan (fade-in)",
+    "hien dan fade in",
+    "vi-vn-hoaimyneural",
+    "vi-vn-namminhneural",
+    "nhun nhe (pop)",
+    "tinh",
 }
+
+_UI_CONFIG_KEY_BLACKLIST = (
+    "anim", "color", "colour", "font", "pos", "align", "size", "radius",
+    "bg_", "_bg", "stroke", "shadow", "bold", "upper", "pick", "preset",
+    "speed", "pitch", "vol", "mode", "style", "y_pct", "x_pct", "chunk",
+    "words", "burn", "cover", "old_sub", "wm_", "logo", "opacity", "margin",
+    "angle", "fade", "zoom", "mirror", "grade", "shuffle", "out_res",
+    "sharpen", "crop", "bgm", "gdrive", "active_preset", "pending",
+    "slider", "btn", "chk", "debug", "smooth", "filter", "sample",
+    "voice_id", "tts_voice", "voice_name", "channel_slogan", "slogan",
+)
+
+_UI_JUNK_SUBSTRINGS = (
+    "hoaimyneural",
+    "namminhneural",
+    "fade-in",
+    "hien dan",
+    "nhun nhe",
+    "chuan tiktok/reels",
+    "nu mien bac",
+    "nu mien nam",
+    "nam mien bac",
+    "nam mien nam",
+    "review tiktok (nang luong)",
+    "xin chao ca nha, hom nay minh review mot mon do sieu tien loi",
+    "chay xung quanh vien",
+    "theo doi gia dinh su do",
+    "khong dung",
+    "thu muc co san",
+)
+
 
 def _strip_accents_lower(s: str) -> str:
     s = str(s or "").strip().replace("đ", "d").replace("Đ", "D")
     s = _ud_ai.normalize("NFKD", s).encode("ascii", "ignore").decode("ascii")
     return _re_ai.sub(r"\s+", " ", s).strip().lower()
 
+
+def _is_ui_junk_value(val: str) -> bool:
+    s = str(val or "").strip()
+    if not s:
+        return True
+    if _HEX_COLOR_PAT.match(s) or _NEURAL_VOICE_PAT.match(s):
+        return True
+    low = _strip_accents_lower(s)
+    if low in _BANNED_VAGUE_PRODUCT_NAMES:
+        return True
+    if any(tok in low for tok in _UI_JUNK_SUBSTRINGS):
+        return True
+    return False
+
+
 def _is_generic_code_name(name: str) -> bool:
     s = str(name or "").strip()
-    if not s:
+    if not s or len(s) < 3:
+        return True
+    if _is_ui_junk_value(s):
         return True
     if _GENERIC_FILE_STEM_PAT.match(s):
         return True
-    if _strip_accents_lower(s) in _BANNED_VAGUE_PRODUCT_NAMES:
-        return True
     return False
+
 
 def _clean_srt_to_plain_text(raw_srt: str) -> str:
     lines = []
@@ -688,12 +744,31 @@ def _clean_srt_to_plain_text(raw_srt: str) -> str:
             if len(parts) >= 10:
                 s = _re_ai.sub(r"\{[^}]*\}", "", parts[9]).replace("\\N", " ").strip()
         s = _re_ai.sub(r"<[^>]+>", "", s).strip()
-        if s:
+        if s and not _is_ui_junk_value(s):
             lines.append(s)
     return " ".join(lines)
 
+
 def _resolve_gemini_api_key_safe() -> str:
-    """Lay GEMINI_API_KEY an toan ca trong main thread lan background thread."""
+    """Doc GEMINI_API_KEY an toan trong ca main thread lan background thread (khong phu thuoc st.secrets)."""
+    root_dir = _AiPath(__file__).resolve().parent.parent
+    for dat_cand in (
+        root_dir / "presets" / "runtime_secrets.dat",
+        root_dir / "presets" / "BACKUP_CONFIG_DO_NOT_DELETE.dat",
+    ):
+        if dat_cand.exists():
+            try:
+                raw_s = dat_cand.read_text(encoding="utf-8", errors="ignore").strip()
+                if raw_s.startswith("GITCFG:"):
+                    dec = _json_ai.loads(_b64_ai.b64decode(raw_s[7:][::-1]).decode("utf-8"))
+                    if isinstance(dec, dict):
+                        for k_try in ("GEMINI_API_KEY", "GOOGLE_API_KEY", "GEMINI_KEY"):
+                            v = str(dec.get(k_try) or "").strip()
+                            if v:
+                                return v
+            except Exception:
+                pass
+
     try:
         from studio_all_in_one.admin_config import get_secret as _gs_gem
         k = str(_gs_gem("GEMINI_API_KEY") or "").strip()
@@ -701,41 +776,23 @@ def _resolve_gemini_api_key_safe() -> str:
             return k
     except Exception:
         pass
+
     for env_k in ("GEMINI_API_KEY", "GOOGLE_API_KEY"):
         v = (_os_ai.environ.get(env_k) or "").strip()
         if v:
             return v
-    # Doc du phong tu .streamlit/secrets.toml neu thread khong co Streamlit context
-    sec_toml = _AiPath(".streamlit/secrets.toml")
-    if sec_toml.exists():
-        try:
-            raw_t = sec_toml.read_text(encoding="utf-8", errors="ignore")
-            m = _re_ai.search(r'GEMINI_API_KEY\s*=\s*["\']([^"\']+)["\']', raw_t)
-            if m:
-                return m.group(1).strip()
-        except Exception:
-            pass
+
+    for sec_toml in (_AiPath(".streamlit/secrets.toml"), root_dir / ".streamlit" / "secrets.toml"):
+        if sec_toml.exists():
+            try:
+                raw_t = sec_toml.read_text(encoding="utf-8", errors="ignore")
+                m = _re_ai.search(r'GEMINI_API_KEY\s*=\s*["\x27]([^"\x27]+)["\x27]', raw_t)
+                if m:
+                    return m.group(1).strip()
+            except Exception:
+                pass
     return ""
 
-def _flatten_session_text_value(val, depth: int = 0) -> str:
-    """Trich text tu str, list phan doan, hoac dict kich ban/sub trong session_state."""
-    if depth > 3 or val is None:
-        return ""
-    if isinstance(val, (str, int, float)):
-        s = str(val).strip()
-        return _clean_srt_to_plain_text(s) if "-->" in s else s
-    if isinstance(val, list):
-        parts = [_flatten_session_text_value(x, depth + 1) for x in val[:40]]
-        return " ".join(p for p in parts if p)
-    if isinstance(val, dict):
-        parts = []
-        for dk, dv in val.items():
-            if any(t in str(dk).lower() for t in ("text", "sub", "line", "script", "voice", "caption", "title", "content", "noi_dung")):
-                t_val = _flatten_session_text_value(dv, depth + 1)
-                if t_val:
-                    parts.append(t_val)
-        return " ".join(parts)
-    return ""
 
 def _ai_clean_folder_label(raw: str, fallback: str = "Video_San_Pham") -> str:
     s = str(raw or "").strip()
@@ -744,6 +801,7 @@ def _ai_clean_folder_label(raw: str, fallback: str = "Video_San_Pham") -> str:
     s = _re_ai.sub(r'[\\/:*?"<>|]+', " ", s)
     s = _re_ai.sub(r"\s+", " ", s).strip()
     return s[:68] if s else fallback
+
 
 def _ai_slug_stem(raw: str, fallback: str = "video_san_pham") -> str:
     s = str(raw or "").strip()
@@ -754,8 +812,9 @@ def _ai_slug_stem(raw: str, fallback: str = "video_san_pham") -> str:
     s = _re_ai.sub(r"[^a-zA-Z0-9]+", "_", s).strip("_")
     return s[:48].strip("_") or fallback
 
+
 def _extract_context_from_session_and_sidecars(vp: _AiPath) -> dict:
-    """Gom toan bo phu de (.srt/.ass), danh sach phan doan trong session_state, va API key."""
+    """Chi lay phu de THAT (tu ai_data, o nhap sub, file .srt), loc bo 100% thong so UI."""
     ctx = {
         "product_name": "",
         "script_or_sub": "",
@@ -768,24 +827,84 @@ def _extract_context_from_session_and_sidecars(vp: _AiPath) -> dict:
     }
     sub_chunks = []
 
-    # 1. File phu de cung ten voi video
-    for ext in (".srt", ".ass", ".txt", ".json"):
+    def _add_sub(text_val: str):
+        cleaned = _clean_srt_to_plain_text(text_val) if "-->" in str(text_val) else str(text_val or "").strip()
+        cleaned = _re_ai.sub(r"\s+", " ", cleaned).strip()
+        if len(cleaned) >= 8 and not _is_ui_junk_value(cleaned):
+            sub_chunks.append(cleaned[:2500])
+
+    for ext in (".srt", ".ass"):
         sc = vp.with_suffix(ext)
         if sc.exists() and sc.is_file() and sc.stat().st_size < 100_000:
             try:
-                raw_c = sc.read_text(encoding="utf-8", errors="ignore").strip()
-                if raw_c:
-                    cleaned = _clean_srt_to_plain_text(raw_c) if ext in (".srt", ".ass") else raw_c
-                    sub_chunks.append(cleaned[:3000])
+                _add_sub(sc.read_text(encoding="utf-8", errors="ignore"))
             except Exception:
                 pass
 
-    # 2. Quet sau file .srt/.ass moi tao trong vong 10 phut quanh thoi diem xuat video
+    try:
+        import streamlit as _st_ai
+        ss = _st_ai.session_state
+
+        for ai_k in ("fb7_ai_data", "remix_ai_data"):
+            ai_obj = ss.get(ai_k)
+            if isinstance(ai_obj, dict):
+                subs_list = ai_obj.get("subs")
+                if isinstance(subs_list, list):
+                    joined_s = " ".join(str(x).strip() for x in subs_list if str(x).strip() and not _is_ui_junk_value(str(x)))
+                    _add_sub(joined_s)
+                orig_tr = str(ai_obj.get("original_transcript") or "").strip()
+                if orig_tr and not _is_ui_junk_value(orig_tr):
+                    _add_sub(orig_tr)
+                cap_ai = str(ai_obj.get("caption") or "").strip()
+                if cap_ai and not _is_ui_junk_value(cap_ai) and not ctx["existing_caption"]:
+                    ctx["existing_caption"] = cap_ai
+
+        indexed_subs = []
+        for k, v in ss.items():
+            if _SUB_INDEX_KEY_PAT.match(str(k)) and isinstance(v, str):
+                sv = v.strip()
+                if sv and not _is_ui_junk_value(sv):
+                    indexed_subs.append((str(k), sv))
+        if indexed_subs:
+            indexed_subs.sort(key=lambda x: x[0])
+            _add_sub(" ".join(x[1] for x in indexed_subs))
+
+        for k, v in ss.items():
+            kl = str(k).lower()
+            if any(bad in kl for bad in _UI_CONFIG_KEY_BLACKLIST):
+                continue
+            if not isinstance(v, (str, int, float)):
+                continue
+            sv = str(v).strip()
+            if not sv or len(sv) > 5000 or _is_ui_junk_value(sv):
+                continue
+
+            if not ctx["product_name"] and any(t in kl for t in ("product_name", "ten_sp", "tensp", "prod_brief", "prod_name", "item_name")):
+                if not _is_generic_code_name(sv):
+                    ctx["product_name"] = sv
+            elif not ctx["existing_title"] and any(t in kl for t in ("hook_title", "video_title", "post_title", "tieu_de", "tieude")):
+                if not _is_generic_code_name(sv):
+                    ctx["existing_title"] = sv
+            elif not ctx["existing_caption"] and any(t in kl for t in ("caption", "noi_dung", "noidung")):
+                if len(sv) >= 15:
+                    ctx["existing_caption"] = sv
+            elif not ctx["existing_comment"] and any(t in kl for t in ("comment", "cmt", "binh_luan", "binhluan", "pin_cmt")):
+                if len(sv) >= 8:
+                    ctx["existing_comment"] = sv
+            elif not ctx["existing_hashtags"] and any(t in kl for t in ("hashtag", "the_tag")):
+                if "#" in sv:
+                    ctx["existing_hashtags"] = sv
+            elif not ctx["product_url"] and any(t in kl for t in ("aff_link", "affiliate", "product_url", "product_link")):
+                if sv.startswith("http"):
+                    ctx["product_url"] = sv
+    except Exception:
+        pass
+
     if not sub_chunks:
         try:
             v_mtime = vp.stat().st_mtime
             cand_files = []
-            for base_d in (vp.parent, _AiPath("output"), _AiPath("outputs"), _AiPath("fb_reels_out"), _AiPath("temp"), _AiPath("tmp"), _AiPath("srt")):
+            for base_d in (vp.parent, _AiPath("output"), _AiPath("outputs"), _AiPath("fb_reels_out"), _AiPath("temp")):
                 if not base_d.exists():
                     continue
                 for sf in base_d.rglob("*.srt"):
@@ -797,126 +916,170 @@ def _extract_context_from_session_and_sidecars(vp: _AiPath) -> dict:
                         continue
             cand_files.sort(key=lambda x: x[0])
             for _, sf in cand_files[:2]:
-                cleaned = _clean_srt_to_plain_text(sf.read_text(encoding="utf-8", errors="ignore"))
-                if cleaned:
-                    sub_chunks.append(cleaned[:3000])
+                _add_sub(sf.read_text(encoding="utf-8", errors="ignore"))
         except Exception:
             pass
-
-    # 3. Quet st.session_state (bao gom ca list/dict phan doan sub & voice)
-    try:
-        import streamlit as _st_ai
-        for k, v in _st_ai.session_state.items():
-            kl = str(k).lower()
-            if isinstance(v, (str, int, float)):
-                sv = str(v).strip()
-                if not sv or len(sv) > 8000:
-                    continue
-                if not ctx["product_name"] and any(t in kl for t in ("product_name", "ten_sp", "tensp", "prod_name", "item_name", "sp_name", "ten_san_pham")):
-                    if not _is_generic_code_name(sv):
-                        ctx["product_name"] = sv
-                elif not ctx["existing_title"] and any(t in kl for t in ("video_title", "post_title", "tieu_de", "tieude", "hook_text", "headline")):
-                    if not _is_generic_code_name(sv):
-                        ctx["existing_title"] = sv
-                elif not ctx["existing_caption"] and any(t in kl for t in ("caption", "noi_dung", "noidung", "description", "mo_ta")):
-                    ctx["existing_caption"] = sv
-                elif not ctx["existing_comment"] and any(t in kl for t in ("comment", "cmt", "binh_luan", "binhluan", "pin_cmt")):
-                    ctx["existing_comment"] = sv
-                elif not ctx["existing_hashtags"] and any(t in kl for t in ("hashtag", "tags")):
-                    ctx["existing_hashtags"] = sv
-                elif not ctx["product_url"] and any(t in kl for t in ("aff_link", "affiliate", "product_url", "product_link", "shopee_link", "link_sp")):
-                    if sv.startswith("http"):
-                        ctx["product_url"] = sv
-                elif any(t in kl for t in ("script", "kich_ban", "kichban", "sub", "srt", "voice", "tts", "narration", "loi_thoai", "prompt", "topic", "chu_de")):
-                    cleaned_sv = _clean_srt_to_plain_text(sv) if "-->" in sv else sv
-                    if len(cleaned_sv) >= 6:
-                        sub_chunks.append(cleaned_sv[:2200])
-            elif isinstance(v, (list, dict)) and any(t in kl for t in ("script", "kich_ban", "sub", "srt", "voice", "segment", "phan_doan", "lines", "cap")):
-                flat = _flatten_session_text_value(v)
-                if len(flat) >= 8:
-                    sub_chunks.append(flat[:2500])
-    except Exception:
-        pass
 
     ctx["script_or_sub"] = "\n".join(dict.fromkeys(sub_chunks))[:4000]
     return ctx
 
+
 def _extract_video_media_clues(vp: _AiPath) -> tuple[list[str], str]:
-    """Trich 3 khung hinh (.jpg) + 12 giay am thanh dau (.mp3) de Gemini nghe & nhin san pham neu thieu text."""
+    """Trich 3 khung hinh (.jpg) + 16 giay am thanh (.mp3) de Gemini nghe & nhin san pham that."""
     frames = []
     audio_b64 = ""
     try:
+        try:
+            import imageio_ffmpeg as _ioff
+            ff_exe = _ioff.get_ffmpeg_exe()
+        except Exception:
+            ff_exe = "ffmpeg"
+
         with _tf_ai.TemporaryDirectory() as td:
             for idx, ts in enumerate(("00:00:01", "00:00:04", "00:00:08")):
                 jpg_p = _AiPath(td) / f"f_{idx}.jpg"
                 cmd = [
-                    "ffmpeg", "-y", "-ss", ts, "-i", str(vp),
-                    "-frames:v", "1", "-q:v", "5", "-vf", "scale=540:-1", str(jpg_p)
+                    ff_exe, "-y", "-ss", ts, "-i", str(vp),
+                    "-frames:v", "1", "-q:v", "5", "-vf", "scale=540:-1", str(jpg_p),
                 ]
-                _sp_ai.run(cmd, stdout=_sp_ai.DEVNULL, stderr=_sp_ai.DEVNULL, timeout=10)
+                _sp_ai.run(cmd, stdout=_sp_ai.DEVNULL, stderr=_sp_ai.DEVNULL, timeout=12)
                 if jpg_p.exists() and jpg_p.stat().st_size > 1000:
                     frames.append(_b64_ai.b64encode(jpg_p.read_bytes()).decode("ascii"))
 
             mp3_p = _AiPath(td) / "voice_sample.mp3"
             cmd_a = [
-                "ffmpeg", "-y", "-i", str(vp), "-t", "14",
-                "-vn", "-ac", "1", "-ar", "16000", "-b:a", "48k", str(mp3_p)
+                ff_exe, "-y", "-i", str(vp), "-t", "16",
+                "-vn", "-ac", "1", "-ar", "16000", "-b:a", "48k", str(mp3_p),
             ]
-            _sp_ai.run(cmd_a, stdout=_sp_ai.DEVNULL, stderr=_sp_ai.DEVNULL, timeout=12)
-            if mp3_p.exists() and 2000 < mp3_p.stat().st_size < 500_000:
+            _sp_ai.run(cmd_a, stdout=_sp_ai.DEVNULL, stderr=_sp_ai.DEVNULL, timeout=15)
+            if mp3_p.exists() and 2000 < mp3_p.stat().st_size < 600_000:
                 audio_b64 = _b64_ai.b64encode(mp3_p.read_bytes()).decode("ascii")
     except Exception:
         pass
     return frames, audio_b64
 
+
+def _extract_gemini_text_from_response(body: dict) -> str:
+    """Bo qua cac part 'thought=True' cua gemini-2.5-flash de lay dung chuoi JSON ket qua."""
+    cands = body.get("candidates") or []
+    if not cands:
+        return ""
+    parts = ((cands[0].get("content") or {}).get("parts")) or []
+    texts = []
+    for pt in parts:
+        if isinstance(pt, dict) and not pt.get("thought") and pt.get("text"):
+            texts.append(str(pt["text"]))
+    return "\n".join(texts).strip()
+
+
+def _list_available_gemini_models(api_key: str) -> list[str]:
+    """Tu dong hoi Google API danh sach model flash/pro dang hoat dong voi key nay (tranh loi 404)."""
+    preferred = [
+        "gemini-2.5-flash",
+        "gemini-2.0-flash",
+        "gemini-2.0-flash-001",
+        "gemini-1.5-flash",
+        "gemini-1.5-flash-latest",
+        "gemini-2.5-pro",
+    ]
+    discovered = []
+    try:
+        u = f"https://generativelanguage.googleapis.com/v1beta/models?key={api_key}"
+        req = _ureq_ai.Request(u, method="GET")
+        with _ureq_ai.urlopen(req, timeout=12) as resp:
+            data = _json_ai.loads(resp.read().decode("utf-8"))
+        for m in data.get("models") or []:
+            methods = m.get("supportedGenerationMethods") or []
+            if "generateContent" not in methods:
+                continue
+            raw_name = str(m.get("name") or "").strip()
+            short_name = raw_name.split("/")[-1] if "/" in raw_name else raw_name
+            low_n = short_name.lower()
+            if any(x in low_n for x in ("embedding", "aqa", "imagen", "veo", "tts", "gemma")):
+                continue
+            if "flash" in low_n or "pro" in low_n:
+                discovered.append(short_name)
+    except Exception:
+        pass
+
+    ordered = []
+    for cand in preferred + discovered:
+        if cand and cand not in ordered:
+            ordered.append(cand)
+    return ordered[:8]
+
+
 def _generate_post_pack_with_gemini(vp: _AiPath, ctx: dict) -> dict:
-    """Loc chinh xac ten san pham tu phu de/am thanh/hinh anh video va viet tron bo content."""
+    """Goi Gemini voi responseSchema bat buoc de loc chinh xac ten san pham tu phu de THAT + audio/video."""
     clean_prod = ctx.get("product_name") or ctx.get("existing_title") or ""
     if _is_generic_code_name(clean_prod):
         clean_prod = ""
 
     sub_text = (ctx.get("script_or_sub") or "").strip()
+    if _is_ui_junk_value(sub_text):
+        sub_text = ""
 
-    heuristic_name = clean_prod
-    if not heuristic_name and sub_text:
-        first_sentence = _re_ai.split(r"[.!?\n]", sub_text)[0].strip()
-        words = [w for w in first_sentence.split() if len(w) > 1][:6]
-        if words:
-            heuristic_name = " ".join(words).capitalize()
+    def _extract_product_noun_local(sub_s: str) -> str:
+        low_s = _strip_accents_lower(sub_s)
+        orig_words = sub_s.split()
+        norm_words = [_strip_accents_lower(w) for w in orig_words]
+        # Danh sach tu khoa dau cum danh tu san pham pho bien
+        head_nouns = (
+            "may", "noi", "bep", "quat", "den", "ke", "tu", "hop", "tui", "balo",
+            "ao", "quan", "vay", "giay", "dep", "mu", "non", "kinh", "dong",
+            "kem", "sua", "serum", "son", "phan", "nuoc", "sap", "tinh", "dau",
+            "ban", "ghe", "nem", "goi", "chan", "ga", "rem", "tham", "choi",
+            "coc", "binh", "ly", "bat", "dia", "dua", "thia", "dao", "thot",
+            "tai", "loa", "sac", "cap", "op", "gia", "moc", "khay", "gio",
+            "bo", "set", "combo", "dung", "thiet", "phu", "do", "vien", "mieng",
+        )
+        stop_after = {"nay", "do", "kia", "day", "chuyen", "sieu", "cuc", "rat", "qua", "nha", "nhe", "luon", "roi", "ma", "thi", "la", "de", "cho", "voi", "va"}
+        for idx, nw in enumerate(norm_words):
+            if nw in head_nouns and idx + 1 < len(orig_words):
+                phrase = [orig_words[idx]]
+                for j in range(idx + 1, min(len(orig_words), idx + 6)):
+                    w_clean = _re_ai.sub(r"[,.;:!?\"'()]+$", "", orig_words[j])
+                    if not w_clean or _strip_accents_lower(w_clean) in stop_after:
+                        break
+                    phrase.append(w_clean)
+                if len(phrase) >= 2:
+                    cand = " ".join(phrase).strip(" ,.;:!?")
+                    if not _is_generic_code_name(cand):
+                        return cand[0].upper() + cand[1:]
+        return ""
+
+    heuristic_prod = clean_prod or _extract_product_noun_local(sub_text)
 
     result = {
-        "product_name": heuristic_name or f"Video_{vp.stem}",
-        "title": ctx.get("existing_title") if not _is_generic_code_name(ctx.get("existing_title", "")) else (sub_text[:70] if sub_text else "Trải nghiệm thực tế sản phẩm cực hữu ích này!"),
-        "caption": ctx.get("existing_caption") or (sub_text[:300] if sub_text else "Dùng thực tế rồi mới thấy giải quyết được bao nhiêu bất tiện hằng ngày. Nhỏ gọn, dễ dùng mà hiệu quả rõ rệt luôn mọi người ạ!"),
-        "comment": ctx.get("existing_comment") or f"Link sản phẩm chính hãng mình để sẵn ở giỏ hàng / bình luận này cho mọi người tham khảo nhé: {ctx.get('product_url') or '(Gắn link sản phẩm tại đây)'}",
+        "product_name": heuristic_prod or f"Video_{vp.stem}",
+        "title": ctx.get("existing_title") if not _is_generic_code_name(ctx.get("existing_title", "")) else "Tr\u1ea3i nghi\u1ec7m th\u1ef1c t\u1ebf s\u1ea3n ph\u1ea9m si\u00eau ti\u1ec7n l\u1ee3i",
+        "caption": ctx.get("existing_caption") or (sub_text[:320] if len(sub_text) >= 25 else "D\u00f9ng th\u1ef1c t\u1ebf r\u1ed3i m\u1edbi th\u1ea5y gi\u1ea3i quy\u1ebft \u0111\u01b0\u1ee3c bao nhi\u00eau b\u1ea5t ti\u1ec7n h\u1eb1ng ng\u00e0y!"),
+        "comment": ctx.get("existing_comment") or "Link s\u1ea3n ph\u1ea9m ch\u00ednh h\u00e3ng m\u00ecnh \u0111\u1ec3 s\u1eb5n \u1edf gi\u1ecf h\u00e0ng / b\u00ecnh lu\u1eadn n\u00e0y cho m\u1ecdi ng\u01b0\u1eddi tham kh\u1ea3o nh\u00e9!",
         "hashtags": ctx.get("existing_hashtags") or "#reviewchantat #giadinhsudo #gocreview #hangtotgiatot #xuhuong #shopeevideo",
         "product_url": ctx.get("product_url") or "",
+        "ai_error": "",
     }
 
     api_key = (ctx.get("gemini_api_key") or _resolve_gemini_api_key_safe()).strip()
     if not api_key:
+        result["ai_error"] = "Khong tim thay GEMINI_API_KEY"
         return result
 
     frames_b64, audio_b64 = ([], "")
-    if not clean_prod and len(sub_text) < 25:
+    if len(sub_text) < 30 and vp.exists() and vp.is_file():
         frames_b64, audio_b64 = _extract_video_media_clues(vp)
 
     prompt = (
-        "Bạn là chuyên gia phân tích nội dung video review & viết bài bán hàng (Facebook Reels, TikTok, Shopee Video).\n"
-        "NHIỆM VỤ SỐ 1 (QUAN TRỌNG NHẤT): Đọc kỹ PHỤ ĐỀ / LỜI THOẠI dưới đây, nghe đoạn âm thanh giọng đọc đính kèm (nếu có) và nhìn khung hình sản phẩm để LỌC RA ĐÚNG TÊN SẢN PHẨM CỤ THỂ đang được review trong video (ví dụ: 'Máy hút bụi cầm tay không dây', 'Sáp thơm phòng Nhật Bản', 'Kệ gia vị xoay 360 độ').\n\n"
-        "QUY TẮC BẮT BUỘC VỀ TÊN SẢN PHẨM (product_name):\n"
-        "- Phải gọi đúng tên món đồ/thiết bị được nhắc trong phụ đề hoặc giọng đọc/hình ảnh (3-8 từ tiếng Việt có dấu).\n"
-        "- TUYỆT ĐỐI CẤM đặt các cụm chung chung vô nghĩa như: 'Sản phẩm hot trend', 'Sản phẩm tiện ích', 'Review sản phẩm', 'Đồ gia dụng', hoặc mã file như 'fbreel_...'.\n\n"
-        "DỮ LIỆU ĐẦU VÀO TỪ VIDEO:\n"
-        f"- Tên sản phẩm gợi ý sẵn: {clean_prod or '(Chưa có — hãy lọc trực tiếp từ phụ đề/âm thanh/khung hình)'}\n"
-        f"- PHỤ ĐỀ / LỜI THOẠI / KỊCH BẢN TRONG VIDEO:\n{sub_text or '(Chưa có file text phụ đề — hãy nghe file âm thanh giọng đọc và nhìn 3 khung hình đính kèm để lấy đúng tên sản phẩm)'}\n"
-        f"- Link sản phẩm: {ctx.get('product_url') or '(Chưa gắn link)'}\n\n"
-        "Trả về DUY NHẤT 1 object JSON hợp lệ với đúng 5 khóa:\n"
-        "1. product_name: Tên sản phẩm cụ thể lọc từ phụ đề/giọng đọc/hình ảnh.\n"
-        "2. title: Câu Hook giật tít 3 giây đầu (đánh trúng nỗi đau hoặc sự bất ngờ khi dùng sản phẩm này, dưới 15 từ).\n"
-        "3. caption: Đoạn chia sẻ trải nghiệm thật 3-4 câu tự nhiên (vấn đề gặp phải -> trải nghiệm thực tế sản phẩm -> lợi ích nổi bật -> kêu gọi hành động), có emoji tinh tế.\n"
-        "4. comment: Bình luận ghim (CMT) điều hướng người mua bấm vào giỏ hàng / link sản phẩm.\n"
-        "5. hashtags: 6-8 hashtag chuẩn SEO đúng tên sản phẩm + #giadinhsudo #reviewchantat #xuhuong."
+        "Ban la chuyen gia phan tich video review ban hang (Facebook Reels, TikTok, Shopee Video).\n"
+        "NHIEM VU SO 1 (QUAN TRONG NHAT): Doc ky PHU DE / LOI THOAI duoi day, nghe file am thanh giong doc va nhin 3 khung hinh video (neu dinh kem) de LOC RA DUNG TEN SAN PHAM CU THE dang duoc review.\n"
+        "QUY TAC BAT BUOC VE TEN SAN PHAM (product_name):\n"
+        "- Viet bang tieng Viet co dau ro rang, dai 3 den 8 tu, chi dung ten mon do/san pham cu the (vi du: 'May hut bui giuong nem', 'Ke gia vi xoay 360 do', 'Sap thom phong Nhat Ban').\n"
+        "- TUYET DOI CAM dat ten chung chung ('San pham hot trend', 'San pham tien ich', 'Review san pham') va cam lay ca cau thoai dai lam ten san pham.\n\n"
+        "DU LIEU DAU VAO:\n"
+        f"- Goi y san pham: {clean_prod or '(Tu loc tu phu de hoac am thanh/hinh anh video)'}\n"
+        f"- PHU DE / LOI THOAI VIDEO:\n{sub_text or '(Khong co text phu de - hay nghe file am thanh va nhin khung hinh dinh kem)'}\n"
+        f"- Link san pham: {ctx.get('product_url') or '(Chua gan link)'}\n\n"
+        "Hay tra ve ket qua bang tieng Viet co dau tu nhien, cuon hut theo dung JSON schema."
     )
 
     parts = [{"text": prompt}]
@@ -927,10 +1090,30 @@ def _generate_post_pack_with_gemini(vp: _AiPath, ctx: dict) -> dict:
 
     payload = {
         "contents": [{"parts": parts}],
-        "generationConfig": {"temperature": 0.7, "responseMimeType": "application/json"},
+        "generationConfig": {
+            "temperature": 0.5,
+            "responseMimeType": "application/json",
+            "responseSchema": {
+                "type": "OBJECT",
+                "properties": {
+                    "product_name": {"type": "STRING"},
+                    "title": {"type": "STRING"},
+                    "caption": {"type": "STRING"},
+                    "comment": {"type": "STRING"},
+                    "hashtags": {"type": "STRING"},
+                },
+                "required": ["product_name", "title", "caption", "comment", "hashtags"],
+            },
+        },
     }
 
-    for model_name in ("gemini-2.5-flash", "gemini-2.0-flash", "gemini-1.5-flash"):
+    last_err = ""
+    models_to_try = _list_available_gemini_models(api_key)
+    import time as _tm_retry
+    expanded_models = []
+    for _m in models_to_try[:4]:
+        expanded_models.extend([_m, _m])
+    for _attempt_i, model_name in enumerate(expanded_models):
         try:
             url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent?key={api_key}"
             req = _ureq_ai.Request(
@@ -939,28 +1122,44 @@ def _generate_post_pack_with_gemini(vp: _AiPath, ctx: dict) -> dict:
                 headers={"Content-Type": "application/json"},
                 method="POST",
             )
-            with _ureq_ai.urlopen(req, timeout=30) as resp:
+            with _ureq_ai.urlopen(req, timeout=35) as resp:
                 body = _json_ai.loads(resp.read().decode("utf-8"))
-            raw_txt = body["candidates"][0]["content"]["parts"][0]["text"].strip()
+            raw_txt = _extract_gemini_text_from_response(body)
             raw_txt = _re_ai.sub(r"^```(?:json)?|```$", "", raw_txt, flags=_re_ai.MULTILINE).strip()
             parsed = _json_ai.loads(raw_txt)
             if isinstance(parsed, dict):
+                got_valid_name = False
                 for k in ("product_name", "title", "caption", "comment", "hashtags"):
                     val = str(parsed.get(k, "")).strip()
                     if val and not _is_generic_code_name(val):
                         result[k] = val
-                break
-        except Exception:
+                        if k == "product_name":
+                            got_valid_name = True
+                if got_valid_name:
+                    result["ai_error"] = ""
+                    return result
+        except Exception as ex:
+            err_msg = str(ex)
+            if hasattr(ex, "read"):
+                try:
+                    err_body = ex.read().decode("utf-8", errors="ignore")
+                    err_msg = f"{ex} | {err_body[:180]}"
+                except Exception:
+                    pass
+            last_err = f"{model_name}: {err_msg}"
+            if "503" in err_msg or "429" in err_msg:
+                _tm_retry.sleep(1.2)
             continue
 
+    result["ai_error"] = last_err
     return result
 
-def save_auto_ai_product_bundle_to_gdrive(video_path: str, source_tab: str = "tab6") -> dict:
-    """Tu dong loc ten san pham tu phu de/am thanh/video + sinh content AI + tao folder ten san pham tren Google Drive."""
+
+def save_auto_ai_product_bundle_to_gdrive(video_path: str, source_tab: str = "tab1") -> dict:
+    """Tu dong loc dung ten san pham tu phu de that / audio video + sinh content AI + luu Google Drive."""
     vp = _AiPath(str(video_path or "").strip())
     if not vp.exists() or not vp.is_file():
         return {"ok": False, "error": f"Khong tim thay file video: {video_path}"}
-
     try:
         service, raw_root_id = _build_service()
         if not service:
@@ -969,39 +1168,41 @@ def save_auto_ai_product_bundle_to_gdrive(video_path: str, source_tab: str = "ta
 
         t_low = (source_tab or "").strip().lower()
         name_low = vp.name.lower()
-        if "tab7" in t_low or "reel" in t_low or name_low.startswith("fbreel"):
-            tab_sub = "01_Videos_Reels_Tab7"
-        elif "tab8" in t_low or "shopee" in t_low or name_low.startswith("shopee"):
-            tab_sub = "03_Videos_Shopee_Tab8"
+        if any(k in t_low for k in ("tab7", "tab2", "reel", "fb")) or name_low.startswith("fbreel"):
+            tab_sub = "02_Auto_Facebook_Reels"
+        elif any(k in t_low for k in ("tab8", "tab3", "shopee")) or name_low.startswith("shopee"):
+            tab_sub = "03_Auto_Shopee_Video"
         else:
-            tab_sub = "02_Videos_Remix_Tab6"
+            tab_sub = "01_Remix_Video_AI"
 
         tab_folder_id = _get_or_create_subfolder(service, root_id, tab_sub)
-
         ctx = _extract_context_from_session_and_sidecars(vp)
         pack = _generate_post_pack_with_gemini(vp, ctx)
 
+        now_dt = _dt_ai.now()
         folder_label = _ai_clean_folder_label(pack["product_name"], fallback=f"Video_{vp.stem}")
-        ts_tag = _dt_ai.now().strftime("%d-%m_%H%M")
-        prod_folder_name = f"{folder_label} ({ts_tag})"
+        ts_folder = now_dt.strftime("%d-%m-%Y %Hh%M")
+        ts_file = now_dt.strftime("%d-%m-%Y_%Hh%M")
+
+        prod_folder_name = f"{folder_label} ({ts_folder})"
         prod_folder_id = _get_or_create_subfolder(service, tab_folder_id, prod_folder_name)
 
         stem = _ai_slug_stem(pack["product_name"], fallback=vp.stem)
-        video_drive_name = f"{stem}_{_dt_ai.now().strftime('%H%M')}{vp.suffix}"
-        txt_drive_name = f"{stem}_{_dt_ai.now().strftime('%H%M')}.txt"
+        video_drive_name = f"{stem}_{ts_file}{vp.suffix}"
+        txt_drive_name = f"{stem}_{ts_file}.txt"
 
         txt_content = [
             f"TÊN SẢN PHẨM: {pack['product_name']}",
-            f"THỜI GIAN TẠO: {_dt_ai.now().strftime('%Y-%m-%d %H:%M:%S')}",
+            f"NGÀY GIỜ TẠO: {now_dt.strftime('%d/%m/%Y %H:%M:%S')}",
         ]
         if pack.get("product_url"):
             txt_content.append(f"LINK SẢN PHẨM: {pack['product_url']}")
         txt_content.extend([
             "=" * 50,
-            "1. TIÊU ĐỀ / HOOK VIDEO:",
+            "1. TIÊU ĐỀ / HOOK:",
             pack["title"],
             "",
-            "2. CAPTION MÔ TẢ BÀI ĐĂNG:",
+            "2. CAPTION BÀI ĐĂNG:",
             pack["caption"],
             "",
             "3. BÌNH LUẬN GHIM (CMT):",
@@ -1010,6 +1211,8 @@ def save_auto_ai_product_bundle_to_gdrive(video_path: str, source_tab: str = "ta
             "4. HASHTAG:",
             pack["hashtags"],
         ])
+        if pack.get("ai_error"):
+            txt_content.extend(["", f"[GHI CHÚ HỆ THỐNG AI]: {pack['ai_error']}"])
 
         local_txt = vp.parent / txt_drive_name
         local_txt.write_text("\n".join(txt_content) + "\n", encoding="utf-8")
@@ -1046,7 +1249,9 @@ def save_auto_ai_product_bundle_to_gdrive(video_path: str, source_tab: str = "ta
     except Exception as exc:
         return {"ok": False, "error": str(exc)}
 
+
 _prev_upload_video_before_ai_bundle = upload_video_to_gdrive
+
 
 def upload_video_to_gdrive(
     video_path: str = "",
@@ -1058,7 +1263,7 @@ def upload_video_to_gdrive(
 ) -> dict:
     target = str(video_path or file_path or "").strip()
     if target and _AiPath(target).exists():
-        tab_hint = source_tab or category or folder_name or "tab6"
+        tab_hint = source_tab or category or folder_name or "tab1"
         res = save_auto_ai_product_bundle_to_gdrive(target, source_tab=tab_hint)
         if res.get("ok"):
             return res
@@ -1071,8 +1276,6 @@ def upload_video_to_gdrive(
         file_path=file_path,
     )
 # === AUTO_AI_PRODUCT_FOLDER_BUNDLE_END ===
-
-
 # === MASTER_GDRIVE_V5_START ===
 import mimetypes as _mg_mime
 import os as _mg_os
