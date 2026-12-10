@@ -706,7 +706,7 @@ if "fb7_subs" not in st.session_state:
 if "fb7_caption" not in st.session_state:
     st.session_state["fb7_caption"] = ""
 
-with st.expander("🛍️ Video không tiếng? Tạo Sub & Giọng đọc từ Tên / Ảnh / Câu gợi ý sản phẩm", expanded=True):
+with st.expander("🛍️ Video không tiếng? Tạo Sub & Giọng đọc từ Tên / Ảnh / Câu gợi ý sản phẩm", expanded=False):
     _pc1, _pc2 = st.columns([1.6, 1.0])
     _prod_brief = _pc1.text_area(
         "Tên sản phẩm, công dụng hoặc các câu bạn muốn có trong sub",
