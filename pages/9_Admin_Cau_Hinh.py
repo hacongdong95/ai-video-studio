@@ -3,6 +3,17 @@ from pathlib import Path
 
 import requests
 import streamlit as st
+# _AUTO_RESTORE_GDRIVE_CFG_
+try:
+    import streamlit as _st_cfg
+    if not _st_cfg.session_state.get("_gdrive_cfg_restored_once"):
+        from studio_all_in_one.github_config_sync import restore_configs_from_local_repo_file as _rgh
+        _rgh(force=False)
+        from studio_all_in_one.gdrive_sync import restore_configs_from_gdrive as _rcfg
+        _rcfg(force=False)
+        _st_cfg.session_state["_gdrive_cfg_restored_once"] = True
+except Exception:
+    pass
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
 if str(ROOT_DIR) not in sys.path:
@@ -132,3 +143,22 @@ if tc4.button("♻️ Reset tạm", use_container_width=True):
 with st.expander("📋 Xuất TOML để lưu vĩnh viễn (không mất khi reboot)", expanded=False):
     if st.checkbox("Tôi chắc chắn không ai nhìn màn hình — hiện TOML", value=False):
         st.code(build_secrets_toml_snippet(), language="toml")
+
+# _AUTO_BACKUP_ADMIN_CFG_
+try:
+    import streamlit as _st_adm
+    from studio_all_in_one.gdrive_sync import backup_configs_to_gdrive as _bcfg, restore_configs_from_gdrive as _rcfg2
+    _st_adm.divider()
+    _st_adm.subheader("☁️ Đồng bộ Cấu Hình Vĩnh Viễn (Google Drive Pro)")
+    _c1, _c2 = _st_adm.columns(2)
+    if _c1.button("💾 Sao lưu toàn bộ API & Fanpage lên Drive Pro", type="primary", use_container_width=True):
+        _r = _bcfg()
+        if _r.get("ok"):
+            _st_adm.success(f"Đã sao lưu {_r.get('uploaded', 0)} file cấu hình lên Google Drive Pro! Sau này deploy lại sẽ tự khôi phục.")
+        else:
+            _st_adm.error(f"Lỗi sao lưu: {_r}")
+    if _c2.button("🔄 Khôi phục cấu hình từ Drive Pro ngay", use_container_width=True):
+        _r2 = _rcfg2(force=True)
+        _st_adm.success(f"Đã khôi phục {_r2.get('restored', 0)} file cấu hình từ Drive Pro! Hãy tải lại trang (F5).")
+except Exception:
+    pass

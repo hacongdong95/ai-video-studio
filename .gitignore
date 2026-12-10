@@ -1,6 +1,10 @@
-
 .streamlit/secrets.toml
 shared_videos/*.mp4
 shared_videos/*.mov
 outputs/*.mp4
 output/*.mp4
+
+.env
+_gdrive_cfg_manifest.json
+__pycache__/
+*.pyc
