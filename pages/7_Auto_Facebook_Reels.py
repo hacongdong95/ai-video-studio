@@ -2051,7 +2051,7 @@ try:
                 watermark_text=str(st.session_state.get("fb7_wm_text", "@SudoStore")),
                 enable_sub=bool(st.session_state.get("fb7_enable_sub", True)),
                 enable_watermark=bool(st.session_state.get("fb7_enable_wm", True)),
-                enable_logo=True,
+                enable_logo=False,
             )
             st.session_state[_fx_sig] = True
 except Exception:

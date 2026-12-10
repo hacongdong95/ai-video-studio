@@ -84,7 +84,7 @@ def apply_reels_sub_watermark_logo(
     watermark_text: str = "@SudoStore",
     enable_sub: bool = True,
     enable_watermark: bool = True,
-    enable_logo: bool = True,
+    enable_logo: bool = False,
 ) -> str:
     vp = Path(str(video_path))
     if not vp.exists() or vp.stat().st_size < 10_000:
@@ -97,7 +97,7 @@ def apply_reels_sub_watermark_logo(
     cfg_p = Path("studio_all_in_one/sudo_logo_config.json")
     saved_cfg = json.loads(cfg_p.read_text(encoding="utf-8")) if cfg_p.exists() else {}
     pos_choice = str(saved_cfg.get("pos", "Góc dưới bên phải (Mặc định)"))
-    scale_pct = int(saved_cfg.get("scale", 14))
+    scale_pct = int(saved_cfg.get("scale", 7))
     opacity_pct = int(saved_cfg.get("opacity", 92))
     x_pct = int(saved_cfg.get("x_pct", 88))
     y_pct = int(saved_cfg.get("y_pct", 86))
@@ -121,7 +121,7 @@ def apply_reels_sub_watermark_logo(
         enable_logo = False
 
     logo_p = Path("studio_all_in_one/brand_logo_sudo_clean.png")
-    has_logo = enable_logo and logo_p.exists()
+    has_logo = False  # Logo xu ly duy nhat qua apply_sudo_logo_ffmpeg
 
     srt_p = vp.with_suffix(".srt")
     has_sub = enable_sub and build_srt_from_script(script_text, dur, srt_p)
@@ -147,8 +147,7 @@ def apply_reels_sub_watermark_logo(
     if has_wm:
         # Watermark mo chay nhe theo thoi gian de chong reup ma van tham my
         filters.append(
-            f"{v_chain}drawtext=text='{wm_clean}':fontcolor=white@0.42:fontsize=24:"
-            f"x='w*0.06 + (w*0.45)*abs(sin(t*0.35))':y='h*0.14':shadowcolor=black@0.45:shadowx=1:shadowy=1[v{step}]"
+            f"{v_chain}drawtext=text='{wm_clean}':fontcolor=white@0.48:fontsize=22:x=w*0.04:y=h*0.04:shadowcolor=black@0.5:shadowx=1:shadowy=1[v{step}]"
         )
         v_chain = f"[v{step}]"
         step += 1
