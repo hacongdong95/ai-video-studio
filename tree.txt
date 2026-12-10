@@ -1,0 +1,464 @@
+Folder PATH listing
+Volume serial number is F5E7-F180
+D:.
+|   app.py
+|   tree.txt
+|   video_test.py
+|   
++---assets
+|   +---fonts
+|   +---models
+|   \---music
++---data
+|       output.mp4
+|       output_fix.mp4
+|       script.txt
+|       test.txt
+|       voice.wav
+|       voice_vi.wav
+|       
++---logs
++---piper
+|   +---models
+|   |       vi_VN-vais1000-medium.onnx
+|   |       vi_VN-vais1000-medium.onnx.json
+|   |       
+|   \---piper
+|       |   espeak-ng.dll
+|       |   libtashkeel_model.ort
+|       |   onnxruntime.dll
+|       |   onnxruntime_providers_shared.dll
+|       |   piper.exe
+|       |   piper_phonemize.dll
+|       |   
+|       +---espeak-ng-data
+|       |   |   af_dict
+|       |   |   am_dict
+|       |   |   an_dict
+|       |   |   ar_dict
+|       |   |   as_dict
+|       |   |   az_dict
+|       |   |   ba_dict
+|       |   |   be_dict
+|       |   |   bg_dict
+|       |   |   bn_dict
+|       |   |   bpy_dict
+|       |   |   bs_dict
+|       |   |   ca_dict
+|       |   |   chr_dict
+|       |   |   cmn_dict
+|       |   |   cs_dict
+|       |   |   cv_dict
+|       |   |   cy_dict
+|       |   |   da_dict
+|       |   |   de_dict
+|       |   |   el_dict
+|       |   |   en_dict
+|       |   |   eo_dict
+|       |   |   es_dict
+|       |   |   et_dict
+|       |   |   eu_dict
+|       |   |   fa_dict
+|       |   |   fi_dict
+|       |   |   fr_dict
+|       |   |   ga_dict
+|       |   |   gd_dict
+|       |   |   gn_dict
+|       |   |   grc_dict
+|       |   |   gu_dict
+|       |   |   hak_dict
+|       |   |   haw_dict
+|       |   |   he_dict
+|       |   |   hi_dict
+|       |   |   hr_dict
+|       |   |   ht_dict
+|       |   |   hu_dict
+|       |   |   hy_dict
+|       |   |   ia_dict
+|       |   |   id_dict
+|       |   |   intonations
+|       |   |   io_dict
+|       |   |   is_dict
+|       |   |   it_dict
+|       |   |   ja_dict
+|       |   |   jbo_dict
+|       |   |   ka_dict
+|       |   |   kk_dict
+|       |   |   kl_dict
+|       |   |   kn_dict
+|       |   |   kok_dict
+|       |   |   ko_dict
+|       |   |   ku_dict
+|       |   |   ky_dict
+|       |   |   la_dict
+|       |   |   lb_dict
+|       |   |   lfn_dict
+|       |   |   lt_dict
+|       |   |   lv_dict
+|       |   |   mi_dict
+|       |   |   mk_dict
+|       |   |   ml_dict
+|       |   |   mr_dict
+|       |   |   ms_dict
+|       |   |   mto_dict
+|       |   |   mt_dict
+|       |   |   my_dict
+|       |   |   nci_dict
+|       |   |   ne_dict
+|       |   |   nl_dict
+|       |   |   nog_dict
+|       |   |   no_dict
+|       |   |   om_dict
+|       |   |   or_dict
+|       |   |   pap_dict
+|       |   |   pa_dict
+|       |   |   phondata
+|       |   |   phondata-manifest
+|       |   |   phonindex
+|       |   |   phontab
+|       |   |   piqd_dict
+|       |   |   pl_dict
+|       |   |   pt_dict
+|       |   |   py_dict
+|       |   |   qdb_dict
+|       |   |   quc_dict
+|       |   |   qu_dict
+|       |   |   qya_dict
+|       |   |   ro_dict
+|       |   |   ru_dict
+|       |   |   sd_dict
+|       |   |   shn_dict
+|       |   |   si_dict
+|       |   |   sjn_dict
+|       |   |   sk_dict
+|       |   |   sl_dict
+|       |   |   smj_dict
+|       |   |   sq_dict
+|       |   |   sr_dict
+|       |   |   sv_dict
+|       |   |   sw_dict
+|       |   |   ta_dict
+|       |   |   te_dict
+|       |   |   th_dict
+|       |   |   tk_dict
+|       |   |   tn_dict
+|       |   |   tr_dict
+|       |   |   tt_dict
+|       |   |   ug_dict
+|       |   |   uk_dict
+|       |   |   ur_dict
+|       |   |   uz_dict
+|       |   |   vi_dict
+|       |   |   yue_dict
+|       |   |   
+|       |   +---lang
+|       |   |   |   eu
+|       |   |   |   ko
+|       |   |   |   qu
+|       |   |   |   
+|       |   |   +---aav
+|       |   |   |       vi
+|       |   |   |       vi-VN-x-central
+|       |   |   |       vi-VN-x-south
+|       |   |   |       
+|       |   |   +---art
+|       |   |   |       eo
+|       |   |   |       ia
+|       |   |   |       io
+|       |   |   |       jbo
+|       |   |   |       lfn
+|       |   |   |       piqd
+|       |   |   |       py
+|       |   |   |       qdb
+|       |   |   |       qya
+|       |   |   |       sjn
+|       |   |   |       
+|       |   |   +---azc
+|       |   |   |       nci
+|       |   |   |       
+|       |   |   +---bat
+|       |   |   |       lt
+|       |   |   |       ltg
+|       |   |   |       lv
+|       |   |   |       
+|       |   |   +---bnt
+|       |   |   |       sw
+|       |   |   |       tn
+|       |   |   |       
+|       |   |   +---ccs
+|       |   |   |       ka
+|       |   |   |       
+|       |   |   +---cel
+|       |   |   |       cy
+|       |   |   |       ga
+|       |   |   |       gd
+|       |   |   |       
+|       |   |   +---cus
+|       |   |   |       om
+|       |   |   |       
+|       |   |   +---dra
+|       |   |   |       kn
+|       |   |   |       ml
+|       |   |   |       ta
+|       |   |   |       te
+|       |   |   |       
+|       |   |   +---esx
+|       |   |   |       kl
+|       |   |   |       
+|       |   |   +---gmq
+|       |   |   |       da
+|       |   |   |       is
+|       |   |   |       nb
+|       |   |   |       sv
+|       |   |   |       
+|       |   |   +---gmw
+|       |   |   |       af
+|       |   |   |       de
+|       |   |   |       en
+|       |   |   |       en-029
+|       |   |   |       en-GB-scotland
+|       |   |   |       en-GB-x-gbclan
+|       |   |   |       en-GB-x-gbcwmd
+|       |   |   |       en-GB-x-rp
+|       |   |   |       en-US
+|       |   |   |       en-US-nyc
+|       |   |   |       lb
+|       |   |   |       nl
+|       |   |   |       
+|       |   |   +---grk
+|       |   |   |       el
+|       |   |   |       grc
+|       |   |   |       
+|       |   |   +---inc
+|       |   |   |       as
+|       |   |   |       bn
+|       |   |   |       bpy
+|       |   |   |       gu
+|       |   |   |       hi
+|       |   |   |       kok
+|       |   |   |       mr
+|       |   |   |       ne
+|       |   |   |       or
+|       |   |   |       pa
+|       |   |   |       sd
+|       |   |   |       si
+|       |   |   |       ur
+|       |   |   |       
+|       |   |   +---ine
+|       |   |   |       hy
+|       |   |   |       hyw
+|       |   |   |       sq
+|       |   |   |       
+|       |   |   +---ira
+|       |   |   |       fa
+|       |   |   |       fa-Latn
+|       |   |   |       ku
+|       |   |   |       
+|       |   |   +---iro
+|       |   |   |       chr
+|       |   |   |       
+|       |   |   +---itc
+|       |   |   |       la
+|       |   |   |       
+|       |   |   +---jpx
+|       |   |   |       ja
+|       |   |   |       
+|       |   |   +---map
+|       |   |   |       haw
+|       |   |   |       
+|       |   |   +---miz
+|       |   |   |       mto
+|       |   |   |       
+|       |   |   +---myn
+|       |   |   |       quc
+|       |   |   |       
+|       |   |   +---poz
+|       |   |   |       id
+|       |   |   |       mi
+|       |   |   |       ms
+|       |   |   |       
+|       |   |   +---roa
+|       |   |   |       an
+|       |   |   |       ca
+|       |   |   |       es
+|       |   |   |       es-419
+|       |   |   |       fr
+|       |   |   |       fr-BE
+|       |   |   |       fr-CH
+|       |   |   |       ht
+|       |   |   |       it
+|       |   |   |       pap
+|       |   |   |       pt
+|       |   |   |       pt-BR
+|       |   |   |       ro
+|       |   |   |       
+|       |   |   +---sai
+|       |   |   |       gn
+|       |   |   |       
+|       |   |   +---sem
+|       |   |   |       am
+|       |   |   |       ar
+|       |   |   |       he
+|       |   |   |       mt
+|       |   |   |       
+|       |   |   +---sit
+|       |   |   |       cmn
+|       |   |   |       cmn-Latn-pinyin
+|       |   |   |       hak
+|       |   |   |       my
+|       |   |   |       yue
+|       |   |   |       yue-Latn-jyutping
+|       |   |   |       
+|       |   |   +---tai
+|       |   |   |       shn
+|       |   |   |       th
+|       |   |   |       
+|       |   |   +---trk
+|       |   |   |       az
+|       |   |   |       ba
+|       |   |   |       cv
+|       |   |   |       kk
+|       |   |   |       ky
+|       |   |   |       nog
+|       |   |   |       tk
+|       |   |   |       tr
+|       |   |   |       tt
+|       |   |   |       ug
+|       |   |   |       uz
+|       |   |   |       
+|       |   |   +---urj
+|       |   |   |       et
+|       |   |   |       fi
+|       |   |   |       hu
+|       |   |   |       smj
+|       |   |   |       
+|       |   |   +---zle
+|       |   |   |       be
+|       |   |   |       ru
+|       |   |   |       ru-cl
+|       |   |   |       ru-LV
+|       |   |   |       uk
+|       |   |   |       
+|       |   |   +---zls
+|       |   |   |       bg
+|       |   |   |       bs
+|       |   |   |       hr
+|       |   |   |       mk
+|       |   |   |       sl
+|       |   |   |       sr
+|       |   |   |       
+|       |   |   \---zlw
+|       |   |           cs
+|       |   |           pl
+|       |   |           sk
+|       |   |           
+|       |   \---voices
+|       |       \---!v
+|       |               adam
+|       |               Alex
+|       |               Alicia
+|       |               Andrea
+|       |               Andy
+|       |               anika
+|       |               anikaRobot
+|       |               Annie
+|       |               announcer
+|       |               antonio
+|       |               AnxiousAndy
+|       |               aunty
+|       |               belinda
+|       |               benjamin
+|       |               boris
+|       |               caleb
+|       |               croak
+|       |               david
+|       |               Demonic
+|       |               Denis
+|       |               Diogo
+|       |               ed
+|       |               edward
+|       |               edward2
+|       |               f1
+|       |               f2
+|       |               f3
+|       |               f4
+|       |               f5
+|       |               fast
+|       |               Gene
+|       |               Gene2
+|       |               grandma
+|       |               grandpa
+|       |               gustave
+|       |               Henrique
+|       |               Hugo
+|       |               ian
+|       |               iven
+|       |               iven2
+|       |               iven3
+|       |               iven4
+|       |               Jacky
+|       |               john
+|       |               kaukovalta
+|       |               klatt
+|       |               klatt2
+|       |               klatt3
+|       |               klatt4
+|       |               klatt5
+|       |               klatt6
+|       |               Lee
+|       |               linda
+|       |               m1
+|       |               m2
+|       |               m3
+|       |               m4
+|       |               m5
+|       |               m6
+|       |               m7
+|       |               m8
+|       |               marcelo
+|       |               Marco
+|       |               Mario
+|       |               max
+|       |               Michael
+|       |               michel
+|       |               miguel
+|       |               Mike
+|       |               mike2
+|       |               Mr serious
+|       |               Nguyen
+|       |               norbert
+|       |               pablo
+|       |               paul
+|       |               pedro
+|       |               quincy
+|       |               Reed
+|       |               RicishayMax
+|       |               RicishayMax2
+|       |               RicishayMax3
+|       |               rob
+|       |               robert
+|       |               robosoft
+|       |               robosoft2
+|       |               robosoft3
+|       |               robosoft4
+|       |               robosoft5
+|       |               robosoft6
+|       |               robosoft7
+|       |               robosoft8
+|       |               sandro
+|       |               shelby
+|       |               steph
+|       |               steph2
+|       |               steph3
+|       |               Storm
+|       |               travis
+|       |               Tweaky
+|       |               UniRobot
+|       |               victor
+|       |               whisper
+|       |               whisperf
+|       |               zac
+|       |               
+|       \---pkgconfig
++---temp
+\---uploads

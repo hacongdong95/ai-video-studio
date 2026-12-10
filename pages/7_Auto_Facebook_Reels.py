@@ -1429,7 +1429,7 @@ with st.expander("🏷️ Logo thương hiệu Gia Đình Su Đô (Vị trí, K�
             _ly_pct = st.slider("↕️ Tọa độ dọc Y (0% trên → 100% dưới)", 0, 100, int(_lg_defaults.get("y_pct", 86)), key="fb7_sudo_logo_y_pct")
         else:
             _lx_pct, _ly_pct = int(_lg_defaults.get("x_pct", 84)), int(_lg_defaults.get("y_pct", 86))
-        _logo_scale_pct = st.slider("📐 Kích thước logo trên video (% chiều ngang)", 6, 28, int(_lg_defaults.get("scale", 13)), key="fb7_sudo_logo_scale")
+        _logo_scale_pct = st.slider("📐 Kích thước logo trên video (% chiều ngang)", 3, 22, int(_lg_defaults.get("scale", 7)), key="fb7_sudo_logo_scale")
         _logo_crop_zoom = st.slider("✂️ Crop thu phóng trong vòng tròn (%)", 100, 165, int(_lg_defaults.get("crop_zoom", 100)), step=5, key="fb7_sudo_logo_crop_zoom")
         _logo_opacity_pct = st.slider("💧 Độ mờ / Trong suốt logo (15% mờ → 100% rõ nét)", 15, 100, int(_lg_defaults.get("opacity", 90)), step=5, key="fb7_sudo_logo_opacity")
         if st.button("💾 Lưu tùy chỉnh logo này dùng lâu dài", key="fb7_save_sudo_logo_cfg", use_container_width=True):

@@ -1,0 +1,3270 @@
+=== STRUCTURE === 
+D:\ai-video-studio\.gitignore
+D:\ai-video-studio\app.py
+D:\ai-video-studio\app_backup.py
+D:\ai-video-studio\app_studio.py
+D:\ai-video-studio\app_v2.py
+D:\ai-video-studio\code_dump.txt
+D:\ai-video-studio\colab_avatar_server.ipynb
+D:\ai-video-studio\env.txt
+D:\ai-video-studio\files.txt
+D:\ai-video-studio\kaggle_avatar_server.ipynb
+D:\ai-video-studio\packages.txt
+D:\ai-video-studio\requirements.txt
+D:\ai-video-studio\tree.txt
+D:\ai-video-studio\video_test.py
+D:\ai-video-studio\.devcontainer\devcontainer.json
+D:\ai-video-studio\.streamlit\config.toml
+D:\ai-video-studio\core\ai_writer.py
+D:\ai-video-studio\core\avatar_engine.py
+D:\ai-video-studio\core\config.py
+D:\ai-video-studio\core\preset_manager.py
+D:\ai-video-studio\core\script_gen.py
+D:\ai-video-studio\core\subtitle_engine.py
+D:\ai-video-studio\core\tryon_engine.py
+D:\ai-video-studio\core\tts_engine.py
+D:\ai-video-studio\core\video_engine.py
+D:\ai-video-studio\core\__init__.py
+D:\ai-video-studio\data\final_audio.wav
+D:\ai-video-studio\data\output.mp4
+D:\ai-video-studio\data\output_fix.mp4
+D:\ai-video-studio\data\script.txt
+D:\ai-video-studio\data\t1.mp3
+D:\ai-video-studio\data\t2.mp3
+D:\ai-video-studio\data\test.mp3
+D:\ai-video-studio\data\test.txt
+D:\ai-video-studio\data\test2.mp3
+D:\ai-video-studio\data\test3.mp3
+D:\ai-video-studio\data\voice.mp3
+D:\ai-video-studio\data\voice.wav
+D:\ai-video-studio\data\voice_vi.wav
+D:\ai-video-studio\pages\1_Thu_Do_AI.py
+D:\ai-video-studio\pages\2_Quan_Ly_GPU.py
+D:\ai-video-studio\piper\models\vi_VN-vais1000-medium.onnx
+D:\ai-video-studio\piper\models\vi_VN-vais1000-medium.onnx.json
+D:\ai-video-studio\piper\piper\espeak-ng.dll
+D:\ai-video-studio\piper\piper\libtashkeel_model.ort
+D:\ai-video-studio\piper\piper\onnxruntime.dll
+D:\ai-video-studio\piper\piper\onnxruntime_providers_shared.dll
+D:\ai-video-studio\piper\piper\piper.exe
+D:\ai-video-studio\piper\piper\piper_phonemize.dll
+D:\ai-video-studio\piper\piper\espeak-ng-data\af_dict
+D:\ai-video-studio\piper\piper\espeak-ng-data\am_dict
+D:\ai-video-studio\piper\piper\espeak-ng-data\an_dict
+D:\ai-video-studio\piper\piper\espeak-ng-data\ar_dict
+D:\ai-video-studio\piper\piper\espeak-ng-data\as_dict
+D:\ai-video-studio\piper\piper\espeak-ng-data\az_dict
+D:\ai-video-studio\piper\piper\espeak-ng-data\ba_dict
+D:\ai-video-studio\piper\piper\espeak-ng-data\be_dict
+D:\ai-video-studio\piper\piper\espeak-ng-data\bg_dict
+D:\ai-video-studio\piper\piper\espeak-ng-data\bn_dict
+D:\ai-video-studio\piper\piper\espeak-ng-data\bpy_dict
+D:\ai-video-studio\piper\piper\espeak-ng-data\bs_dict
+D:\ai-video-studio\piper\piper\espeak-ng-data\ca_dict
+D:\ai-video-studio\piper\piper\espeak-ng-data\chr_dict
+D:\ai-video-studio\piper\piper\espeak-ng-data\cmn_dict
+D:\ai-video-studio\piper\piper\espeak-ng-data\cs_dict
+D:\ai-video-studio\piper\piper\espeak-ng-data\cv_dict
+D:\ai-video-studio\piper\piper\espeak-ng-data\cy_dict
+D:\ai-video-studio\piper\piper\espeak-ng-data\da_dict
+D:\ai-video-studio\piper\piper\espeak-ng-data\de_dict
+D:\ai-video-studio\piper\piper\espeak-ng-data\el_dict
+D:\ai-video-studio\piper\piper\espeak-ng-data\en_dict
+D:\ai-video-studio\piper\piper\espeak-ng-data\eo_dict
+D:\ai-video-studio\piper\piper\espeak-ng-data\es_dict
+D:\ai-video-studio\piper\piper\espeak-ng-data\et_dict
+D:\ai-video-studio\piper\piper\espeak-ng-data\eu_dict
+D:\ai-video-studio\piper\piper\espeak-ng-data\fa_dict
+D:\ai-video-studio\piper\piper\espeak-ng-data\fi_dict
+D:\ai-video-studio\piper\piper\espeak-ng-data\fr_dict
+D:\ai-video-studio\piper\piper\espeak-ng-data\ga_dict
+D:\ai-video-studio\piper\piper\espeak-ng-data\gd_dict
+D:\ai-video-studio\piper\piper\espeak-ng-data\gn_dict
+D:\ai-video-studio\piper\piper\espeak-ng-data\grc_dict
+D:\ai-video-studio\piper\piper\espeak-ng-data\gu_dict
+D:\ai-video-studio\piper\piper\espeak-ng-data\hak_dict
+D:\ai-video-studio\piper\piper\espeak-ng-data\haw_dict
+D:\ai-video-studio\piper\piper\espeak-ng-data\he_dict
+D:\ai-video-studio\piper\piper\espeak-ng-data\hi_dict
+D:\ai-video-studio\piper\piper\espeak-ng-data\hr_dict
+D:\ai-video-studio\piper\piper\espeak-ng-data\ht_dict
+D:\ai-video-studio\piper\piper\espeak-ng-data\hu_dict
+D:\ai-video-studio\piper\piper\espeak-ng-data\hy_dict
+D:\ai-video-studio\piper\piper\espeak-ng-data\ia_dict
+D:\ai-video-studio\piper\piper\espeak-ng-data\id_dict
+D:\ai-video-studio\piper\piper\espeak-ng-data\intonations
+D:\ai-video-studio\piper\piper\espeak-ng-data\io_dict
+D:\ai-video-studio\piper\piper\espeak-ng-data\is_dict
+D:\ai-video-studio\piper\piper\espeak-ng-data\it_dict
+D:\ai-video-studio\piper\piper\espeak-ng-data\ja_dict
+D:\ai-video-studio\piper\piper\espeak-ng-data\jbo_dict
+D:\ai-video-studio\piper\piper\espeak-ng-data\ka_dict
+D:\ai-video-studio\piper\piper\espeak-ng-data\kk_dict
+D:\ai-video-studio\piper\piper\espeak-ng-data\kl_dict
+D:\ai-video-studio\piper\piper\espeak-ng-data\kn_dict
+D:\ai-video-studio\piper\piper\espeak-ng-data\kok_dict
+D:\ai-video-studio\piper\piper\espeak-ng-data\ko_dict
+D:\ai-video-studio\piper\piper\espeak-ng-data\ku_dict
+D:\ai-video-studio\piper\piper\espeak-ng-data\ky_dict
+D:\ai-video-studio\piper\piper\espeak-ng-data\la_dict
+D:\ai-video-studio\piper\piper\espeak-ng-data\lb_dict
+D:\ai-video-studio\piper\piper\espeak-ng-data\lfn_dict
+D:\ai-video-studio\piper\piper\espeak-ng-data\lt_dict
+D:\ai-video-studio\piper\piper\espeak-ng-data\lv_dict
+D:\ai-video-studio\piper\piper\espeak-ng-data\mi_dict
+D:\ai-video-studio\piper\piper\espeak-ng-data\mk_dict
+D:\ai-video-studio\piper\piper\espeak-ng-data\ml_dict
+D:\ai-video-studio\piper\piper\espeak-ng-data\mr_dict
+D:\ai-video-studio\piper\piper\espeak-ng-data\ms_dict
+D:\ai-video-studio\piper\piper\espeak-ng-data\mto_dict
+D:\ai-video-studio\piper\piper\espeak-ng-data\mt_dict
+D:\ai-video-studio\piper\piper\espeak-ng-data\my_dict
+D:\ai-video-studio\piper\piper\espeak-ng-data\nci_dict
+D:\ai-video-studio\piper\piper\espeak-ng-data\ne_dict
+D:\ai-video-studio\piper\piper\espeak-ng-data\nl_dict
+D:\ai-video-studio\piper\piper\espeak-ng-data\nog_dict
+D:\ai-video-studio\piper\piper\espeak-ng-data\no_dict
+D:\ai-video-studio\piper\piper\espeak-ng-data\om_dict
+D:\ai-video-studio\piper\piper\espeak-ng-data\or_dict
+D:\ai-video-studio\piper\piper\espeak-ng-data\pap_dict
+D:\ai-video-studio\piper\piper\espeak-ng-data\pa_dict
+D:\ai-video-studio\piper\piper\espeak-ng-data\phondata
+D:\ai-video-studio\piper\piper\espeak-ng-data\phondata-manifest
+D:\ai-video-studio\piper\piper\espeak-ng-data\phonindex
+D:\ai-video-studio\piper\piper\espeak-ng-data\phontab
+D:\ai-video-studio\piper\piper\espeak-ng-data\piqd_dict
+D:\ai-video-studio\piper\piper\espeak-ng-data\pl_dict
+D:\ai-video-studio\piper\piper\espeak-ng-data\pt_dict
+D:\ai-video-studio\piper\piper\espeak-ng-data\py_dict
+D:\ai-video-studio\piper\piper\espeak-ng-data\qdb_dict
+D:\ai-video-studio\piper\piper\espeak-ng-data\quc_dict
+D:\ai-video-studio\piper\piper\espeak-ng-data\qu_dict
+D:\ai-video-studio\piper\piper\espeak-ng-data\qya_dict
+D:\ai-video-studio\piper\piper\espeak-ng-data\ro_dict
+D:\ai-video-studio\piper\piper\espeak-ng-data\ru_dict
+D:\ai-video-studio\piper\piper\espeak-ng-data\sd_dict
+D:\ai-video-studio\piper\piper\espeak-ng-data\shn_dict
+D:\ai-video-studio\piper\piper\espeak-ng-data\si_dict
+D:\ai-video-studio\piper\piper\espeak-ng-data\sjn_dict
+D:\ai-video-studio\piper\piper\espeak-ng-data\sk_dict
+D:\ai-video-studio\piper\piper\espeak-ng-data\sl_dict
+D:\ai-video-studio\piper\piper\espeak-ng-data\smj_dict
+D:\ai-video-studio\piper\piper\espeak-ng-data\sq_dict
+D:\ai-video-studio\piper\piper\espeak-ng-data\sr_dict
+D:\ai-video-studio\piper\piper\espeak-ng-data\sv_dict
+D:\ai-video-studio\piper\piper\espeak-ng-data\sw_dict
+D:\ai-video-studio\piper\piper\espeak-ng-data\ta_dict
+D:\ai-video-studio\piper\piper\espeak-ng-data\te_dict
+D:\ai-video-studio\piper\piper\espeak-ng-data\th_dict
+D:\ai-video-studio\piper\piper\espeak-ng-data\tk_dict
+D:\ai-video-studio\piper\piper\espeak-ng-data\tn_dict
+D:\ai-video-studio\piper\piper\espeak-ng-data\tr_dict
+D:\ai-video-studio\piper\piper\espeak-ng-data\tt_dict
+D:\ai-video-studio\piper\piper\espeak-ng-data\ug_dict
+D:\ai-video-studio\piper\piper\espeak-ng-data\uk_dict
+D:\ai-video-studio\piper\piper\espeak-ng-data\ur_dict
+D:\ai-video-studio\piper\piper\espeak-ng-data\uz_dict
+D:\ai-video-studio\piper\piper\espeak-ng-data\vi_dict
+D:\ai-video-studio\piper\piper\espeak-ng-data\yue_dict
+D:\ai-video-studio\piper\piper\espeak-ng-data\lang\eu
+D:\ai-video-studio\piper\piper\espeak-ng-data\lang\ko
+D:\ai-video-studio\piper\piper\espeak-ng-data\lang\qu
+D:\ai-video-studio\piper\piper\espeak-ng-data\lang\aav\vi
+D:\ai-video-studio\piper\piper\espeak-ng-data\lang\aav\vi-VN-x-central
+D:\ai-video-studio\piper\piper\espeak-ng-data\lang\aav\vi-VN-x-south
+D:\ai-video-studio\piper\piper\espeak-ng-data\lang\art\eo
+D:\ai-video-studio\piper\piper\espeak-ng-data\lang\art\ia
+D:\ai-video-studio\piper\piper\espeak-ng-data\lang\art\io
+D:\ai-video-studio\piper\piper\espeak-ng-data\lang\art\jbo
+D:\ai-video-studio\piper\piper\espeak-ng-data\lang\art\lfn
+D:\ai-video-studio\piper\piper\espeak-ng-data\lang\art\piqd
+D:\ai-video-studio\piper\piper\espeak-ng-data\lang\art\py
+D:\ai-video-studio\piper\piper\espeak-ng-data\lang\art\qdb
+D:\ai-video-studio\piper\piper\espeak-ng-data\lang\art\qya
+D:\ai-video-studio\piper\piper\espeak-ng-data\lang\art\sjn
+D:\ai-video-studio\piper\piper\espeak-ng-data\lang\azc\nci
+D:\ai-video-studio\piper\piper\espeak-ng-data\lang\bat\lt
+D:\ai-video-studio\piper\piper\espeak-ng-data\lang\bat\ltg
+D:\ai-video-studio\piper\piper\espeak-ng-data\lang\bat\lv
+D:\ai-video-studio\piper\piper\espeak-ng-data\lang\bnt\sw
+D:\ai-video-studio\piper\piper\espeak-ng-data\lang\bnt\tn
+D:\ai-video-studio\piper\piper\espeak-ng-data\lang\ccs\ka
+D:\ai-video-studio\piper\piper\espeak-ng-data\lang\cel\cy
+D:\ai-video-studio\piper\piper\espeak-ng-data\lang\cel\ga
+D:\ai-video-studio\piper\piper\espeak-ng-data\lang\cel\gd
+D:\ai-video-studio\piper\piper\espeak-ng-data\lang\cus\om
+D:\ai-video-studio\piper\piper\espeak-ng-data\lang\dra\kn
+D:\ai-video-studio\piper\piper\espeak-ng-data\lang\dra\ml
+D:\ai-video-studio\piper\piper\espeak-ng-data\lang\dra\ta
+D:\ai-video-studio\piper\piper\espeak-ng-data\lang\dra\te
+D:\ai-video-studio\piper\piper\espeak-ng-data\lang\esx\kl
+D:\ai-video-studio\piper\piper\espeak-ng-data\lang\gmq\da
+D:\ai-video-studio\piper\piper\espeak-ng-data\lang\gmq\is
+D:\ai-video-studio\piper\piper\espeak-ng-data\lang\gmq\nb
+D:\ai-video-studio\piper\piper\espeak-ng-data\lang\gmq\sv
+D:\ai-video-studio\piper\piper\espeak-ng-data\lang\gmw\af
+D:\ai-video-studio\piper\piper\espeak-ng-data\lang\gmw\de
+D:\ai-video-studio\piper\piper\espeak-ng-data\lang\gmw\en
+D:\ai-video-studio\piper\piper\espeak-ng-data\lang\gmw\en-029
+D:\ai-video-studio\piper\piper\espeak-ng-data\lang\gmw\en-GB-scotland
+D:\ai-video-studio\piper\piper\espeak-ng-data\lang\gmw\en-GB-x-gbclan
+D:\ai-video-studio\piper\piper\espeak-ng-data\lang\gmw\en-GB-x-gbcwmd
+D:\ai-video-studio\piper\piper\espeak-ng-data\lang\gmw\en-GB-x-rp
+D:\ai-video-studio\piper\piper\espeak-ng-data\lang\gmw\en-US
+D:\ai-video-studio\piper\piper\espeak-ng-data\lang\gmw\en-US-nyc
+D:\ai-video-studio\piper\piper\espeak-ng-data\lang\gmw\lb
+D:\ai-video-studio\piper\piper\espeak-ng-data\lang\gmw\nl
+D:\ai-video-studio\piper\piper\espeak-ng-data\lang\grk\el
+D:\ai-video-studio\piper\piper\espeak-ng-data\lang\grk\grc
+D:\ai-video-studio\piper\piper\espeak-ng-data\lang\inc\as
+D:\ai-video-studio\piper\piper\espeak-ng-data\lang\inc\bn
+D:\ai-video-studio\piper\piper\espeak-ng-data\lang\inc\bpy
+D:\ai-video-studio\piper\piper\espeak-ng-data\lang\inc\gu
+D:\ai-video-studio\piper\piper\espeak-ng-data\lang\inc\hi
+D:\ai-video-studio\piper\piper\espeak-ng-data\lang\inc\kok
+D:\ai-video-studio\piper\piper\espeak-ng-data\lang\inc\mr
+D:\ai-video-studio\piper\piper\espeak-ng-data\lang\inc\ne
+D:\ai-video-studio\piper\piper\espeak-ng-data\lang\inc\or
+D:\ai-video-studio\piper\piper\espeak-ng-data\lang\inc\pa
+D:\ai-video-studio\piper\piper\espeak-ng-data\lang\inc\sd
+D:\ai-video-studio\piper\piper\espeak-ng-data\lang\inc\si
+D:\ai-video-studio\piper\piper\espeak-ng-data\lang\inc\ur
+D:\ai-video-studio\piper\piper\espeak-ng-data\lang\ine\hy
+D:\ai-video-studio\piper\piper\espeak-ng-data\lang\ine\hyw
+D:\ai-video-studio\piper\piper\espeak-ng-data\lang\ine\sq
+D:\ai-video-studio\piper\piper\espeak-ng-data\lang\ira\fa
+D:\ai-video-studio\piper\piper\espeak-ng-data\lang\ira\fa-Latn
+D:\ai-video-studio\piper\piper\espeak-ng-data\lang\ira\ku
+D:\ai-video-studio\piper\piper\espeak-ng-data\lang\iro\chr
+D:\ai-video-studio\piper\piper\espeak-ng-data\lang\itc\la
+D:\ai-video-studio\piper\piper\espeak-ng-data\lang\jpx\ja
+D:\ai-video-studio\piper\piper\espeak-ng-data\lang\map\haw
+D:\ai-video-studio\piper\piper\espeak-ng-data\lang\miz\mto
+D:\ai-video-studio\piper\piper\espeak-ng-data\lang\myn\quc
+D:\ai-video-studio\piper\piper\espeak-ng-data\lang\poz\id
+D:\ai-video-studio\piper\piper\espeak-ng-data\lang\poz\mi
+D:\ai-video-studio\piper\piper\espeak-ng-data\lang\poz\ms
+D:\ai-video-studio\piper\piper\espeak-ng-data\lang\roa\an
+D:\ai-video-studio\piper\piper\espeak-ng-data\lang\roa\ca
+D:\ai-video-studio\piper\piper\espeak-ng-data\lang\roa\es
+D:\ai-video-studio\piper\piper\espeak-ng-data\lang\roa\es-419
+D:\ai-video-studio\piper\piper\espeak-ng-data\lang\roa\fr
+D:\ai-video-studio\piper\piper\espeak-ng-data\lang\roa\fr-BE
+D:\ai-video-studio\piper\piper\espeak-ng-data\lang\roa\fr-CH
+D:\ai-video-studio\piper\piper\espeak-ng-data\lang\roa\ht
+D:\ai-video-studio\piper\piper\espeak-ng-data\lang\roa\it
+D:\ai-video-studio\piper\piper\espeak-ng-data\lang\roa\pap
+D:\ai-video-studio\piper\piper\espeak-ng-data\lang\roa\pt
+D:\ai-video-studio\piper\piper\espeak-ng-data\lang\roa\pt-BR
+D:\ai-video-studio\piper\piper\espeak-ng-data\lang\roa\ro
+D:\ai-video-studio\piper\piper\espeak-ng-data\lang\sai\gn
+D:\ai-video-studio\piper\piper\espeak-ng-data\lang\sem\am
+D:\ai-video-studio\piper\piper\espeak-ng-data\lang\sem\ar
+D:\ai-video-studio\piper\piper\espeak-ng-data\lang\sem\he
+D:\ai-video-studio\piper\piper\espeak-ng-data\lang\sem\mt
+D:\ai-video-studio\piper\piper\espeak-ng-data\lang\sit\cmn
+D:\ai-video-studio\piper\piper\espeak-ng-data\lang\sit\cmn-Latn-pinyin
+D:\ai-video-studio\piper\piper\espeak-ng-data\lang\sit\hak
+D:\ai-video-studio\piper\piper\espeak-ng-data\lang\sit\my
+D:\ai-video-studio\piper\piper\espeak-ng-data\lang\sit\yue
+D:\ai-video-studio\piper\piper\espeak-ng-data\lang\sit\yue-Latn-jyutping
+D:\ai-video-studio\piper\piper\espeak-ng-data\lang\tai\shn
+D:\ai-video-studio\piper\piper\espeak-ng-data\lang\tai\th
+D:\ai-video-studio\piper\piper\espeak-ng-data\lang\trk\az
+D:\ai-video-studio\piper\piper\espeak-ng-data\lang\trk\ba
+D:\ai-video-studio\piper\piper\espeak-ng-data\lang\trk\cv
+D:\ai-video-studio\piper\piper\espeak-ng-data\lang\trk\kk
+D:\ai-video-studio\piper\piper\espeak-ng-data\lang\trk\ky
+D:\ai-video-studio\piper\piper\espeak-ng-data\lang\trk\nog
+D:\ai-video-studio\piper\piper\espeak-ng-data\lang\trk\tk
+D:\ai-video-studio\piper\piper\espeak-ng-data\lang\trk\tr
+D:\ai-video-studio\piper\piper\espeak-ng-data\lang\trk\tt
+D:\ai-video-studio\piper\piper\espeak-ng-data\lang\trk\ug
+D:\ai-video-studio\piper\piper\espeak-ng-data\lang\trk\uz
+D:\ai-video-studio\piper\piper\espeak-ng-data\lang\urj\et
+D:\ai-video-studio\piper\piper\espeak-ng-data\lang\urj\fi
+D:\ai-video-studio\piper\piper\espeak-ng-data\lang\urj\hu
+D:\ai-video-studio\piper\piper\espeak-ng-data\lang\urj\smj
+D:\ai-video-studio\piper\piper\espeak-ng-data\lang\zle\be
+D:\ai-video-studio\piper\piper\espeak-ng-data\lang\zle\ru
+D:\ai-video-studio\piper\piper\espeak-ng-data\lang\zle\ru-cl
+D:\ai-video-studio\piper\piper\espeak-ng-data\lang\zle\ru-LV
+D:\ai-video-studio\piper\piper\espeak-ng-data\lang\zle\uk
+D:\ai-video-studio\piper\piper\espeak-ng-data\lang\zls\bg
+D:\ai-video-studio\piper\piper\espeak-ng-data\lang\zls\bs
+D:\ai-video-studio\piper\piper\espeak-ng-data\lang\zls\hr
+D:\ai-video-studio\piper\piper\espeak-ng-data\lang\zls\mk
+D:\ai-video-studio\piper\piper\espeak-ng-data\lang\zls\sl
+D:\ai-video-studio\piper\piper\espeak-ng-data\lang\zls\sr
+D:\ai-video-studio\piper\piper\espeak-ng-data\lang\zlw\cs
+D:\ai-video-studio\piper\piper\espeak-ng-data\lang\zlw\pl
+D:\ai-video-studio\piper\piper\espeak-ng-data\lang\zlw\sk
+D:\ai-video-studio\piper\piper\espeak-ng-data\voices\!v\adam
+D:\ai-video-studio\piper\piper\espeak-ng-data\voices\!v\Alex
+D:\ai-video-studio\piper\piper\espeak-ng-data\voices\!v\Alicia
+D:\ai-video-studio\piper\piper\espeak-ng-data\voices\!v\Andrea
+D:\ai-video-studio\piper\piper\espeak-ng-data\voices\!v\Andy
+D:\ai-video-studio\piper\piper\espeak-ng-data\voices\!v\anika
+D:\ai-video-studio\piper\piper\espeak-ng-data\voices\!v\anikaRobot
+D:\ai-video-studio\piper\piper\espeak-ng-data\voices\!v\Annie
+D:\ai-video-studio\piper\piper\espeak-ng-data\voices\!v\announcer
+D:\ai-video-studio\piper\piper\espeak-ng-data\voices\!v\antonio
+D:\ai-video-studio\piper\piper\espeak-ng-data\voices\!v\AnxiousAndy
+D:\ai-video-studio\piper\piper\espeak-ng-data\voices\!v\aunty
+D:\ai-video-studio\piper\piper\espeak-ng-data\voices\!v\belinda
+D:\ai-video-studio\piper\piper\espeak-ng-data\voices\!v\benjamin
+D:\ai-video-studio\piper\piper\espeak-ng-data\voices\!v\boris
+D:\ai-video-studio\piper\piper\espeak-ng-data\voices\!v\caleb
+D:\ai-video-studio\piper\piper\espeak-ng-data\voices\!v\croak
+D:\ai-video-studio\piper\piper\espeak-ng-data\voices\!v\david
+D:\ai-video-studio\piper\piper\espeak-ng-data\voices\!v\Demonic
+D:\ai-video-studio\piper\piper\espeak-ng-data\voices\!v\Denis
+D:\ai-video-studio\piper\piper\espeak-ng-data\voices\!v\Diogo
+D:\ai-video-studio\piper\piper\espeak-ng-data\voices\!v\ed
+D:\ai-video-studio\piper\piper\espeak-ng-data\voices\!v\edward
+D:\ai-video-studio\piper\piper\espeak-ng-data\voices\!v\edward2
+D:\ai-video-studio\piper\piper\espeak-ng-data\voices\!v\f1
+D:\ai-video-studio\piper\piper\espeak-ng-data\voices\!v\f2
+D:\ai-video-studio\piper\piper\espeak-ng-data\voices\!v\f3
+D:\ai-video-studio\piper\piper\espeak-ng-data\voices\!v\f4
+D:\ai-video-studio\piper\piper\espeak-ng-data\voices\!v\f5
+D:\ai-video-studio\piper\piper\espeak-ng-data\voices\!v\fast
+D:\ai-video-studio\piper\piper\espeak-ng-data\voices\!v\Gene
+D:\ai-video-studio\piper\piper\espeak-ng-data\voices\!v\Gene2
+D:\ai-video-studio\piper\piper\espeak-ng-data\voices\!v\grandma
+D:\ai-video-studio\piper\piper\espeak-ng-data\voices\!v\grandpa
+D:\ai-video-studio\piper\piper\espeak-ng-data\voices\!v\gustave
+D:\ai-video-studio\piper\piper\espeak-ng-data\voices\!v\Henrique
+D:\ai-video-studio\piper\piper\espeak-ng-data\voices\!v\Hugo
+D:\ai-video-studio\piper\piper\espeak-ng-data\voices\!v\ian
+D:\ai-video-studio\piper\piper\espeak-ng-data\voices\!v\iven
+D:\ai-video-studio\piper\piper\espeak-ng-data\voices\!v\iven2
+D:\ai-video-studio\piper\piper\espeak-ng-data\voices\!v\iven3
+D:\ai-video-studio\piper\piper\espeak-ng-data\voices\!v\iven4
+D:\ai-video-studio\piper\piper\espeak-ng-data\voices\!v\Jacky
+D:\ai-video-studio\piper\piper\espeak-ng-data\voices\!v\john
+D:\ai-video-studio\piper\piper\espeak-ng-data\voices\!v\kaukovalta
+D:\ai-video-studio\piper\piper\espeak-ng-data\voices\!v\klatt
+D:\ai-video-studio\piper\piper\espeak-ng-data\voices\!v\klatt2
+D:\ai-video-studio\piper\piper\espeak-ng-data\voices\!v\klatt3
+D:\ai-video-studio\piper\piper\espeak-ng-data\voices\!v\klatt4
+D:\ai-video-studio\piper\piper\espeak-ng-data\voices\!v\klatt5
+D:\ai-video-studio\piper\piper\espeak-ng-data\voices\!v\klatt6
+D:\ai-video-studio\piper\piper\espeak-ng-data\voices\!v\Lee
+D:\ai-video-studio\piper\piper\espeak-ng-data\voices\!v\linda
+D:\ai-video-studio\piper\piper\espeak-ng-data\voices\!v\m1
+D:\ai-video-studio\piper\piper\espeak-ng-data\voices\!v\m2
+D:\ai-video-studio\piper\piper\espeak-ng-data\voices\!v\m3
+D:\ai-video-studio\piper\piper\espeak-ng-data\voices\!v\m4
+D:\ai-video-studio\piper\piper\espeak-ng-data\voices\!v\m5
+D:\ai-video-studio\piper\piper\espeak-ng-data\voices\!v\m6
+D:\ai-video-studio\piper\piper\espeak-ng-data\voices\!v\m7
+D:\ai-video-studio\piper\piper\espeak-ng-data\voices\!v\m8
+D:\ai-video-studio\piper\piper\espeak-ng-data\voices\!v\marcelo
+D:\ai-video-studio\piper\piper\espeak-ng-data\voices\!v\Marco
+D:\ai-video-studio\piper\piper\espeak-ng-data\voices\!v\Mario
+D:\ai-video-studio\piper\piper\espeak-ng-data\voices\!v\max
+D:\ai-video-studio\piper\piper\espeak-ng-data\voices\!v\Michael
+D:\ai-video-studio\piper\piper\espeak-ng-data\voices\!v\michel
+D:\ai-video-studio\piper\piper\espeak-ng-data\voices\!v\miguel
+D:\ai-video-studio\piper\piper\espeak-ng-data\voices\!v\Mike
+D:\ai-video-studio\piper\piper\espeak-ng-data\voices\!v\mike2
+D:\ai-video-studio\piper\piper\espeak-ng-data\voices\!v\Mr serious
+D:\ai-video-studio\piper\piper\espeak-ng-data\voices\!v\Nguyen
+D:\ai-video-studio\piper\piper\espeak-ng-data\voices\!v\norbert
+D:\ai-video-studio\piper\piper\espeak-ng-data\voices\!v\pablo
+D:\ai-video-studio\piper\piper\espeak-ng-data\voices\!v\paul
+D:\ai-video-studio\piper\piper\espeak-ng-data\voices\!v\pedro
+D:\ai-video-studio\piper\piper\espeak-ng-data\voices\!v\quincy
+D:\ai-video-studio\piper\piper\espeak-ng-data\voices\!v\Reed
+D:\ai-video-studio\piper\piper\espeak-ng-data\voices\!v\RicishayMax
+D:\ai-video-studio\piper\piper\espeak-ng-data\voices\!v\RicishayMax2
+D:\ai-video-studio\piper\piper\espeak-ng-data\voices\!v\RicishayMax3
+D:\ai-video-studio\piper\piper\espeak-ng-data\voices\!v\rob
+D:\ai-video-studio\piper\piper\espeak-ng-data\voices\!v\robert
+D:\ai-video-studio\piper\piper\espeak-ng-data\voices\!v\robosoft
+D:\ai-video-studio\piper\piper\espeak-ng-data\voices\!v\robosoft2
+D:\ai-video-studio\piper\piper\espeak-ng-data\voices\!v\robosoft3
+D:\ai-video-studio\piper\piper\espeak-ng-data\voices\!v\robosoft4
+D:\ai-video-studio\piper\piper\espeak-ng-data\voices\!v\robosoft5
+D:\ai-video-studio\piper\piper\espeak-ng-data\voices\!v\robosoft6
+D:\ai-video-studio\piper\piper\espeak-ng-data\voices\!v\robosoft7
+D:\ai-video-studio\piper\piper\espeak-ng-data\voices\!v\robosoft8
+D:\ai-video-studio\piper\piper\espeak-ng-data\voices\!v\sandro
+D:\ai-video-studio\piper\piper\espeak-ng-data\voices\!v\shelby
+D:\ai-video-studio\piper\piper\espeak-ng-data\voices\!v\steph
+D:\ai-video-studio\piper\piper\espeak-ng-data\voices\!v\steph2
+D:\ai-video-studio\piper\piper\espeak-ng-data\voices\!v\steph3
+D:\ai-video-studio\piper\piper\espeak-ng-data\voices\!v\Storm
+D:\ai-video-studio\piper\piper\espeak-ng-data\voices\!v\travis
+D:\ai-video-studio\piper\piper\espeak-ng-data\voices\!v\Tweaky
+D:\ai-video-studio\piper\piper\espeak-ng-data\voices\!v\UniRobot
+D:\ai-video-studio\piper\piper\espeak-ng-data\voices\!v\victor
+D:\ai-video-studio\piper\piper\espeak-ng-data\voices\!v\whisper
+D:\ai-video-studio\piper\piper\espeak-ng-data\voices\!v\whisperf
+D:\ai-video-studio\piper\piper\espeak-ng-data\voices\!v\zac
+D:\ai-video-studio\uploads\paste_001.png
+D:\ai-video-studio\uploads_video\output.mp4
+D:\ai-video-studio\uploads_video\output_fix.mp4
+=== APP.PY === 
+import hashlib
+import io
+import re
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+import imageio_ffmpeg
+import numpy as np
+import streamlit as st
+from moviepy import AudioFileClip, VideoClip, concatenate_videoclips, vfx
+from PIL import Image, ImageFilter
+
+try:  # nút dán ảnh từ clipboard (pip install streamlit-paste-button)
+    from streamlit_paste_button import paste_image_button
+except ImportError:  # app vẫn chạy bình thường, chỉ không có nút dán
+    paste_image_button = None
+
+# ---------- Đường dẫn (tương đối theo vị trí app.py) ----------
+ROOT = Path(__file__).resolve().parent
+UPLOAD_DIR = ROOT / "uploads"
+DATA_DIR = ROOT / "data"
+TMP_DIR = ROOT / "temp"
+OUTPUT_DIR = ROOT / "output"
+
+for d in (UPLOAD_DIR, DATA_DIR, TMP_DIR, OUTPUT_DIR):
+    d.mkdir(parents=True, exist_ok=True)
+
+SCRIPT_FILE = DATA_DIR / "script.txt"
+VOICE_FILE = DATA_DIR / "voice.wav"
+VIDEO_FILE = OUTPUT_DIR / "output.mp4"
+
+VOICES = {
+    "Hoài My (nữ)": "vi-VN-HoaiMyNeural",
+    "Nam Minh (nam)": "vi-VN-NamMinhNeural",
+}
+# Khung hình video: (rộng, cao). Mặc định 9:16 dọc để đăng điện thoại.
+FORMATS = {
+    "9:16 dọc – TikTok/Reels/Shorts (720×1280)": (720, 1280),
+    "9:16 dọc nét hơn (1080×1920, dựng lâu hơn)": (1080, 1920),
+    "16:9 ngang – YouTube (1280×720)": (1280, 720),
+}
+IMAGE_EXTS = (".jpg", ".jpeg", ".png")
+FFMPEG = imageio_ffmpeg.get_ffmpeg_exe()
+
+
+# =====================================================================
+# KỊCH BẢN
+# =====================================================================
+def generate_script(topic: str) -> str:
+    """Kịch bản mẫu (dùng khi người dùng không tự nhập lời thoại)."""
+    return (
+        f"Bạn có biết {topic} có thể ảnh hưởng nghiêm trọng đến hệ thống không? "
+        f"Trong video này, chúng ta sẽ cùng tìm hiểu khái niệm {topic}. "
+        "Sau đó là các dấu hiệu nhận biết và những rủi ro thường gặp. "
+        "Cuối cùng, mình sẽ chia sẻ cách phòng tránh và một vài khuyến nghị triển khai. "
+        "Hãy theo dõi hệ thống thường xuyên và áp dụng các biện pháp bảo vệ phù hợp."
+    )
+
+
+# =====================================================================
+# GIỌNG ĐỌC
+# =====================================================================
+def clean_text(text: str) -> str:
+    """Bỏ ký tự điều khiển, emoji; gộp khoảng trắng."""
+    text = re.sub(r"[\x00-\x1f\x7f]", " ", text)
+    text = re.sub(r"[^\w\s,.;:!?()\-%/'\"…]", " ", text, flags=re.UNICODE)
+    return re.sub(r"\s+", " ", text).strip()
+
+
+def split_sentences(text: str):
+    parts = re.split(r"(?<=[.!?])\s+", text)
+    return [p.strip() for p in parts if p.strip()]
+
+
+def synth_chunk(sentence: str, voice: str, rate: str, out_file: Path):
+    """Tạo audio cho 1 câu bằng lệnh `python -m edge_tts`, tự thử lại khi dịch vụ ngắt kết nối."""
+    cmd = [
+        sys.executable, "-m", "edge_tts",
+        "--voice", voice,
+        f"--rate={rate}",
+        "--text=" + sentence,
+        "--write-media", str(out_file),
+    ]
+    last_err = ""
+    for attempt in range(4):
+        out_file.unlink(missing_ok=True)
+        try:
+            res = subprocess.run(
+                cmd, capture_output=True, text=True,
+                encoding="utf-8", errors="replace", timeout=120,
+            )
+            if res.returncode == 0 and out_file.exists() and out_file.stat().st_size > 0:
+                return
+            last_err = (res.stderr or res.stdout or "").strip()[-300:]
+        except subprocess.TimeoutExpired:
+            last_err = "quá thời gian chờ"
+        time.sleep(3 * (attempt + 1))  # chờ lâu dần: 3s, 6s, 9s
+    raise RuntimeError(f"Lỗi tạo giọng ở câu: «{sentence}» -> {last_err}")
+
+
+def join_with_pauses(files, out_path: Path, pause: float):
+    """Ghép các file audio, thêm quãng nghỉ sau mỗi câu, xuất WAV thật."""
+    cmd = [FFMPEG, "-y", "-v", "error"]
+    for f in files:
+        cmd += ["-i", str(f)]
+    parts = [f"[{i}:a]aresample=24000,aformat=channel_layouts=mono,apad=pad_dur={pause}[a{i}]"
+             for i in range(len(files))]
+    labels = "".join(f"[a{i}]" for i in range(len(files)))
+    flt = ";".join(parts) + f";{labels}concat=n={len(files)}:v=0:a=1[out]"
+    cmd += ["-filter_complex", flt, "-map", "[out]", "-c:a", "pcm_s16le", str(out_path)]
+    res = subprocess.run(cmd, capture_output=True, text=True)
+    if res.returncode != 0:
+        raise RuntimeError(f"ffmpeg lỗi khi ghép giọng: {res.stderr[-500:]}")
+
+
+def create_voice(text: str, voice: str, rate: str, pause: float, progress=None):
+    sentences = split_sentences(clean_text(text))
+    if not sentences:
+        raise RuntimeError("Lời thoại rỗng sau khi làm sạch.")
+    files = []
+    for i, sent in enumerate(sentences):
+        if progress:
+            progress(i, len(sentences))
+        f = TMP_DIR / f"sent_{i:03d}.mp3"
+        synth_chunk(sent, voice, rate, f)
+        files.append(f)
+        time.sleep(1.0)  # nghỉ giữa các lần gọi để tránh bị giới hạn tốc độ
+    join_with_pauses(files, VOICE_FILE, pause)
+    for f in files:
+        f.unlink(missing_ok=True)
+
+
+# =====================================================================
+# ẢNH + HIỆU ỨNG CHUYỂN ĐỘNG (Ken Burns)
+# =====================================================================
+def natural_key(path: Path):
+    """Sắp xếp tự nhiên: 2.png đứng trước 10.png."""
+    return [int(t) if t.isdigit() else t.lower() for t in re.split(r"(\d+)", path.name)]
+
+
+def list_images():
+    files = [p for p in UPLOAD_DIR.iterdir() if p.suffix.lower() in IMAGE_EXTS]
+    return sorted(files, key=natural_key)
+
+
+def make_base(path: Path, out_size) -> Image.Image:
+    """Ảnh nằm giữa khung, nền là chính ảnh đó phóng to + làm mờ (không viền đen).
+    Vẽ lớn hơn khung xuất 1,5 lần để zoom không bị mờ."""
+    img = Image.open(path).convert("RGB")
+    base_size = (int(out_size[0] * 1.5), int(out_size[1] * 1.5))
+    bw, bh = base_size
+    scale_cover = max(bw / img.width, bh / img.height)
+    bg = img.resize((int(img.width * scale_cover) + 1, int(img.height * scale_cover) + 1), Image.BILINEAR)
+    left, top = (bg.width - bw) // 2, (bg.height - bh) // 2
+    bg = bg.crop((left, top, left + bw, top + bh)).filter(ImageFilter.GaussianBlur(25))
+    bg = Image.eval(bg, lambda v: int(v * 0.55))
+
+    fg = img.copy()
+    fg.thumbnail(base_size, Image.LANCZOS)
+    bg.paste(fg, ((bw - fg.width) // 2, (bh - fg.height) // 2))
+    return bg
+
+
+# (zoom đầu, tâm x, tâm y) -> (zoom cuối, tâm x, tâm y); tâm tính theo tỉ lệ 0..1
+MOTIONS = [
+    ((1.00, 0.50, 0.50), (1.18, 0.50, 0.50)),  # zoom vào giữa
+    ((1.18, 0.50, 0.50), (1.00, 0.50, 0.50)),  # zoom ra
+    ((1.15, 0.38, 0.50), (1.15, 0.62, 0.50)),  # lướt sang phải
+    ((1.15, 0.62, 0.50), (1.15, 0.38, 0.50)),  # lướt sang trái
+    ((1.00, 0.50, 0.50), (1.18, 0.40, 0.42)),  # zoom vào góc trên-trái
+    ((1.00, 0.50, 0.50), (1.18, 0.60, 0.58)),  # zoom vào góc dưới-phải
+    ((1.15, 0.50, 0.62), (1.15, 0.50, 0.38)),  # lướt lên
+    ((1.15, 0.50, 0.38), (1.15, 0.50, 0.62)),  # lướt xuống
+]
+
+
+def ease(t: float) -> float:
+    return t * t * (3 - 2 * t)  # smoothstep: bắt đầu/kết thúc êm
+
+
+def motion_clip(base: Image.Image, duration: float, motion, out_size):
+    (z0, x0, y0), (z1, x1, y1) = motion
+    bw, bh = base.size
+
+    def frame(t):
+        k = ease(min(max(t / duration, 0.0), 1.0))
+        z = z0 + (z1 - z0) * k
+        cx = (x0 + (x1 - x0) * k) * bw
+        cy = (y0 + (y1 - y0) * k) * bh
+        w, h = bw / z, bh / z
+        left = min(max(cx - w / 2, 0), bw - w)
+        top = min(max(cy - h / 2, 0), bh - h)
+        crop = base.resize(out_size, Image.BILINEAR, box=(left, top, left + w, top + h))
+        return np.asarray(crop)
+
+    return VideoClip(frame_function=frame, duration=duration)
+
+
+def make_video(images, audio_path: Path, out_path: Path, out_size, fade: float = 0.6):
+    audio = AudioFileClip(str(audio_path))
+    n = len(images)
+    fade = fade if n > 1 else 0.0
+    # tổng thời lượng sau khi chồng chuyển cảnh phải bằng độ dài giọng đọc
+    per_image = (audio.duration + fade * (n - 1)) / n
+
+    clips = []
+    for i, p in enumerate(images):
+        clip = motion_clip(make_base(p, out_size), per_image, MOTIONS[i % len(MOTIONS)], out_size)
+        if i > 0 and fade > 0:
+            clip = clip.with_effects([vfx.CrossFadeIn(fade)])
+        clips.append(clip)
+
+    video = concatenate_videoclips(clips, method="compose", padding=-fade if fade else 0)
+    video = video.with_audio(audio)
+    video.write_videofile(
+        str(out_path), fps=30, codec="libx264", audio_codec="aac", logger=None,
+        ffmpeg_params=["-pix_fmt", "yuv420p"],
+    )
+    video.close()
+    audio.close()
+
+
+# =====================================================================
+# GIAO DIỆN
+# =====================================================================
+st.set_page_config(page_title="AI Video Studio", layout="wide")
+st.title("🎬 AI Video Studio")
+
+idea = st.text_area("Ý tưởng video", height=80, placeholder="Ví dụ: 7 cách sử dụng Splunk hiệu quả")
+
+script_input = st.text_area(
+    "Lời thoại (tự viết hoặc dán vào; để trống = tạo bản mẫu từ ý tưởng)",
+    height=180,
+    placeholder="Viết theo cách nói chuyện, câu ngắn, mỗi câu kết thúc bằng dấu chấm.",
+)
+
+uploaded = st.file_uploader(
+    "Tải ảnh lên (thứ tự ảnh = thứ tự tên file; ảnh dán đặt tên paste_001, paste_002...)",
+    accept_multiple_files=True,
+    type=["jpg", "jpeg", "png"],
+)
+
+# ---- Dán ảnh từ clipboard (khỏi phải tải về rồi upload) ----
+st.session_state.setdefault("pasted", [])  # danh sách ảnh PNG (bytes)
+st.session_state.setdefault("pasted_hashes", [])
+
+if paste_image_button is None:
+    st.info("Muốn dán ảnh trực tiếp: chạy `pip install streamlit-paste-button` rồi khởi động lại app.")
+else:
+    st.caption("Copy ảnh (chuột phải ảnh → Copy image), rồi bấm nút bên dưới. Có thể dán nhiều lần, mỗi lần một ảnh.")
+    paste = paste_image_button("📋 Dán ảnh từ clipboard")
+    if paste.image_data is not None:
+        buf = io.BytesIO()
+        paste.image_data.convert("RGB").save(buf, format="PNG")
+        png = buf.getvalue()
+        h = hashlib.md5(png).hexdigest()
+        if h not in st.session_state["pasted_hashes"]:  # tránh thêm trùng khi app chạy lại
+            st.session_state["pasted_hashes"].append(h)
+            st.session_state["pasted"].append(png)
+
+if st.session_state["pasted"]:
+    st.write(f"Đã dán **{len(st.session_state['pasted'])}** ảnh:")
+    cols = st.columns(min(len(st.session_state["pasted"]), 6))
+    for i, png in enumerate(st.session_state["pasted"]):
+        cols[i % len(cols)].image(png, caption=f"paste {i + 1}", width=110)
+    if st.button("🗑️ Xóa ảnh đã dán"):
+        st.session_state["pasted"] = []
+        st.session_state["pasted_hashes"] = []
+        st.rerun()
+
+frame_label = st.selectbox("Khung hình video", list(FORMATS.keys()))
+
+c1, c2, c3, c4 = st.columns(4)
+voice_label = c1.selectbox("Giọng đọc", list(VOICES.keys()))
+speed = c2.slider("Tốc độ đọc", -20, 10, -5, format="%d%%")
+pause = c3.slider("Nghỉ giữa các câu (giây)", 0.0, 1.0, 0.35, 0.05)
+fade = c4.slider("Chuyển cảnh mờ (giây)", 0.0, 1.5, 0.6, 0.1)
+only_new = st.checkbox("Chỉ dùng ảnh vừa tải lên (xóa ảnh cũ)", value=True)
+
+if st.button("🚀 Generate", type="primary"):
+    if not idea.strip() and not script_input.strip():
+        st.error("Hãy nhập ý tưởng hoặc lời thoại.")
+        st.stop()
+
+    # 1. Lưu ảnh
+    pasted = st.session_state["pasted"]
+    if uploaded or pasted:
+        if only_new:
+            for old in list_images():
+                old.unlink()
+        for image in uploaded:
+            (UPLOAD_DIR / Path(image.name).name).write_bytes(image.getbuffer())
+        for i, png in enumerate(pasted):
+            (UPLOAD_DIR / f"paste_{i + 1:03d}.png").write_bytes(png)
+
+    images = list_images()
+    if not images:
+        st.error("Chưa có ảnh nào. Hãy tải hoặc dán ít nhất 1 ảnh.")
+        st.stop()
+
+    try:
+        # 2. Lời thoại
+        narration = clean_text(script_input) or generate_script(clean_text(idea))
+        SCRIPT_FILE.write_text(narration, encoding="utf-8")
+        st.success("✅ Đã chuẩn bị lời thoại")
+
+        # 3. Giọng đọc (cần internet)
+        bar = st.progress(0.0, text="Đang tạo giọng đọc (mỗi câu có thể mất vài giây)...")
+        create_voice(
+            narration, VOICES[voice_label], f"{speed:+d}%", pause,
+            progress=lambda i, n: bar.progress(i / n, text=f"Đang tạo giọng đọc: câu {i + 1}/{n}"),
+        )
+        bar.empty()
+        st.success("✅ Đã tạo giọng đọc")
+
+        # 4. Video có chuyển động
+        with st.spinner(f"Đang dựng video từ {len(images)} ảnh (có thể mất vài phút)..."):
+            make_video(images, VOICE_FILE, VIDEO_FILE, FORMATS[frame_label], fade)
+        st.success("✅ Đã tạo video")
+    except Exception as e:  # noqa: BLE001
+        st.error(f"Lỗi: {e}")
+        st.stop()
+
+    st.video(str(VIDEO_FILE))
+    st.download_button(
+        "⬇️ Tải video",
+        data=VIDEO_FILE.read_bytes(),
+        file_name="output.mp4",
+        mime="video/mp4",
+    )
+    with st.expander("📜 Lời thoại đã dùng"):
+        st.write(narration)
+
+st.subheader("📂 Ảnh trong uploads")
+for p in list_images():
+    st.write(p.name)
+--- pages\1_Thu_Do_AI.py --- 
+import sys
+import time
+from pathlib import Path
+
+import streamlit as st
+
+ROOT_DIR = Path(__file__).resolve().parent.parent
+if str(ROOT_DIR) not in sys.path:
+    sys.path.insert(0, str(ROOT_DIR))
+
+from core.tryon_engine import (
+    FRAMING_PRESETS,
+    SCENE_PRESETS,
+    generate_virtual_tryon,
+    resolve_gemini_api_key,
+)
+
+st.set_page_config(page_title="Thử Đồ AI - Giữ Nguyên Mặt & Dáng", page_icon="👗", layout="wide")
+
+st.title("👗 Studio Thử Đồ AI (Kéo - Thả)")
+st.caption("Giữ nguyên 100% khuôn mặt & vóc dáng người mẫu gốc — chỉ thay quần áo & bối cảnh mỗi ngày để làm Facebook Reels.")
+
+# Tự động lấy Gemini API Key có sẵn trong hệ thống
+auto_key = resolve_gemini_api_key(st)
+with st.sidebar:
+    st.subheader("🔑 Kết nối Gemini API")
+    if auto_key:
+        st.success("Đã tự động nhận Gemini API Key từ hệ thống.")
+        api_key = auto_key
+    else:
+        api_key = st.text_input("Nhập Gemini API Key", type="password", placeholder="AIza...")
+        st.info("Mẹo: Lưu GEMINI_API_KEY vào Streamlit Secrets để tự động nhận lần sau.")
+
+col1, col2 = st.columns(2)
+with col1:
+    st.markdown("### 1. Kéo thả Ảnh Người Mẫu Gốc")
+    model_file = st.file_uploader(
+        "Tải Mau_Goc.png (rõ mặt, dáng chuẩn)",
+        type=["png", "jpg", "jpeg", "webp"],
+        key="tryon_model_uploader",
+    )
+    if model_file:
+        st.image(model_file, caption="Người mẫu gốc", use_container_width=True)
+
+with col2:
+    st.markdown("### 2. Kéo thả Ảnh Quần Áo / Sản Phẩm")
+    garment_file = st.file_uploader(
+        "Tải ảnh váy/áo cần mặc (từ Shopee, TikTok Shop...)",
+        type=["png", "jpg", "jpeg", "webp"],
+        key="tryon_garment_uploader",
+    )
+    if garment_file:
+        st.image(garment_file, caption="Trang phục sản phẩm", use_container_width=True)
+
+st.markdown("---")
+opt1, opt2, opt3 = st.columns([2, 2, 1])
+with opt1:
+    scene_label = st.selectbox("Bối cảnh chụp", list(SCENE_PRESETS.keys()), index=1)
+with opt2:
+    framing_label = st.selectbox("Khung hình", list(FRAMING_PRESETS.keys()), index=0)
+with opt3:
+    aspect_ratio = st.selectbox("Tỷ lệ khung", ["9:16", "3:4", "1:1"], index=0)
+
+extra_note = st.text_input(
+    "Ghi chú thêm (không bắt buộc)",
+    placeholder="Ví dụ: tóc xõa nhẹ, mỉm cười tươi, ánh nắng chiều...",
+)
+
+run_btn = st.button("✨ Mặc thử đồ ngay", type="primary", use_container_width=True)
+
+if run_btn:
+    if not model_file or not garment_file:
+        st.warning("Vui lòng kéo thả đủ cả **Ảnh Người Mẫu Gốc** và **Ảnh Quần Áo** trước khi bấm tạo.")
+    elif not api_key:
+        st.error("Chưa có Gemini API Key. Hãy kiểm tra lại cột bên trái.")
+    else:
+        with st.spinner("AI đang giữ nguyên khuôn mặt & mặc trang phục mới (~10–20 giây)..."):
+            try:
+                out_bytes, used_model = generate_virtual_tryon(
+                    model_bytes=model_file.getvalue(),
+                    garment_bytes=garment_file.getvalue(),
+                    api_key=api_key,
+                    scene_label=scene_label,
+                    framing_label=framing_label,
+                    extra_note=extra_note,
+                    aspect_ratio=aspect_ratio,
+                )
+                st.session_state["tryon_result_bytes"] = out_bytes
+                st.session_state["tryon_result_model"] = used_model
+                st.session_state["tryon_result_name"] = f"tryon_{int(time.time())}.png"
+            except Exception as e:
+                st.error(str(e))
+
+if st.session_state.get("tryon_result_bytes"):
+    st.markdown("---")
+    st.subheader("🎉 Kết quả sau khi thay đồ")
+    res_col1, res_col2 = st.columns([1.2, 1])
+    with res_col1:
+        st.image(
+            st.session_state["tryon_result_bytes"],
+            caption=f"Đã tạo bằng {st.session_state.get('tryon_result_model', 'Gemini Image')}",
+            use_container_width=True,
+        )
+    with res_col2:
+        st.download_button(
+            label="📥 Tải ảnh về máy (cho vào Bước 3 làm Reels)",
+            data=st.session_state["tryon_result_bytes"],
+            file_name=st.session_state.get("tryon_result_name", "tryon_out.png"),
+            mime="image/png",
+            type="primary",
+            use_container_width=True,
+        )
+        st.info(
+            "Mẹo nhanh: Lưu ảnh tải về vào thư mục `D:\\Kenh_AI_Reels\\02_Anh_Thay_Do`, "
+            "sau đó chuyển lại trang **App chính** ở menu bên trái → **Tab 3 (MC Ảo AI)** để kéo thả tạo video Reels."
+        )--- pages\2_Quan_Ly_GPU.py --- 
+import requests
+import streamlit as st
+
+st.set_page_config(page_title="Quản Lý & Tắt GPU Colab", page_icon="⚡", layout="centered")
+st.title("⚡ Quản Lý & Tắt GPU Colab Từ Xa")
+st.caption("Tắt hẳn phiên GPU Colab chỉ với 1 nút bấm để không bị trừ giờ miễn phí khi làm xong.")
+
+default_url = (
+    st.session_state.get("colab_url")
+    or st.session_state.get("gpu_url")
+    or st.session_state.get("saved_colab_url")
+    or ""
+)
+
+colab_url = st.text_input(
+    "Link Colab GPU hiện tại",
+    value=default_url,
+    placeholder="https://xxxx.trycloudflare.com hoặc https://xxxx.serveousercontent.com",
+).strip().rstrip("/")
+
+if colab_url:
+    st.session_state["saved_colab_url"] = colab_url
+
+c1, c2 = st.columns(2)
+with c1:
+    if st.button("🔍 Kiểm tra trạng thái GPU", use_container_width=True):
+        if not colab_url:
+            st.warning("Hãy dán link Colab vào ô trên trước.")
+        else:
+            try:
+                r = requests.get(f"{colab_url}/idle_info", timeout=10)
+                if r.status_code == 200:
+                    data = r.json()
+                    if data.get("busy"):
+                        st.info("🟢 GPU đang bận dựng video (chưa nên tắt).")
+                    else:
+                        mins = data.get("idle_seconds", 0) // 60
+                        secs = data.get("idle_seconds", 0) % 60
+                        st.success(f"🟢 GPU đang bật và rảnh ({mins} phút {secs} giây). Có thể tắt ngay!")
+                else:
+                    st.warning(f"Không kiểm tra được (HTTP {r.status_code}). Có thể GPU đã tắt rồi.")
+            except Exception:
+                st.success("✅ Không thấy kết nối tới Colab — khả năng cao GPU đã tắt sẵn rồi.")
+
+with c2:
+    if st.button("🛑 Tắt GPU Colab ngay", type="primary", use_container_width=True):
+        if not colab_url:
+            st.warning("Hãy dán link Colab vào ô trên trước.")
+        else:
+            try:
+                r = requests.post(f"{colab_url}/shutdown", timeout=10)
+                if r.status_code == 200:
+                    st.success("🛑 Đã gửi lệnh tắt thành công! Colab đang tự ngắt và trả lại GPU.")
+                else:
+                    st.warning(f"Phản hồi HTTP {r.status_code} (có thể Colab đã ngắt trước đó).")
+            except Exception:
+                st.success("✅ Đường hầm đã đóng — phiên GPU Colab đã được ngắt.")
+
+st.markdown("---")
+st.info("⏱️ Ngoài nút bấm ở đây, Ô số 3 trên Colab cũng đã có sẵn chế độ **tự động tắt GPU sau 15 phút không dùng**, nên lỡ quên tắt máy cũng không bị trừ oan giờ GPU.")--- core\ai_writer.py --- 
+import json
+import re
+import requests
+
+from .config import DEFAULT_SYSTEM_PROMPT, GEMINI_MODELS, RETIRED_GEMINI_MODELS
+from .script_gen import clean_text, generate_affiliate_script
+
+
+def _extract_json(raw: str) -> dict:
+    text = raw.strip()
+    text = re.sub(r"^```(?:json)?\s*", "", text)
+    text = re.sub(r"\s*```$", "", text)
+    start = text.find("{")
+    end = text.rfind("}")
+    if start != -1 and end != -1 and end > start:
+        text = text[start : end + 1]
+    return json.loads(text)
+
+
+def _parse_tag_list(raw: str) -> list[str]:
+    if not raw:
+        return []
+    tokens = re.split(r"[\s,;]+", raw.strip())
+    out = []
+    for tok in tokens:
+        t = tok.strip().lstrip("#")
+        if t:
+            out.append(t)
+    return out
+
+
+def normalize_hashtags(raw_tags: str, brand_tags: str = "", blocked_tags: str = "") -> str:
+    """Loại bỏ các hashtag bị chặn và luôn chèn hashtag thương hiệu (không trùng lặp)."""
+    blocked_set = {t.lower() for t in _parse_tag_list(blocked_tags)}
+    result: list[str] = []
+    seen: set[str] = set()
+
+    for tag in _parse_tag_list(brand_tags) + _parse_tag_list(raw_tags):
+        key = tag.lower()
+        if key in blocked_set or key in seen:
+            continue
+        seen.add(key)
+        result.append(f"#{tag}")
+    return " ".join(result)
+
+
+def _discover_active_flash_models(api_key: str) -> list[str]:
+    try:
+        url = f"https://generativelanguage.googleapis.com/v1beta/models?key={api_key.strip()}"
+        resp = requests.get(url, timeout=15)
+        if resp.status_code != 200:
+            return []
+        found = []
+        for item in resp.json().get("models", []):
+            methods = item.get("supportedGenerationMethods") or []
+            if "generateContent" not in methods:
+                continue
+            name = str(item.get("name", "")).replace("models/", "")
+            if not name.startswith("gemini-"):
+                continue
+            if any(bad in name for bad in ("tts", "image", "live", "transcribe", "embedding", "omni", "audio")):
+                continue
+            if name in RETIRED_GEMINI_MODELS:
+                continue
+            found.append(name)
+        found.sort()
+        flash_only = [m for m in found if "flash" in m]
+        others = [m for m in found if "flash" not in m]
+        return list(reversed(flash_only)) + list(reversed(others))
+    except Exception:
+        return []
+
+
+def generate_ai_affiliate_pack(
+    api_key: str,
+    product: str,
+    highlights: str,
+    deal_info: str,
+    style: str,
+    duration_sec: int = 30,
+    model: str = "gemini-3.8-flash",
+    system_prompt: str = DEFAULT_SYSTEM_PROMPT,
+    brand_hashtags: str = "",
+    blocked_hashtags: str = "",
+) -> dict:
+    if not api_key or not api_key.strip():
+        raise RuntimeError("Chưa cấu hình GEMINI_API_KEY (trong Streamlit Secrets, trang Admin hoặc ô nhập key).")
+
+    brand_rule = f"- Bắt buộc bao gồm các hashtag thương hiệu: {brand_hashtags}" if brand_hashtags.strip() else ""
+    block_rule = f"- TUYỆT ĐỐI KHÔNG dùng các hashtag/từ khóa sau: {blocked_hashtags}" if blocked_hashtags.strip() else ""
+
+    word_target = max(45, int(duration_sec * 2.8))
+    user_prompt = f"""
+Hãy tạo trọn bộ nội dung bán hàng TikTok Affiliate cho sản phẩm sau:
+- Tên sản phẩm: {product}
+- Điểm nổi bật / công dụng: {highlights or "Chưa cung cấp chi tiết, tự suy luận hợp lý theo sản phẩm"}
+- Giá bán / Ưu đãi: {deal_info or "Đang có mã trợ giá tốt trong giỏ hàng"}
+- Phong cách nội dung: {style}
+- Độ dài lời thoại mục tiêu: khoảng {duration_sec} giây (~{word_target} từ tiếng Việt).
+{brand_rule}
+{block_rule}
+
+BẮT BUỘC trả về đúng 1 object JSON hợp lệ (không thêm chữ ngoài JSON) gồm các key sau:
+{{
+  "script": "Lời thoại đọc voiceover tiếng Việt tự nhiên, không emoji, không ngoặc vuông mô tả cảnh, ngắt câu rõ bằng dấu chấm hoặc dấu chấm than.",
+  "hook_banner": "Câu tiêu đề giật tít ngắn tối đa 9 từ để hiện 4 giây đầu video.",
+  "deal_badge": "Tem giá ngắn tối đa 5 từ, ví dụ: GIẢM 45% • CHỈ 99K",
+  "cta_text": "Lời kêu gọi ngắn dưới 6 từ chỉ vào giỏ hàng, ví dụ: BẤM GIỎ HÀNG CHỐT DEAL!",
+  "caption": "Caption đăng TikTok ngắn gọn 2-3 dòng kích thích tương tác.",
+  "hashtags": "#review #xuhuong #sanpham ...",
+  "seeding_comments": ["Bình luận mồi 1 hỏi mua/khen", "Bình luận mồi 2 xác nhận chất lượng", "Bình luận mồi 3 chốt đơn"]
+}}
+""".strip()
+
+    payload = {
+        "system_instruction": {"parts": [{"text": system_prompt}]},
+        "contents": [{"role": "user", "parts": [{"text": user_prompt}]}],
+        "generationConfig": {
+            "temperature": 0.85,
+            "responseMimeType": "application/json",
+        },
+    }
+
+    start_model = "gemini-3.8-flash" if model in RETIRED_GEMINI_MODELS else model
+    models_to_try = [start_model] + [m for m in GEMINI_MODELS if m != start_model]
+    tried: set[str] = set()
+    last_err = ""
+
+    def _attempt_list(candidates_list: list[str]):
+        nonlocal last_err
+        for m_name in candidates_list:
+            if m_name in tried:
+                continue
+            tried.add(m_name)
+            url = f"https://generativelanguage.googleapis.com/v1beta/models/{m_name}:generateContent?key={api_key.strip()}"
+            try:
+                resp = requests.post(url, json=payload, timeout=45)
+                if resp.status_code == 200:
+                    data = resp.json()
+                    cands = data.get("candidates") or []
+                    if not cands:
+                        last_err = "Gemini không trả về nội dung."
+                        continue
+                    parts = cands[0].get("content", {}).get("parts", [])
+                    raw_text = "".join(p.get("text", "") for p in parts)
+                    parsed = _extract_json(raw_text)
+                    clean_tags = normalize_hashtags(
+                        str(parsed.get("hashtags", "")),
+                        brand_tags=brand_hashtags,
+                        blocked_tags=blocked_hashtags,
+                    )
+                    return {
+                        "script": clean_text(parsed.get("script", "")),
+                        "hook_banner": str(parsed.get("hook_banner", "")).strip()[:80],
+                        "deal_badge": str(parsed.get("deal_badge", "")).strip()[:40],
+                        "cta_text": str(parsed.get("cta_text", "BẤM GIỎ HÀNG NGAY!")).strip()[:45],
+                        "caption": str(parsed.get("caption", "")).strip(),
+                        "hashtags": clean_tags,
+                        "seeding_comments": parsed.get("seeding_comments") or [],
+                        "model_used": m_name,
+                    }
+                try:
+                    err_msg = resp.json().get("error", {}).get("message", resp.text[:250])
+                except Exception:
+                    err_msg = resp.text[:250]
+                last_err = f"HTTP {resp.status_code} ({m_name}): {err_msg}"
+                if resp.status_code in (401, 403):
+                    return None
+            except Exception as e:
+                last_err = str(e)
+        return None
+
+    res = _attempt_list(models_to_try)
+    if res is not None:
+        return res
+
+    if "HTTP 401" not in last_err and "HTTP 403" not in last_err:
+        discovered = _discover_active_flash_models(api_key)
+        res = _attempt_list(discovered[:4])
+        if res is not None:
+            return res
+
+    raise RuntimeError(f"Gọi Gemini API thất bại ({last_err})")
+
+
+def generate_offline_pack(
+    product: str,
+    highlights: str,
+    deal_info: str,
+    style: str,
+    brand_hashtags: str = "",
+    blocked_hashtags: str = "",
+) -> dict:
+    prod = clean_text(product) or "sản phẩm hot này"
+    clean_tags = normalize_hashtags(
+        "#review #affiliate #xuhuong #giadung",
+        brand_tags=brand_hashtags,
+        blocked_tags=blocked_hashtags,
+    )
+    return {
+        "script": generate_affiliate_script(product, highlights, deal_info, style),
+        "hook_banner": f"ĐỪNG MUA {prod.upper()[:28]} NẾU CHƯA XEM!",
+        "deal_badge": (deal_info.upper()[:26] if deal_info.strip() else "TRỢ GIÁ HÔM NAY"),
+        "cta_text": "BẤM GIỎ HÀNG GÓC TRÁI!",
+        "caption": f"Review nhanh {prod} dùng thực tế cực ổn áp. Link chính hãng mình gắn sẵn ở giỏ hàng góc trái nhé!",
+        "hashtags": clean_tags,
+        "seeding_comments": [
+            f"Mình mới nhận {prod} hôm qua, dùng thích hơn mong đợi thật!",
+            "Đang có mã freeship luôn mọi người ơi, chốt nhanh kẻo hết.",
+            "Shop giao nhanh, đóng gói chắc chắn, đáng tiền nha.",
+        ],
+        "model_used": "Template nhanh (không dùng API)",
+    }--- core\avatar_engine.py --- 
+import base64
+import subprocess
+import tempfile
+import time
+import wave
+from pathlib import Path
+from typing import Callable, Optional
+
+import requests
+from PIL import Image
+
+from .config import FFMPEG
+
+HTTP_HEADERS = {"User-Agent": "StudioClient/1.0"}
+
+
+def _prepare_portrait_jpg(src_path: Path, out_jpg: Path, max_side: int = 1080) -> None:
+    ext = src_path.suffix.lower()
+    if ext in (".mp4", ".mov", ".mkv", ".avi"):
+        cmd = [FFMPEG, "-y", "-v", "error", "-i", str(src_path), "-vframes", "1", "-q:v", "2", str(out_jpg)]
+        res = subprocess.run(cmd, capture_output=True, text=True)
+        if res.returncode != 0 or not out_jpg.exists():
+            raise RuntimeError("Không trích được khung ảnh đầu tiên từ video người mẫu.")
+        img = Image.open(out_jpg).convert("RGB")
+    else:
+        img = Image.open(src_path)
+        if getattr(img, "is_animated", False):
+            img.seek(0)
+        img = img.convert("RGB")
+    img.thumbnail((max_side, max_side), Image.Resampling.LANCZOS)
+    img.save(out_jpg, format="JPEG", quality=92)
+
+
+def _prepare_motion_mp4(src_path: Path, out_mp4: Path, target_dur: float) -> None:
+    ext = src_path.suffix.lower()
+    loop_args = ["-ignore_loop", "0"] if ext == ".gif" else ["-stream_loop", "-1"]
+    cmd = [
+        FFMPEG, "-y", "-v", "error",
+        *loop_args, "-i", str(src_path),
+        "-t", f"{target_dur:.2f}",
+        "-vf", "scale='min(720,iw)':-2:flags=lanczos,fps=25,format=yuv420p",
+        "-c:v", "libx264", "-preset", "veryfast", "-an",
+        str(out_mp4),
+    ]
+    res = subprocess.run(cmd, capture_output=True, text=True)
+    if res.returncode != 0 or not out_mp4.exists():
+        raise RuntimeError(f"FFmpeg chuẩn hóa ảnh động/clip lỗi: {res.stderr[-300:]}")
+
+
+def _slice_audio_to_mp3(voice_wav: Path, out_mp3: Path, max_duration: Optional[float] = None) -> float:
+    cmd = [FFMPEG, "-y", "-v", "error", "-i", str(voice_wav)]
+    if max_duration is not None and max_duration > 0:
+        cmd += ["-t", f"{max_duration:.2f}"]
+    cmd += ["-ar", "44100", "-ac", "1", "-b:a", "128k", str(out_mp3)]
+    res = subprocess.run(cmd, capture_output=True, text=True)
+    if res.returncode != 0 or not out_mp3.exists():
+        raise RuntimeError(f"FFmpeg cắt audio cho MC Ảo lỗi: {res.stderr[-260:]}")
+    with wave.open(str(voice_wav), "rb") as wf:
+        full_dur = wf.getnframes() / float(wf.getframerate())
+    return min(full_dur, max_duration) if max_duration else full_dur
+
+
+# =====================================================================
+# PHƯƠNG ÁN 1: GOOGLE COLAB / KAGGLE GPU MIỄN PHÍ 100% (ASYNC JOB QUEUE)
+# =====================================================================
+def check_colab_server(colab_url: str) -> tuple[bool, str]:
+    base = (colab_url or "").strip().rstrip("/")
+    if not base.startswith("http"):
+        return False, "Đường link Colab phải bắt đầu bằng https://"
+    try:
+        r = requests.get(f"{base}/health", headers=HTTP_HEADERS, timeout=12)
+        if r.status_code == 200:
+            data = r.json()
+            return True, f"Kết nối thành công: {data.get('engine', 'Colab GPU Ready')}"
+        return False, f"Server phản hồi HTTP {r.status_code}"
+    except Exception as e:
+        return False, f"Không kết nối được tới Colab ({e})"
+
+
+def generate_avatar_via_colab(
+    media_path: Path,
+    voice_wav: Path,
+    out_mp4: Path,
+    colab_url: str,
+    pose_style: str = "gesture_1",
+    steps: int = 6,
+    max_duration: Optional[float] = 8.0,
+    status_cb: Optional[Callable[[str], None]] = None,
+) -> Path:
+    base = (colab_url or "").strip().rstrip("/")
+    if not base.startswith("http"):
+        raise RuntimeError("Chưa nhập đường link Google Colab GPU hợp lệ.")
+
+    # Kiểm tra server có hỗ trợ cơ chế Async Job chống 502 không
+    supports_async = False
+    try:
+        hr = requests.get(f"{base}/health", headers=HTTP_HEADERS, timeout=12)
+        if hr.status_code == 200:
+            supports_async = bool(hr.json().get("async_jobs", False))
+    except Exception:
+        pass
+
+    with tempfile.TemporaryDirectory(prefix="colab_av_") as tmp_str:
+        work = Path(tmp_str)
+        img_jpg = work / "portrait.jpg"
+        aud_mp3 = work / "voice_clip.mp3"
+        _prepare_portrait_jpg(media_path, img_jpg, max_side=768)
+        eff_dur = _slice_audio_to_mp3(voice_wav, aud_mp3, max_duration=max_duration)
+
+        form_data = {
+            "pose_style": pose_style,
+            "steps": str(steps),
+            "width": "512",
+            "height": "512",
+        }
+
+        if not supports_async:
+            if status_cb:
+                status_cb(f"Đang gửi ảnh & {eff_dur:.1f}s giọng nói sang Colab GPU...")
+            with open(img_jpg, "rb") as f_img, open(aud_mp3, "rb") as f_aud:
+                resp = requests.post(
+                    f"{base}/generate",
+                    headers=HTTP_HEADERS,
+                    files={
+                        "image": ("portrait.jpg", f_img, "image/jpeg"),
+                        "audio": ("voice.mp3", f_aud, "audio/mpeg"),
+                    },
+                    data=form_data,
+                    timeout=600,
+                )
+            if resp.status_code != 200 or len(resp.content) < 5000:
+                raise RuntimeError(f"Colab GPU báo lỗi (HTTP {resp.status_code}): {resp.text[:350]}")
+            out_mp4.write_bytes(resp.content)
+            return out_mp4
+
+        # Luồng Async Job Queue (gửi việc <1s -> hỏi tiến độ mỗi 3.5s -> tải kết quả)
+        if status_cb:
+            status_cb(f"Đang gửi ảnh & {eff_dur:.1f}s giọng đọc vào hàng đợi GPU Colab...")
+
+        with open(img_jpg, "rb") as f_img, open(aud_mp3, "rb") as f_aud:
+            sub = requests.post(
+                f"{base}/jobs",
+                headers=HTTP_HEADERS,
+                files={
+                    "image": ("portrait.jpg", f_img, "image/jpeg"),
+                    "audio": ("voice.mp3", f_aud, "audio/mpeg"),
+                },
+                data=form_data,
+                timeout=60,
+            )
+        if sub.status_code not in (200, 201, 202):
+            raise RuntimeError(f"Không gửi được lệnh sang Colab (HTTP {sub.status_code}): {sub.text[:300]}")
+
+        job_id = sub.json().get("job_id")
+        if not job_id:
+            raise RuntimeError(f"Colab không trả về job_id: {sub.text[:250]}")
+
+        start_t = time.time()
+        net_errors = 0
+        while time.time() - start_t < 600:
+            time.sleep(3.5)
+            try:
+                sr = requests.get(f"{base}/jobs/{job_id}", headers=HTTP_HEADERS, timeout=20)
+                if sr.status_code in (502, 503, 504):
+                    net_errors += 1
+                    if net_errors >= 6:
+                        raise RuntimeError(f"Đường hầm Colab bị gián đoạn liên tiếp (HTTP {sr.status_code}).")
+                    continue
+                if sr.status_code != 200:
+                    raise RuntimeError(f"Colab trả lỗi khi kiểm tra tiến độ (HTTP {sr.status_code}): {sr.text[:250]}")
+
+                net_errors = 0
+                st_data = sr.json()
+                state = st_data.get("status", "")
+                elapsed = st_data.get("elapsed", int(time.time() - start_t))
+                stage = st_data.get("stage", "Đang dựng MC Ảo trên GPU...")
+                tail = st_data.get("log_tail", "")
+
+                if status_cb:
+                    extra = f" | {tail}" if tail else ""
+                    status_cb(f"{stage} ({elapsed}s){extra}")
+
+                if state == "done":
+                    break
+                if state == "error":
+                    raise RuntimeError(st_data.get("detail") or "EchoMimic V2 báo lỗi trên Colab.")
+            except RuntimeError:
+                raise
+            except Exception as e:
+                net_errors += 1
+                if net_errors >= 6:
+                    raise RuntimeError(f"Mất kết nối tới đường hầm Colab ({e})")
+        else:
+            raise RuntimeError("Quá thời gian chờ GPU Colab (10 phút). Hãy thử câu thoại ngắn hơn (3–6 giây).")
+
+        if status_cb:
+            status_cb("GPU đã dựng xong! Đang tải video MC Ảo về ghép phụ đề & nhạc nền...")
+
+        dl = requests.get(f"{base}/jobs/{job_id}/result", headers=HTTP_HEADERS, timeout=120)
+        if dl.status_code != 200 or len(dl.content) < 5000:
+            raise RuntimeError(f"Không tải được video kết quả từ Colab (HTTP {dl.status_code}).")
+        out_mp4.write_bytes(dl.content)
+        return out_mp4
+
+
+# =====================================================================
+# PHƯƠNG ÁN 2: FAL.AI CLOUD GPU (TÙY CHỌN TRẢ PHÍ 24/7)
+# =====================================================================
+def _upload_to_fal_or_data_uri(file_path: Path, mime_type: str, api_key: str) -> str:
+    data = file_path.read_bytes()
+    headers = {"Authorization": f"Key {api_key.strip()}", "Content-Type": "application/json"}
+    try:
+        init_resp = requests.post(
+            "https://rest.alpha.fal.ai/storage/upload/initiate?storage_type=fal-cdn-v3",
+            json={"content_type": mime_type, "file_name": file_path.name},
+            headers=headers,
+            timeout=20,
+        )
+        if init_resp.status_code == 200:
+            info = init_resp.json()
+            if info.get("upload_url") and info.get("file_url"):
+                put_r = requests.put(info["upload_url"], data=data, headers={"Content-Type": mime_type}, timeout=60)
+                if put_r.status_code in (200, 201):
+                    return info["file_url"]
+    except Exception:
+        pass
+    return f"data:{mime_type};base64,{base64.b64encode(data).decode('ascii')}"
+
+
+def _extract_video_url(data: dict) -> Optional[str]:
+    if not isinstance(data, dict):
+        return None
+    if isinstance(data.get("video"), dict) and data["video"].get("url"):
+        return data["video"]["url"]
+    if isinstance(data.get("video_url"), str):
+        return data["video_url"]
+    for v in data.values():
+        if isinstance(v, dict):
+            found = _extract_video_url(v)
+            if found:
+                return found
+    return None
+
+
+def generate_talking_avatar_video(
+    media_path: Path,
+    voice_wav: Path,
+    out_mp4: Path,
+    api_key: str,
+    endpoint: str,
+    input_mode: str = "image",
+    action_prompt: str = "",
+    max_duration: Optional[float] = None,
+    status_cb: Optional[Callable[[str], None]] = None,
+) -> Path:
+    if not api_key or not api_key.strip():
+        raise RuntimeError("Chưa cấu hình FAL_KEY.")
+
+    key = api_key.strip()
+    ep = endpoint.strip().strip("/")
+
+    with tempfile.TemporaryDirectory(prefix="avatar_") as tmp_str:
+        work = Path(tmp_str)
+        aud_mp3 = work / "voice_clip.mp3"
+        eff_dur = _slice_audio_to_mp3(voice_wav, aud_mp3, max_duration=max_duration)
+
+        if status_cb:
+            status_cb("Đang tải nguyên liệu lên fal.ai Cloud GPU...")
+        aud_url = _upload_to_fal_or_data_uri(aud_mp3, "audio/mpeg", key)
+
+        if input_mode == "video":
+            vid_in = work / "motion_in.mp4"
+            _prepare_motion_mp4(media_path, vid_in, target_dur=eff_dur + 0.3)
+            payload = {"video_url": _upload_to_fal_or_data_uri(vid_in, "video/mp4", key), "audio_url": aud_url}
+        else:
+            img_in = work / "portrait.jpg"
+            _prepare_portrait_jpg(media_path, img_in)
+            payload = {"image_url": _upload_to_fal_or_data_uri(img_in, "image/jpeg", key), "audio_url": aud_url}
+            if action_prompt and action_prompt.strip():
+                payload["prompt"] = action_prompt.strip()
+
+        headers = {"Authorization": f"Key {key}", "Content-Type": "application/json"}
+        sub_r = requests.post(f"https://queue.fal.run/{ep}", json=payload, headers=headers, timeout=45)
+        if sub_r.status_code not in (200, 201, 202):
+            raise RuntimeError(f"fal.ai từ chối yêu cầu (HTTP {sub_r.status_code}): {sub_r.text[:320]}")
+
+        sub_data = sub_r.json()
+        direct_url = _extract_video_url(sub_data)
+        if direct_url:
+            out_mp4.write_bytes(requests.get(direct_url, timeout=90).content)
+            return out_mp4
+
+        status_url = sub_data.get("status_url")
+        response_url = sub_data.get("response_url")
+        req_id = sub_data.get("request_id")
+        if not status_url and req_id:
+            status_url = f"https://queue.fal.run/{ep}/requests/{req_id}/status"
+            response_url = f"https://queue.fal.run/{ep}/requests/{req_id}"
+
+        start_t = time.time()
+        while time.time() - start_t < 480:
+            time.sleep(3.5)
+            sr = requests.get(status_url, headers={"Authorization": f"Key {key}"}, timeout=25)
+            if sr.status_code not in (200, 202):
+                continue
+            sdata = sr.json()
+            state = str(sdata.get("status", "")).upper()
+            if status_cb:
+                status_cb(f"fal.ai GPU đang dựng video... [{state} • {int(time.time() - start_t)}s]")
+            if state == "COMPLETED":
+                break
+            if state in ("FAILED", "ERROR", "CANCELLED"):
+                raise RuntimeError(f"Render MC Ảo thất bại: {sdata}")
+        else:
+            raise RuntimeError("Quá thời gian chờ render trên fal.ai.")
+
+        res_url = _extract_video_url(requests.get(response_url, headers={"Authorization": f"Key {key}"}, timeout=45).json())
+        if not res_url:
+            raise RuntimeError("Không tìm thấy video kết quả từ fal.ai.")
+        out_mp4.write_bytes(requests.get(res_url, timeout=120).content)
+        return out_mp4--- core\config.py --- 
+import json
+import os
+from copy import deepcopy
+from pathlib import Path
+
+import imageio_ffmpeg
+
+ROOT = Path(__file__).resolve().parent.parent
+
+UPLOAD_IMG_DIR = ROOT / "uploads"
+UPLOAD_VID_DIR = ROOT / "uploads_video"
+DATA_DIR = ROOT / "data"
+TMP_DIR = ROOT / "temp"
+OUTPUT_DIR = ROOT / "output"
+ASSETS_MUSIC_DIR = ROOT / "assets" / "music"
+ASSETS_FONTS_DIR = ROOT / "assets" / "fonts"
+
+for d in (
+    UPLOAD_IMG_DIR,
+    UPLOAD_VID_DIR,
+    DATA_DIR,
+    TMP_DIR,
+    OUTPUT_DIR,
+    ASSETS_MUSIC_DIR,
+    ASSETS_FONTS_DIR,
+):
+    d.mkdir(parents=True, exist_ok=True)
+
+SITE_CONFIG_FILE = ROOT / "site_config.json"
+STATS_FILE = DATA_DIR / "usage_stats.json"
+
+PIPER_EXE = ROOT / "piper" / "piper" / "piper.exe"
+PIPER_MODEL = ROOT / "piper" / "models" / "vi_VN-vais1000-medium.onnx"
+FFMPEG = imageio_ffmpeg.get_ffmpeg_exe()
+
+IMAGE_EXTS = (".jpg", ".jpeg", ".png", ".webp")
+VIDEO_EXTS = (".mp4", ".mov", ".mkv", ".avi")
+AUDIO_EXTS = (".mp3", ".wav", ".m4a", ".aac")
+
+VBEE_VOICES = {
+    "Ngọc Huyền – Nữ Hà Nội (Review TikTok cực thật)": "hn_female_ngochuyen_full_48k-fhg",
+    "Thảo Trinh – Nữ Sài Gòn (Ngọt ngào bán hàng)": "sg_female_thaotrinh_full_48k-fhg",
+    "Mai Phương – Nữ Hà Nội (Tự nhiên, truyền cảm)": "hn_female_maiphuong_vdts_48k-fhg",
+    "Tường Vy – Nữ Sài Gòn (Trẻ trung, năng lượng)": "sg_female_tuongvy_call_48k-fhg",
+    "Mạnh Dũng – Nam Hà Nội (Trầm ấm, uy tín)": "hn_male_manhdung_news_48k-fhg",
+    "Minh Hoàng – Nam Sài Gòn (Thân thiện review)": "sg_male_minhhoang_full_48k-fhg",
+    "Hương Giang – Nữ Huế (Dịu dàng, dễ nghe)": "hue_female_huonggiang_full_48k-fhg",
+    "Thu Trang – Nữ Hà Nội (Sắc nét, chốt đơn)": "hn_female_thutrang_phrase_48k-fhg",
+}
+
+EDGE_VOICE_PRESETS = {
+    "Hoài My – Review Tự Nhiên (Nữ)": {"voice": "vi-VN-HoaiMyNeural", "pitch": 0, "rate_offset": 0},
+    "Hoài My – Săn Deal Năng Lượng (Nữ trẻ)": {"voice": "vi-VN-HoaiMyNeural", "pitch": 5, "rate_offset": 6},
+    "Hoài My – Kể Chuyện Trầm Ấm (Nữ dịu)": {"voice": "vi-VN-HoaiMyNeural", "pitch": -4, "rate_offset": -5},
+    "Nam Minh – Reviewer Chuẩn (Nam)": {"voice": "vi-VN-NamMinhNeural", "pitch": 0, "rate_offset": 0},
+    "Nam Minh – Podcast Trầm Dày (Nam uy tín)": {"voice": "vi-VN-NamMinhNeural", "pitch": -6, "rate_offset": -4},
+    "Nam Minh – Chốt Đơn Nhanh (Nam sôi nổi)": {"voice": "vi-VN-NamMinhNeural", "pitch": 4, "rate_offset": 7},
+    "Ava Multilingual – Nữ Hiện Đại (Đa ngôn ngữ)": {"voice": "en-US-AvaMultilingualNeural", "pitch": 0, "rate_offset": 0},
+    "Emma Multilingual – Nữ Nhẹ Nhàng (Đa ngôn ngữ)": {"voice": "en-US-EmmaMultilingualNeural", "pitch": 0, "rate_offset": 0},
+    "Andrew Multilingual – Nam Ấm Áp (Đa ngôn ngữ)": {"voice": "en-US-AndrewMultilingualNeural", "pitch": 0, "rate_offset": 0},
+    "Brian Multilingual – Nam Kể Chuyện (Đa ngôn ngữ)": {"voice": "en-US-BrianMultilingualNeural", "pitch": 0, "rate_offset": 0},
+    "Vivienne Multilingual – Nữ Sang Trọng (Đa ngôn ngữ)": {"voice": "fr-FR-VivienneMultilingualNeural", "pitch": 0, "rate_offset": 0},
+    "Remy Multilingual – Nam Trẻ Trung (Đa ngôn ngữ)": {"voice": "fr-FR-RemyMultilingualNeural", "pitch": 0, "rate_offset": 0},
+}
+
+EDGE_VOICES = {k: v["voice"] for k, v in EDGE_VOICE_PRESETS.items()}
+
+FPT_VOICES = {
+    "Ban Mai – Nữ Miền Bắc (Tự nhiên, phổ biến)": "banmai",
+    "Lan Nhi – Nữ Miền Nam (Ngọt ngào bán hàng)": "lannhi",
+    "Linh San – Nữ Miền Nam (Trẻ trung năng động)": "linhsan",
+    "Thu Minh – Nữ Miền Bắc (Sắc nét, dứt khoát)": "thuminh",
+    "Mỹ An – Nữ Miền Trung (Nhẹ nhàng)": "myan",
+    "Ngọc Lam – Nữ Miền Trung (Huế truyền cảm)": "ngoclam",
+    "Lê Minh – Nam Miền Bắc (Trầm ấm, uy tín)": "leminh",
+    "Minh Quang – Nam Miền Nam (Thân thiện)": "minhquang",
+    "Gia Huy – Nam Miền Trung (Rõ ràng)": "giahuy",
+}
+
+VIETTEL_VOICES = {
+    "Quỳnh Anh – Nữ Miền Bắc (Review tự nhiên)": "hn-quynhanh",
+    "Diễm My – Nữ Miền Nam (Dễ thương, cuốn hút)": "hcm-diemmy",
+    "Phương Trang – Nữ Miền Bắc (Trẻ trung)": "hn-phuongtrang",
+    "Thảo Chi – Nữ Miền Bắc (Sôi nổi)": "hn-thaochi",
+    "Phương Ly – Nữ Miền Nam (Ngọt ngào)": "hcm-phuongly",
+    "Thùy Dung – Nữ Miền Nam (Thanh lịch)": "hcm-thuydung",
+    "Mai Ngọc – Nữ Miền Trung (Huế)": "hue-maingoc",
+    "Minh Quân – Nam Miền Nam (Thân thiện)": "hcm-minhquan",
+    "Thanh Tùng – Nam Miền Bắc (Trầm ấm)": "hn-thanhtung",
+    "Bảo Quốc – Nam Miền Trung (Rõ ràng)": "hue-baoquoc",
+}
+
+ELEVENLABS_VOICES = {
+    "Jessica – Nữ Review Năng Lượng": "cgSgspJ2msm6clMCkdW9",
+    "Rachel – Nữ Tự Nhiên Kể Chuyện": "21m00Tcm4TlvDq8ikWAM",
+    "Aria – Nữ Biểu Cảm Hiện Đại": "9BWtsMINqrJLrRacOk9x",
+    "Sarah – Nữ Nhẹ Nhàng Tin Cậy": "EXAVITQu4vr4xnSDxMaL",
+    "Liam – Nam Trẻ Trung Review": "TX3LPaxmHKxFdv7VOQHJ",
+    "Adam – Nam Trầm Ấm Podcast": "pNInz6obpgDQGcFmaJgB",
+    "Chris – Nam Đời Thường Thân Thiện": "iP95p4xoKVk53GoZ742B",
+    "Brian – Nam Chuyên Nghiệp": "nPczCjzI2devNBz1zQrb",
+}
+
+ELEVENLABS_MODELS = {
+    "Eleven Flash v2.5 (Nhanh, tiết kiệm credit)": "eleven_flash_v2_5",
+    "Eleven Multilingual v2 (Cảm xúc tự nhiên nhất)": "eleven_multilingual_v2",
+}
+
+AVATAR_MODELS = {
+    "Kling AI Avatar Standard (1 Ảnh → Cử động Tay, Mắt, Miệng + Prompt)": {
+        "endpoint": "fal-ai/kling-video/v1/standard/ai-avatar",
+        "mode": "image",
+        "supports_prompt": True,
+    },
+    "Kling AI Avatar Pro (1 Ảnh → Cử chỉ tay & khuôn mặt siêu thật)": {
+        "endpoint": "fal-ai/kling-video/v1/pro/ai-avatar",
+        "mode": "image",
+        "supports_prompt": True,
+    },
+    "ByteDance OmniHuman (1 Ảnh → Biểu cảm mắt, đầu, tay tự nhiên)": {
+        "endpoint": "fal-ai/bytedance/omnihuman",
+        "mode": "image",
+        "supports_prompt": False,
+    },
+    "Creatify Aurora (1 Ảnh → Nói chuyện & cử động thân trên nhanh)": {
+        "endpoint": "fal-ai/creatify/aurora",
+        "mode": "image",
+        "supports_prompt": True,
+    },
+    "LatentSync (Từ Ảnh động GIF / Clip mẫu → Khớp miệng nói theo giọng)": {
+        "endpoint": "fal-ai/latentsync",
+        "mode": "video",
+        "supports_prompt": False,
+    },
+}
+
+AVATAR_ACTION_PROMPTS = {
+    "Giới thiệu áo đang mặc (tay chỉ nhẹ vào áo, mỉm cười)": (
+        "A friendly fashion host smiling warmly at the camera, gesturing naturally with both hands "
+        "toward the shirt they are wearing to show off the fabric and fit, subtle head nods, natural eye blinking, realistic lighting"
+    ),
+    "Review sản phẩm sôi nổi (vung tay diễn giải tự nhiên)": (
+        "An enthusiastic TikTok reviewer speaking directly to the camera with expressive natural hand gestures, "
+        "bright smile, natural eye contact and subtle upper-body movement, authentic social media style"
+    ),
+    "Kể chuyện gần gũi (nhẹ nhàng, gật đầu, chớp mắt)": (
+        "A warm relatable host talking naturally to the camera, gentle hand movements, soft smile, "
+        "natural blinking and relaxed head sway, candid smartphone video feel"
+    ),
+    "Chốt đơn năng lượng cao (vẫy tay, chỉ xuống giỏ hàng)": (
+        "An energetic livestream host talking excitedly to the camera, lively hand gestures pointing gently downward "
+        "to encourage clicking the shopping cart, confident smile and natural eye contact"
+    ),
+}
+
+VOCAL_EQ_PRESETS = [
+    "TikTok Review (Sáng & Nổi bật)",
+    "Studio Podcast (Trầm ấm & Dày tiếng)",
+    "Kể chuyện (Mềm mại & Dễ nghe)",
+    "Nguyên bản (Không chỉnh EQ)",
+]
+
+FORMATS = {
+    "9:16 Dọc – TikTok/Reels/Shorts (720×1280)": (720, 1280),
+    "9:16 Dọc Full HD (1080×1920, dựng lâu hơn)": (1080, 1920),
+    "16:9 Ngang – YouTube (1280×720)": (1280, 720),
+}
+
+GEMINI_MODELS = [
+    "gemini-3.8-flash",
+    "gemini-3.5-flash-lite",
+    "gemini-3.5-flash",
+    "gemini-4-hydrogen",
+    "gemini-4-argon",
+]
+
+RETIRED_GEMINI_MODELS = {
+    "gemini-2.0-flash",
+    "gemini-2.0-flash-lite",
+    "gemini-2.5-flash",
+    "gemini-2.5-flash-lite",
+    "gemini-2.5-pro",
+}
+
+DEFAULT_SYSTEM_PROMPT = (
+    "Bạn là chuyên gia viết kịch bản TikTok Affiliate chốt đơn cao tại Việt Nam. "
+    "Viết theo văn phong nói chuyện tự nhiên, cuốn hút, câu ngắn dứt khoát (tối đa 14 từ/câu), "
+    "không dùng từ sáo rỗng hay emoji trong lời thoại. "
+    "Cấu trúc chặt chẽ: 3 giây đầu Hook gây tò mò -> Nỗi đau thực tế -> Demo điểm ăn tiền -> Deal hời -> Kêu gọi bấm giỏ hàng góc trái."
+)
+
+DEFAULT_SITE_CONFIG = {
+    "site_title": "🎬 AI Video & TikTok Affiliate Studio Pro",
+    "site_subtitle": "Kịch bản Gemini • Giọng thu âm & AI • MC Ảo cử động • Phụ đề Karaoke",
+    "announcement": "",
+    "maintenance_mode": False,
+    "allow_user_api_key": True,
+    "gemini_model": "gemini-3.8-flash",
+    "gemini_system_prompt": DEFAULT_SYSTEM_PROMPT,
+    "max_variants_guest": 3,
+    "max_script_chars": 1500,
+    "default_watermark": "",
+    "lock_watermark": False,
+    "brand_hashtags": "#giadinhsudo",
+    "blocked_hashtags": "#tiktokshop",
+    "defaults": {
+        "voice": "Hoài My – Review Tự Nhiên (Nữ)",
+        "speed_pct": 8,
+        "pitch_hz": 0,
+        "pause_sec": 0.22,
+        "eq_preset": "TikTok Review (Sáng & Nổi bật)",
+        "enable_sfx": True,
+        "sub_style": "Karaoke tô màu từ (CapCut)",
+        "sub_pos_preset": "Vùng an toàn TikTok (70%)",
+        "sub_y_ratio": 0.70,
+        "sub_align": "Giữa",
+        "sub_words": 5,
+        "sub_scale": 1.0,
+        "sub_uppercase": True,
+        "sub_text_color": "#FFFFFF",
+        "sub_highlight_color": "#FFE600",
+        "sub_stroke_color": "#000000",
+        "sub_stroke_width": 4,
+        "sub_box_bg": True,
+        "sub_box_color": "#000000",
+        "sub_box_opacity": 0.58,
+        "progress_bar": True,
+        "progress_color": "#FFE600",
+        "transition_style": "Zoom Punch (Giật nhẹ TikTok)",
+    },
+}
+
+
+def load_site_config() -> dict:
+    cfg = deepcopy(DEFAULT_SITE_CONFIG)
+    if SITE_CONFIG_FILE.exists():
+        try:
+            saved = json.loads(SITE_CONFIG_FILE.read_text(encoding="utf-8"))
+            for k, v in saved.items():
+                if k == "defaults" and isinstance(v, dict):
+                    cfg["defaults"].update(v)
+                else:
+                    cfg[k] = v
+        except Exception:
+            pass
+    if cfg.get("gemini_model") in RETIRED_GEMINI_MODELS:
+        cfg["gemini_model"] = "gemini-3.8-flash"
+    return cfg
+
+
+def save_site_config(cfg: dict) -> None:
+    SITE_CONFIG_FILE.write_text(
+        json.dumps(cfg, ensure_ascii=False, indent=2),
+        encoding="utf-8",
+    )
+
+
+def get_secret(key: str, default: str = "") -> str:
+    val = os.environ.get(key, "")
+    if val:
+        return val
+    try:
+        import streamlit as st
+        if key in st.secrets:
+            return str(st.secrets[key])
+    except Exception:
+        pass
+    return default
+
+
+def record_stat(event_key: str, count: int = 1) -> None:
+    stats = {"videos_generated": 0, "ai_scripts_generated": 0}
+    if STATS_FILE.exists():
+        try:
+            stats.update(json.loads(STATS_FILE.read_text(encoding="utf-8")))
+        except Exception:
+            pass
+    stats[event_key] = int(stats.get(event_key, 0)) + count
+    try:
+        STATS_FILE.write_text(json.dumps(stats, indent=2), encoding="utf-8")
+    except Exception:
+        pass
+
+
+def load_stats() -> dict:
+    stats = {"videos_generated": 0, "ai_scripts_generated": 0}
+    if STATS_FILE.exists():
+        try:
+            stats.update(json.loads(STATS_FILE.read_text(encoding="utf-8")))
+        except Exception:
+            pass
+    return stats--- core\preset_manager.py --- 
+import json
+from copy import deepcopy
+from pathlib import Path
+
+from .config import ROOT
+
+PRESETS_FILE = ROOT / "channel_presets.json"
+
+DEFAULT_PRESETS_DATA = {
+    "active_default_channel": "Gia Đình Sudo (Review Ấm Áp)",
+    "channels": {
+        "Gia Đình Sudo (Review Ấm Áp)": {
+            "brand_tags_w": "#giadinhsudo #review",
+            "blocked_tags_w": "#tiktokshop",
+            "eq_preset_w": "TikTok Review (Sáng & Nổi bật)",
+            "enable_sfx_w": True,
+            "enable_sub_w": True,
+            "sub_style_w": "Karaoke tô màu từ (CapCut)",
+            "sub_pos_preset_w": "Vùng an toàn TikTok (70%)",
+            "sub_y_ratio_w": 0.70,
+            "sub_align_w": "Giữa",
+            "sub_words_w": 5,
+            "sub_scale_w": 1.0,
+            "sub_stroke_width_w": 4,
+            "sub_uppercase_w": True,
+            "sub_text_color_w": "#FFFFFF",
+            "sub_highlight_color_w": "#FFE600",
+            "sub_stroke_color_w": "#000000",
+            "sub_box_bg_w": True,
+            "sub_box_color_w": "#000000",
+            "sub_box_opacity_w": 0.58,
+            "hook_duration_w": 4.0,
+            "hook_y_ratio_w": 0.11,
+            "hook_bg_color_w": "#FFD700",
+            "hook_fg_color_w": "#111111",
+            "hook_border_w": True,
+            "deal_position_w": "Góc trên phải",
+            "deal_bg_color_w": "#E5232D",
+            "deal_fg_color_w": "#FFFFFF",
+            "enable_cta_w": True,
+            "cta_text_val": "BẤM GIỎ HÀNG GÓC TRÁI!",
+            "cta_duration_w": 5.0,
+            "cta_color_w": "#FF2D55",
+            "cta_y_ratio_w": 0.80,
+            "cta_bounce_w": True,
+            "watermark_text_w": "@giadinhsudo",
+            "watermark_style_w": "Thẻ kính bo góc (Glass Tag)",
+            "watermark_position_w": "Góc trên trái",
+            "watermark_opacity_w": 0.75,
+            "watermark_scale_w": 1.0,
+            "watermark_color_w": "#FFFFFF",
+            "progress_bar_w": True,
+            "progress_position_w": "Trên cùng",
+            "progress_color_w": "#FFE600",
+        },
+        "Săn Deal FOMO (Đỏ – Vàng Nổi Bật)": {
+            "brand_tags_w": "#sandeal #giadinhsudo",
+            "blocked_tags_w": "#tiktokshop",
+            "eq_preset_w": "TikTok Review (Sáng & Nổi bật)",
+            "enable_sfx_w": True,
+            "enable_sub_w": True,
+            "sub_style_w": "Karaoke khung nền từ (Pop Box)",
+            "sub_pos_preset_w": "Vùng an toàn TikTok (70%)",
+            "sub_y_ratio_w": 0.68,
+            "sub_align_w": "Giữa",
+            "sub_words_w": 4,
+            "sub_scale_w": 1.05,
+            "sub_stroke_width_w": 4,
+            "sub_uppercase_w": True,
+            "sub_text_color_w": "#FFFFFF",
+            "sub_highlight_color_w": "#FFE600",
+            "sub_stroke_color_w": "#000000",
+            "sub_box_bg_w": True,
+            "sub_box_color_w": "#111111",
+            "sub_box_opacity_w": 0.65,
+            "hook_duration_w": 4.5,
+            "hook_y_ratio_w": 0.10,
+            "hook_bg_color_w": "#E5232D",
+            "hook_fg_color_w": "#FFFFFF",
+            "hook_border_w": True,
+            "deal_position_w": "Góc trên phải",
+            "deal_bg_color_w": "#FFCC00",
+            "deal_fg_color_w": "#111111",
+            "enable_cta_w": True,
+            "cta_text_val": "CHỐT DEAL NGAY KẺO HẾT!",
+            "cta_duration_w": 5.5,
+            "cta_color_w": "#E5232D",
+            "cta_y_ratio_w": 0.80,
+            "cta_bounce_w": True,
+            "watermark_text_w": "@giadinhsudo",
+            "watermark_style_w": "Chữ viền mờ",
+            "watermark_position_w": "Góc trên trái",
+            "watermark_opacity_w": 0.65,
+            "watermark_scale_w": 1.0,
+            "watermark_color_w": "#FFE600",
+            "progress_bar_w": True,
+            "progress_position_w": "Trên cùng",
+            "progress_color_w": "#FF2D55",
+        },
+        "Thời Trang Tối Giản (Trắng – Đen Sang)": {
+            "brand_tags_w": "#thoitrang #giadinhsudo",
+            "blocked_tags_w": "#tiktokshop",
+            "eq_preset_w": "Kể chuyện (Mềm mại & Dễ nghe)",
+            "enable_sfx_w": False,
+            "enable_sub_w": True,
+            "sub_style_w": "Karaoke tô màu từ (CapCut)",
+            "sub_pos_preset_w": "Vùng an toàn TikTok (70%)",
+            "sub_y_ratio_w": 0.72,
+            "sub_align_w": "Giữa",
+            "sub_words_w": 5,
+            "sub_scale_w": 0.95,
+            "sub_stroke_width_w": 3,
+            "sub_uppercase_w": False,
+            "sub_text_color_w": "#FFFFFF",
+            "sub_highlight_color_w": "#50FFB4",
+            "sub_stroke_color_w": "#000000",
+            "sub_box_bg_w": False,
+            "sub_box_color_w": "#000000",
+            "sub_box_opacity_w": 0.35,
+            "hook_duration_w": 3.5,
+            "hook_y_ratio_w": 0.12,
+            "hook_bg_color_w": "#FFFFFF",
+            "hook_fg_color_w": "#111111",
+            "hook_border_w": False,
+            "deal_position_w": "Góc trên phải",
+            "deal_bg_color_w": "#111111",
+            "deal_fg_color_w": "#FFFFFF",
+            "enable_cta_w": True,
+            "cta_text_val": "XEM MẪU TRONG GIỎ HÀNG",
+            "cta_duration_w": 4.5,
+            "cta_color_w": "#111111",
+            "cta_y_ratio_w": 0.80,
+            "cta_bounce_w": False,
+            "watermark_text_w": "@giadinhsudo",
+            "watermark_style_w": "Thẻ kính bo góc (Glass Tag)",
+            "watermark_position_w": "Góc trên trái",
+            "watermark_opacity_w": 0.70,
+            "watermark_scale_w": 0.95,
+            "watermark_color_w": "#FFFFFF",
+            "progress_bar_w": True,
+            "progress_position_w": "Dưới cùng",
+            "progress_color_w": "#FFFFFF",
+        },
+    },
+    "sections": {
+        "subtitle": {
+            "CapCut Vàng Nổi Bật": {
+                "enable_sub_w": True,
+                "sub_style_w": "Karaoke tô màu từ (CapCut)",
+                "sub_pos_preset_w": "Vùng an toàn TikTok (70%)",
+                "sub_y_ratio_w": 0.70,
+                "sub_align_w": "Giữa",
+                "sub_words_w": 5,
+                "sub_scale_w": 1.0,
+                "sub_stroke_width_w": 4,
+                "sub_uppercase_w": True,
+                "sub_text_color_w": "#FFFFFF",
+                "sub_highlight_color_w": "#FFE600",
+                "sub_stroke_color_w": "#000000",
+                "sub_box_bg_w": True,
+                "sub_box_color_w": "#000000",
+                "sub_box_opacity_w": 0.58,
+            },
+            "Pop Box Chữ Nhảy Nền Vàng": {
+                "enable_sub_w": True,
+                "sub_style_w": "Karaoke khung nền từ (Pop Box)",
+                "sub_pos_preset_w": "Chính giữa màn hình (50%)",
+                "sub_y_ratio_w": 0.50,
+                "sub_align_w": "Giữa",
+                "sub_words_w": 4,
+                "sub_scale_w": 1.05,
+                "sub_stroke_width_w": 4,
+                "sub_uppercase_w": True,
+                "sub_text_color_w": "#FFFFFF",
+                "sub_highlight_color_w": "#FFE600",
+                "sub_stroke_color_w": "#000000",
+                "sub_box_bg_w": True,
+                "sub_box_color_w": "#000000",
+                "sub_box_opacity_w": 0.55,
+            },
+        },
+        "conversion": {},
+        "hook": {
+            "Hook Vàng – Đen Cổ Điển": {
+                "hook_duration_w": 4.0,
+                "hook_y_ratio_w": 0.11,
+                "hook_bg_color_w": "#FFD700",
+                "hook_fg_color_w": "#111111",
+                "hook_border_w": True,
+            },
+            "Hook Đỏ – Trắng Cảnh Báo": {
+                "hook_duration_w": 4.5,
+                "hook_y_ratio_w": 0.10,
+                "hook_bg_color_w": "#E5232D",
+                "hook_fg_color_w": "#FFFFFF",
+                "hook_border_w": True,
+            },
+        },
+        "deal_cta": {
+            "Deal Đỏ + Giỏ Hàng Hồng Nhún": {
+                "deal_position_w": "Góc trên phải",
+                "deal_bg_color_w": "#E5232D",
+                "deal_fg_color_w": "#FFFFFF",
+                "enable_cta_w": True,
+                "cta_text_val": "BẤM GIỎ HÀNG GÓC TRÁI!",
+                "cta_duration_w": 5.0,
+                "cta_color_w": "#FF2D55",
+                "cta_y_ratio_w": 0.80,
+                "cta_bounce_w": True,
+            },
+        },
+        "watermark_bar": {
+            "Thẻ kính @giadinhsudo + Thanh Vàng": {
+                "watermark_text_w": "@giadinhsudo",
+                "watermark_style_w": "Thẻ kính bo góc (Glass Tag)",
+                "watermark_position_w": "Góc trên trái",
+                "watermark_opacity_w": 0.75,
+                "watermark_scale_w": 1.0,
+                "watermark_color_w": "#FFFFFF",
+                "progress_bar_w": True,
+                "progress_position_w": "Trên cùng",
+                "progress_color_w": "#FFE600",
+            },
+        },
+    },
+}
+
+
+def load_presets() -> dict:
+    data = deepcopy(DEFAULT_PRESETS_DATA)
+    if PRESETS_FILE.exists():
+        try:
+            saved = json.loads(PRESETS_FILE.read_text(encoding="utf-8"))
+            if isinstance(saved.get("channels"), dict):
+                data["channels"] = saved["channels"]
+            if isinstance(saved.get("sections"), dict):
+                for sec_key in data["sections"]:
+                    if isinstance(saved["sections"].get(sec_key), dict):
+                        data["sections"][sec_key] = saved["sections"][sec_key]
+            if "active_default_channel" in saved:
+                data["active_default_channel"] = str(saved.get("active_default_channel") or "")
+        except Exception:
+            pass
+    return data
+
+
+def save_presets(data: dict) -> None:
+    PRESETS_FILE.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+
+
+def save_channel_preset(name: str, payload: dict) -> dict:
+    clean_name = (name or "").strip()
+    if not clean_name:
+        raise ValueError("Hãy nhập tên cho Hồ sơ Kênh trước khi lưu.")
+    data = load_presets()
+    data["channels"][clean_name] = payload
+    save_presets(data)
+    return data
+
+
+def delete_channel_preset(name: str) -> dict:
+    data = load_presets()
+    data["channels"].pop(name, None)
+    if data.get("active_default_channel") == name:
+        data["active_default_channel"] = ""
+    save_presets(data)
+    return data
+
+
+def set_default_channel(name: str) -> dict:
+    data = load_presets()
+    data["active_default_channel"] = name if name in data["channels"] else ""
+    save_presets(data)
+    return data
+
+
+def save_section_preset(section: str, name: str, payload: dict) -> dict:
+    clean_name = (name or "").strip()
+    if not clean_name:
+        raise ValueError("Hãy nhập tên mẫu trước khi lưu.")
+    data = load_presets()
+    data.setdefault("sections", {}).setdefault(section, {})[clean_name] = payload
+    save_presets(data)
+    return data
+
+
+def delete_section_preset(section: str, name: str) -> dict:
+    data = load_presets()
+    data.setdefault("sections", {}).setdefault(section, {}).pop(name, None)
+    save_presets(data)
+    return data
+
+
+def export_presets_json(data: dict) -> str:
+    return json.dumps(data, ensure_ascii=False, indent=2)
+
+
+def import_presets_json(raw_text: str, merge: bool = True) -> dict:
+    incoming = json.loads(raw_text)
+    if not isinstance(incoming, dict):
+        raise ValueError("File JSON không đúng định dạng.")
+    data = load_presets() if merge else deepcopy(DEFAULT_PRESETS_DATA)
+    if not merge:
+        data["channels"] = {}
+        for k in data["sections"]:
+            data["sections"][k] = {}
+
+    if isinstance(incoming.get("channels"), dict):
+        data["channels"].update(incoming["channels"])
+    if isinstance(incoming.get("sections"), dict):
+        for sec_k, sec_v in incoming["sections"].items():
+            if isinstance(sec_v, dict):
+                data.setdefault("sections", {}).setdefault(sec_k, {}).update(sec_v)
+    if incoming.get("active_default_channel"):
+        data["active_default_channel"] = str(incoming["active_default_channel"])
+    save_presets(data)
+    return data--- core\script_gen.py --- 
+import re
+
+
+def clean_text(text: str) -> str:
+    """Loại bỏ ký tự điều khiển, emoji; giữ dấu câu chuẩn cho TTS."""
+    if not text:
+        return ""
+    text = re.sub(r"[\x00-\x1f\x7f]", " ", text)
+    text = re.sub(r"[^\w\s,.;:!?()\-%/'\"…đĐ]", " ", text, flags=re.UNICODE)
+    return re.sub(r"\s+", " ", text).strip()
+
+
+def split_sentences(text: str) -> list[str]:
+    """Tách câu theo dấu kết thúc câu, đồng thời chia nhỏ nếu câu quá dài."""
+    cleaned = clean_text(text)
+    if not cleaned:
+        return []
+    raw_parts = re.split(r"(?<=[.!?…])\s+", cleaned)
+    sentences: list[str] = []
+    for part in raw_parts:
+        part = part.strip()
+        if not part:
+            continue
+        if len(part) > 180 and ("," in part or ";" in part):
+            sub_parts = [s.strip() for s in re.split(r"(?<=[,;])\s+", part) if s.strip()]
+            buf = ""
+            for sp in sub_parts:
+                if len(buf) + len(sp) <= 140:
+                    buf = f"{buf} {sp}".strip()
+                else:
+                    if buf:
+                        sentences.append(buf)
+                    buf = sp
+            if buf:
+                sentences.append(buf)
+        else:
+            sentences.append(part)
+    return sentences
+
+
+def generate_affiliate_script(
+    product: str,
+    highlights: str = "",
+    deal_info: str = "",
+    style: str = "Review chân thật",
+) -> str:
+    """Tạo nhanh kịch bản TikTok Affiliate theo cấu trúc Hook -> Pain -> Demo -> CTA."""
+    prod = clean_text(product) or "món đồ này"
+    hl = clean_text(highlights)
+    deal = clean_text(deal_info)
+
+    hl_line = (
+        f"Điểm ăn tiền nhất là {hl}. "
+        if hl
+        else "Thiết kế gọn gàng, hoàn thiện chắc chắn và cực kỳ dễ dùng mỗi ngày. "
+    )
+    deal_line = (
+        f"Hiện tại đang có ưu đãi {deal}, giá hời hơn hẳn bình thường. "
+        if deal
+        else "Mức giá hôm nay đang được trợ giá cực tốt trong giỏ hàng. "
+    )
+
+    if style == "Săn deal FOMO":
+        return (
+            f"Dừng lại 3 giây nếu bạn đang tìm mua {prod}! "
+            f"Mình thật sự bất ngờ khi cầm trên tay em này. "
+            f"{hl_line}"
+            f"Dùng thực tế thấy tiết kiệm được khối thời gian và công sức. "
+            f"{deal_line}"
+            f"Số lượng ưu đãi không còn nhiều, bạn bấm ngay giỏ hàng góc trái màn hình để chốt trước khi hết mã nhé!"
+        )
+
+    if style == "Cảnh báo / Đừng mua vội":
+        return (
+            f"Khoan hãy mua {prod} nếu bạn chưa biết điều này! "
+            f"Rất nhiều người mua nhầm hàng kém chất lượng, dùng vài bữa đã hỏng. "
+            f"Còn với mẫu {prod} mình đang cầm trên tay, trải nghiệm khác hẳn hoàn toàn. "
+            f"{hl_line}"
+            f"{deal_line}"
+            f"Mình đã gắn sẵn link chính hãng ở giỏ hàng góc trái, bạn bấm vào xem đánh giá thực tế rồi hãy quyết định nhé!"
+        )
+
+    return (
+        f"Mình đã ước biết tới {prod} sớm hơn! "
+        f"Trước đây mỗi lần cần xử lý việc này đều cực kỳ bất tiện và mất thời gian. "
+        f"Từ lúc chuyển sang dùng em {prod} này thì mọi thứ nhẹ nhàng hơn hẳn. "
+        f"{hl_line}"
+        f"{deal_line}"
+        f"Ai đang cần thì bấm ngay vào giỏ hàng góc trái màn hình để tham khảo nha!"
+    )--- core\subtitle_engine.py --- 
+import importlib.util
+import math
+from pathlib import Path
+from typing import Optional
+
+import numpy as np
+from PIL import Image, ImageDraw, ImageFont
+
+from .config import ASSETS_FONTS_DIR
+
+
+def whisper_available() -> bool:
+    return importlib.util.find_spec("whisper") is not None
+
+
+def hex_to_rgba(hex_str: str, alpha: int = 255) -> tuple[int, int, int, int]:
+    h = (hex_str or "#FFFFFF").strip().lstrip("#")
+    if len(h) == 3:
+        h = "".join(c * 2 for c in h)
+    if len(h) != 6:
+        return (255, 255, 255, alpha)
+    return (int(h[0:2], 16), int(h[2:4], 16), int(h[4:6], 16), int(alpha))
+
+
+def list_fonts() -> dict[str, Path]:
+    fonts: dict[str, Path] = {}
+    for p in sorted(ASSETS_FONTS_DIR.glob("*")):
+        if p.suffix.lower() in (".ttf", ".otf"):
+            fonts[f"Custom: {p.stem}"] = p
+
+    candidates = [
+        ("Noto Sans Bold (Linux)", Path("/usr/share/fonts/truetype/noto/NotoSans-Bold.ttf")),
+        ("DejaVu Sans Bold (Linux)", Path("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf")),
+        ("Liberation Sans Bold (Linux)", Path("/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf")),
+        ("Segoe UI Bold (Windows)", Path(r"C:\Windows\Fonts\segoeuib.ttf")),
+        ("Arial Bold (Windows)", Path(r"C:\Windows\Fonts\arialbd.ttf")),
+        ("Tahoma Bold (Windows)", Path(r"C:\Windows\Fonts\tahomabd.ttf")),
+        ("Arial Regular (Windows)", Path(r"C:\Windows\Fonts\arial.ttf")),
+    ]
+    for label, p in candidates:
+        if p.exists():
+            fonts[label] = p
+    return fonts
+
+
+def _load_font(font_path: Optional[Path], size: int) -> ImageFont.FreeTypeFont:
+    if font_path and font_path.exists():
+        return ImageFont.truetype(str(font_path), size=max(12, int(size)))
+    return ImageFont.load_default()
+
+
+def build_cues_from_tts_segments(segments: list[dict], max_words: int = 5) -> list[dict]:
+    cues: list[dict] = []
+    for seg in segments:
+        words = seg.get("words") or []
+        if not words:
+            raw = seg["text"].split()
+            if not raw:
+                continue
+            s0, e0 = float(seg["start"]), float(seg["end"])
+            d = max(0.2, e0 - s0)
+            wts = [max(1, len(w)) for w in raw]
+            tot = sum(wts)
+            cur = s0
+            for w, wt in zip(raw, wts):
+                wd = d * (wt / tot)
+                words.append({"text": w, "start": cur, "end": cur + wd})
+                cur += wd
+
+        chunks: list[list[dict]] = []
+        for i in range(0, len(words), max_words):
+            chunks.append(words[i : i + max_words])
+
+        if len(chunks) >= 2 and len(chunks[-1]) <= 2:
+            merged = chunks[-2] + chunks[-1]
+            mid = len(merged) // 2
+            chunks[-2] = merged[:mid]
+            chunks[-1] = merged[mid:]
+
+        for ch in chunks:
+            if not ch:
+                continue
+            cues.append({
+                "text": " ".join(w["text"] for w in ch),
+                "start": float(ch[0]["start"]),
+                "end": float(ch[-1]["end"]),
+                "words": ch,
+            })
+    return cues
+
+
+def build_cues_from_whisper(audio_path: Path, model_size: str = "base", max_words: int = 5) -> list[dict]:
+    import whisper
+
+    model = whisper.load_model(model_size)
+    result = model.transcribe(str(audio_path), language="vi", word_timestamps=True, fp16=False)
+
+    segments = []
+    for seg in result.get("segments", []):
+        w_list = []
+        for w in seg.get("words") or []:
+            tok = (w.get("word") or "").strip()
+            if tok:
+                w_list.append({"text": tok, "start": float(w["start"]), "end": float(w["end"])})
+        segments.append({
+            "text": (seg.get("text") or "").strip(),
+            "start": float(seg["start"]),
+            "end": float(seg["end"]),
+            "words": w_list,
+        })
+    return build_cues_from_tts_segments(segments, max_words=max_words)
+
+
+def _wrap_text(draw: ImageDraw.ImageDraw, text: str, font: ImageFont.FreeTypeFont, max_width: int, stroke_w: int) -> list[str]:
+    words = text.split()
+    lines: list[str] = []
+    cur = ""
+    for w in words:
+        test = f"{cur} {w}".strip()
+        bb = draw.textbbox((0, 0), test, font=font, stroke_width=stroke_w)
+        if bb[2] - bb[0] <= max_width or not cur:
+            cur = test
+        else:
+            lines.append(cur)
+            cur = w
+    if cur:
+        lines.append(cur)
+    return lines
+
+
+def render_karaoke_subtitle_img(
+    words_list: list[str],
+    active_idx: int,
+    out_size: tuple[int, int],
+    font_path: Optional[Path],
+    style: dict,
+) -> Image.Image:
+    vw, _ = out_size
+    sub_style = style.get("sub_style", "Karaoke tô màu từ (CapCut)")
+    scale = float(style.get("sub_scale", 1.0))
+    uppercase = bool(style.get("sub_uppercase", True))
+    stroke_w = int(style.get("sub_stroke_width", 4))
+
+    text_rgba = hex_to_rgba(style.get("sub_text_color", "#FFFFFF"), 255)
+    hi_rgba = hex_to_rgba(style.get("sub_highlight_color", "#FFE600"), 255)
+    stroke_rgba = hex_to_rgba(style.get("sub_stroke_color", "#000000"), 255)
+    box_alpha = int(max(0.0, min(1.0, float(style.get("sub_box_opacity", 0.58)))) * 255)
+    box_rgba = hex_to_rgba(style.get("sub_box_color", "#000000"), box_alpha)
+    draw_box = bool(style.get("sub_box_bg", True)) and sub_style != "Tối giản không khung nền"
+
+    base_fs = max(18, int(vw * 0.056 * scale))
+    font = _load_font(font_path, base_fs)
+    eff_stroke = max(0, int(stroke_w * (vw / 720.0)))
+
+    display_words = [w.upper() if uppercase else w for w in words_list]
+    dummy = Image.new("RGBA", (vw, 300), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(dummy)
+    max_w = int(vw * 0.86)
+    space_w = max(8, int(base_fs * 0.28))
+
+    lines: list[list[tuple[int, str, int, int]]] = []
+    cur_line: list[tuple[int, str, int, int]] = []
+    cur_w = 0
+    for idx, tok in enumerate(display_words):
+        bb = draw.textbbox((0, 0), tok, font=font, stroke_width=eff_stroke)
+        tw, th = bb[2] - bb[0], bb[3] - bb[1]
+        add_w = tw if not cur_line else (space_w + tw)
+        if cur_line and cur_w + add_w > max_w:
+            lines.append(cur_line)
+            cur_line = [(idx, tok, tw, th)]
+            cur_w = tw
+        else:
+            cur_line.append((idx, tok, tw, th))
+            cur_w += add_w
+    if cur_line:
+        lines.append(cur_line)
+
+    line_gap = int(base_fs * 0.34)
+    line_heights = [max((item[3] for item in ln), default=base_fs) for ln in lines]
+    line_widths = [sum(item[2] for item in ln) + space_w * max(0, len(ln) - 1) for ln in lines]
+
+    pad_x = int(base_fs * 0.55)
+    pad_y = int(base_fs * 0.36)
+    cw = min(vw, max(line_widths, default=20) + pad_x * 2 + 16)
+    ch = sum(line_heights) + line_gap * max(0, len(lines) - 1) + pad_y * 2 + 16
+
+    img = Image.new("RGBA", (cw, ch), (0, 0, 0, 0))
+    d = ImageDraw.Draw(img)
+
+    if draw_box and box_alpha > 0:
+        d.rounded_rectangle([(4, 4), (cw - 4, ch - 4)], radius=max(10, base_fs // 3), fill=box_rgba)
+
+    align = style.get("sub_align", "Giữa")
+    y = pad_y + 4
+    for ln, lw, lh in zip(lines, line_widths, line_heights):
+        if align == "Trái":
+            x = pad_x + 4
+        elif align == "Phải":
+            x = cw - pad_x - lw - 4
+        else:
+            x = (cw - lw) // 2
+
+        for idx, tok, tw, th in ln:
+            is_active = (idx == active_idx) and ("Karaoke" in sub_style)
+            if is_active and "khung nền từ" in sub_style:
+                pill_pad_x = max(5, base_fs // 6)
+                pill_pad_y = max(3, base_fs // 9)
+                d.rounded_rectangle(
+                    [(x - pill_pad_x, y - pill_pad_y), (x + tw + pill_pad_x, y + lh + pill_pad_y)],
+                    radius=max(6, base_fs // 5),
+                    fill=hi_rgba,
+                )
+                d.text((x, y), tok, font=font, fill=(15, 15, 15, 255))
+            else:
+                fill_col = hi_rgba if is_active else text_rgba
+                d.text(
+                    (x, y),
+                    tok,
+                    font=font,
+                    fill=fill_col,
+                    stroke_width=eff_stroke,
+                    stroke_fill=stroke_rgba,
+                )
+            x += tw + space_w
+        y += lh + line_gap
+
+    return img
+
+
+def render_badge_img(
+    text: str,
+    out_size: tuple[int, int],
+    font_path: Optional[Path],
+    bg_hex: str,
+    fg_hex: str,
+    font_ratio: float = 0.052,
+    max_width_ratio: float = 0.84,
+    alpha: int = 238,
+    radius: int = 16,
+    border: bool = False,
+) -> Image.Image:
+    vw, _ = out_size
+    fs = max(16, int(vw * font_ratio))
+    font = _load_font(font_path, fs)
+    bg_col = hex_to_rgba(bg_hex, alpha)
+    fg_col = hex_to_rgba(fg_hex, 255)
+
+    dummy = Image.new("RGBA", (vw, 400), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(dummy)
+    lines = _wrap_text(draw, text.strip().upper(), font, int(vw * max_width_ratio), 0)
+
+    sizes = []
+    for ln in lines:
+        bb = draw.textbbox((0, 0), ln, font=font)
+        sizes.append((bb[2] - bb[0], bb[3] - bb[1]))
+
+    gap = int(fs * 0.28)
+    total_h = sum(h for _, h in sizes) + gap * max(0, len(lines) - 1)
+    max_w = max((w for w, _ in sizes), default=20)
+    pad_x, pad_y = int(fs * 0.65), int(fs * 0.42)
+
+    cw = min(int(vw * 0.94), max_w + pad_x * 2)
+    ch = total_h + pad_y * 2
+
+    img = Image.new("RGBA", (cw, ch), (0, 0, 0, 0))
+    d = ImageDraw.Draw(img)
+    outline_col = (255, 255, 255, 235) if border else None
+    bw = max(2, vw // 240) if border else 0
+    d.rounded_rectangle([(bw, bw), (cw - 1 - bw, ch - 1 - bw)], radius=radius, fill=bg_col, outline=outline_col, width=bw)
+
+    y = pad_y
+    for ln, (lw, lh) in zip(lines, sizes):
+        d.text(((cw - lw) // 2, y), ln, font=font, fill=fg_col)
+        y += lh + gap
+    return img
+
+
+def render_watermark_img(
+    text: str,
+    out_size: tuple[int, int],
+    font_path: Optional[Path],
+    opacity: float = 0.65,
+    scale: float = 1.0,
+    color_hex: str = "#FFFFFF",
+    wm_style: str = "Chữ viền mờ",
+) -> Image.Image:
+    vw, _ = out_size
+    fs = max(13, int(vw * 0.032 * scale))
+    font = _load_font(font_path, fs)
+    dummy = Image.new("RGBA", (vw, 150), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(dummy)
+    bb = draw.textbbox((0, 0), text, font=font, stroke_width=2)
+    tw, th = bb[2] - bb[0], bb[3] - bb[1]
+    a = int(max(0.1, min(1.0, opacity)) * 255)
+    fg = hex_to_rgba(color_hex, a)
+
+    if "Thẻ kính" in wm_style or "Glass" in wm_style:
+        px, py = int(fs * 0.65), int(fs * 0.38)
+        cw, ch = tw + px * 2 + 4, th + py * 2 + 4
+        img = Image.new("RGBA", (cw, ch), (0, 0, 0, 0))
+        d = ImageDraw.Draw(img)
+        d.rounded_rectangle(
+            [(2, 2), (cw - 2, ch - 2)],
+            radius=ch // 2,
+            fill=(0, 0, 0, int(a * 0.58)),
+            outline=(255, 255, 255, int(a * 0.45)),
+            width=max(1, vw // 420),
+        )
+        d.text((px + 2, py + 1), text, font=font, fill=fg)
+        return img
+
+    cw, ch = tw + 16, th + 14
+    img = Image.new("RGBA", (cw, ch), (0, 0, 0, 0))
+    d = ImageDraw.Draw(img)
+    d.text((8, 6), text, font=font, fill=fg, stroke_width=2, stroke_fill=(0, 0, 0, int(a * 0.8)))
+    return img
+
+
+def render_cta_cart_img(text: str, out_size: tuple[int, int], font_path: Optional[Path], bg_hex: str = "#FF2D55") -> Image.Image:
+    vw, _ = out_size
+    badge = render_badge_img(
+        f"🛒 {text}" if "🛒" not in text else text,
+        out_size,
+        font_path,
+        bg_hex=bg_hex,
+        fg_hex="#FFFFFF",
+        font_ratio=0.036,
+        max_width_ratio=0.58,
+        alpha=245,
+        radius=14,
+        border=True,
+    )
+    arrow_h = max(24, int(vw * 0.045))
+    cw, ch = badge.width, badge.height + arrow_h + 6
+    img = Image.new("RGBA", (cw, ch), (0, 0, 0, 0))
+    img.paste(badge, (0, 0), badge)
+    d = ImageDraw.Draw(img)
+    ax = min(cw // 3, int(vw * 0.14))
+    ay0 = badge.height + 2
+    ay1 = ch - 2
+    aw = max(14, int(vw * 0.028))
+    arrow_col = hex_to_rgba(bg_hex, 250)
+    d.polygon([(ax - aw, ay0), (ax + aw, ay0), (ax, ay1)], fill=arrow_col, outline=(255, 255, 255, 255))
+    return img
+
+
+class OverlayCompositor:
+    def __init__(
+        self,
+        cues: list[dict],
+        total_duration: float,
+        out_size: tuple[int, int],
+        font_path: Optional[Path],
+        config: dict,
+    ):
+        self.cues = cues or []
+        self.total_duration = max(0.1, float(total_duration))
+        self.out_size = out_size
+        self.font_path = font_path
+        self.cfg = config
+        self._sub_cache: dict[tuple[int, int], Image.Image] = {}
+
+        vw, vh = out_size
+
+        # 1. Hook banner
+        self.hook_img = None
+        self.hook_dur = float(config.get("hook_duration", 4.0))
+        self.hook_y = int(vh * float(config.get("hook_y_ratio", 0.11)))
+        if str(config.get("hook_text", "")).strip():
+            self.hook_img = render_badge_img(
+                config["hook_text"],
+                out_size,
+                font_path,
+                bg_hex=config.get("hook_bg_color", "#FFD700"),
+                fg_hex=config.get("hook_fg_color", "#111111"),
+                font_ratio=0.052,
+                max_width_ratio=0.84,
+                border=bool(config.get("hook_border", True)),
+            )
+
+        # 2. Deal badge
+        self.deal_img = None
+        self.deal_pos = (0, 0)
+        if str(config.get("deal_text", "")).strip():
+            self.deal_img = render_badge_img(
+                config["deal_text"],
+                out_size,
+                font_path,
+                bg_hex=config.get("deal_bg_color", "#E5232D"),
+                fg_hex=config.get("deal_fg_color", "#FFFFFF"),
+                font_ratio=0.036,
+                max_width_ratio=0.55,
+                radius=12,
+            )
+            pos_key = config.get("deal_position", "Góc trên phải")
+            dy = int(vh * 0.04)
+            if pos_key == "Góc trên trái":
+                self.deal_pos = (int(vw * 0.04), dy)
+            elif pos_key == "Giữa trên":
+                self.deal_pos = ((vw - self.deal_img.width) // 2, dy)
+            elif pos_key == "Góc dưới phải":
+                self.deal_pos = (vw - self.deal_img.width - int(vw * 0.04), int(vh * 0.80))
+            else:
+                self.deal_pos = (vw - self.deal_img.width - int(vw * 0.04), dy)
+
+        # 3. Watermark
+        self.wm_img = None
+        self.wm_pos = (0, 0)
+        if str(config.get("watermark_text", "")).strip():
+            self.wm_img = render_watermark_img(
+                config["watermark_text"].strip(),
+                out_size,
+                font_path,
+                opacity=float(config.get("watermark_opacity", 0.65)),
+                scale=float(config.get("watermark_scale", 1.0)),
+                color_hex=config.get("watermark_color", "#FFFFFF"),
+                wm_style=config.get("watermark_style", "Chữ viền mờ"),
+            )
+            wpos = config.get("watermark_position", "Góc trên trái")
+            if wpos == "Góc trên phải":
+                self.wm_pos = (vw - self.wm_img.width - int(vw * 0.04), int(vh * 0.04))
+            elif wpos == "Giữa mờ":
+                self.wm_pos = ((vw - self.wm_img.width) // 2, (vh - self.wm_img.height) // 2)
+            elif wpos == "Góc dưới phải":
+                self.wm_pos = (vw - self.wm_img.width - int(vw * 0.04), int(vh * 0.90))
+            else:
+                self.wm_pos = (int(vw * 0.04), int(vh * 0.04))
+
+        # 4. CTA Cart
+        self.cta_img = None
+        self.cta_start = self.total_duration
+        self.cta_y_ratio = float(config.get("cta_y_ratio", 0.80))
+        self.cta_bounce = bool(config.get("cta_bounce", True))
+        if config.get("enable_cta", False) and str(config.get("cta_text", "")).strip():
+            cta_dur = min(float(config.get("cta_duration", 5.0)), self.total_duration * 0.6)
+            self.cta_start = max(0.0, self.total_duration - cta_dur)
+            self.cta_img = render_cta_cart_img(
+                config["cta_text"].strip(),
+                out_size,
+                font_path,
+                bg_hex=config.get("cta_color", "#FF2D55"),
+            )
+
+        # 5. Progress bar
+        self.progress_bar = bool(config.get("progress_bar", True))
+        self.progress_rgb = np.array(hex_to_rgba(config.get("progress_color", "#FFE600"))[:3], dtype=np.uint8)
+        self.progress_pos = config.get("progress_position", "Trên cùng")
+
+    def _find_active_sub(self, t: float) -> Optional[Image.Image]:
+        for idx, cue in enumerate(self.cues):
+            if cue["start"] <= t <= cue["end"]:
+                words = cue.get("words") or []
+                active_w = -1
+                for wi, w in enumerate(words):
+                    if w["start"] <= t <= w["end"]:
+                        active_w = wi
+                        break
+                if active_w == -1 and words:
+                    for wi, w in enumerate(words):
+                        if t >= w["start"]:
+                            active_w = wi
+                key = (idx, active_w)
+                if key not in self._sub_cache:
+                    w_texts = [w["text"] for w in words] if words else cue["text"].split()
+                    self._sub_cache[key] = render_karaoke_subtitle_img(
+                        w_texts, active_w, self.out_size, self.font_path, self.cfg
+                    )
+                return self._sub_cache[key]
+        return None
+
+    def apply(self, frame: np.ndarray, t: float) -> np.ndarray:
+        vw, vh = self.out_size
+        base = Image.fromarray(frame)
+
+        if self.wm_img is not None:
+            base.paste(self.wm_img, self.wm_pos, self.wm_img)
+
+        if self.deal_img is not None:
+            base.paste(self.deal_img, self.deal_pos, self.deal_img)
+
+        if self.hook_img is not None and t <= self.hook_dur:
+            hx = (vw - self.hook_img.width) // 2
+            base.paste(self.hook_img, (hx, self.hook_y), self.hook_img)
+
+        sub_img = self._find_active_sub(t)
+        if sub_img is not None:
+            align = self.cfg.get("sub_align", "Giữa")
+            if align == "Trái":
+                sx = int(vw * 0.05)
+            elif align == "Phải":
+                sx = max(0, vw - sub_img.width - int(vw * 0.05))
+            else:
+                sx = (vw - sub_img.width) // 2
+            sy = min(max(0, int(vh * float(self.cfg.get("sub_y_ratio", 0.70)))), vh - sub_img.height)
+            base.paste(sub_img, (sx, sy), sub_img)
+
+        if self.cta_img is not None and t >= self.cta_start:
+            bounce = int(math.sin((t - self.cta_start) * 7.5) * (vh * 0.008)) if self.cta_bounce else 0
+            cx = int(vw * 0.04)
+            cy = min(vh - self.cta_img.height - 6, int(vh * self.cta_y_ratio) + bounce)
+            base.paste(self.cta_img, (cx, max(0, cy)), self.cta_img)
+
+        arr = np.asarray(base, dtype=np.uint8).copy()
+
+        if self.progress_bar:
+            bar_h = max(6, int(vh * 0.007))
+            bar_w = int(vw * min(1.0, max(0.0, t / self.total_duration)))
+            if bar_w > 0:
+                if self.progress_pos == "Dưới cùng":
+                    arr[vh - bar_h : vh, 0:bar_w] = self.progress_rgb
+                else:
+                    arr[0:bar_h, 0:bar_w] = self.progress_rgb
+
+        return arr
+
+
+def render_layout_preview(
+    out_size: tuple[int, int],
+    font_path: Optional[Path],
+    config: dict,
+    show_safe_zones: bool = True,
+) -> Image.Image:
+    scale = 360.0 / out_size[0]
+    pw, ph = 360, max(200, int(out_size[1] * scale))
+
+    y_grad = np.linspace(28, 64, ph, dtype=np.uint8)[:, None]
+    bg_arr = np.zeros((ph, pw, 3), dtype=np.uint8)
+    bg_arr[:, :, 0] = y_grad
+    bg_arr[:, :, 1] = np.clip(y_grad + 8, 0, 255)
+    bg_arr[:, :, 2] = np.clip(y_grad + 22, 0, 255)
+
+    sample_cues = [{
+        "text": "ĐIỂM ĂN TIỀN NHẤT LÀ ĐÂY",
+        "start": 0.0,
+        "end": 10.0,
+        "words": [
+            {"text": "ĐIỂM", "start": 0.0, "end": 1.0},
+            {"text": "ĂN", "start": 1.0, "end": 2.0},
+            {"text": "TIỀN", "start": 2.0, "end": 3.0},
+            {"text": "NHẤT", "start": 3.0, "end": 4.0},
+            {"text": "LÀ", "start": 4.0, "end": 5.0},
+            {"text": "ĐÂY", "start": 5.0, "end": 10.0},
+        ],
+    }] if config.get("enable_sub", True) else []
+
+    preview_cfg = dict(config)
+    preview_cfg["hook_duration"] = 10.0
+    preview_cfg["cta_duration"] = 10.0
+    if not str(preview_cfg.get("hook_text", "")).strip():
+        preview_cfg["hook_text"] = "MẪU HOOK 3 GIÂY ĐẦU VIDEO"
+    if not str(preview_cfg.get("deal_text", "")).strip():
+        preview_cfg["deal_text"] = "GIẢM 45% • 99K"
+
+    comp = OverlayCompositor(sample_cues, total_duration=10.0, out_size=(pw, ph), font_path=font_path, config=preview_cfg)
+    out_arr = comp.apply(bg_arr, t=2.5)
+    img = Image.fromarray(out_arr).convert("RGBA")
+
+    if show_safe_zones and out_size[1] > out_size[0]:
+        ov = Image.new("RGBA", (pw, ph), (0, 0, 0, 0))
+        d = ImageDraw.Draw(ov)
+        d.rectangle([(int(pw * 0.84), int(ph * 0.48)), (pw - 4, int(ph * 0.88))], outline=(255, 100, 100, 150), width=1)
+        d.rectangle([(4, int(ph * 0.86)), (pw - 4, ph - 4)], fill=(255, 80, 80, 40), outline=(255, 100, 100, 160), width=1)
+        img = Image.alpha_composite(img, ov)
+
+    return img.convert("RGB")--- core\tryon_engine.py --- 
+import base64
+import io
+import os
+from typing import Optional
+
+import requests
+from PIL import Image
+
+FALLBACK_IMAGE_MODELS = [
+    "gemini-2.5-flash-image",
+    "gemini-2.5-flash-image-preview",
+    "gemini-3.1-flash-image-preview",
+    "gemini-3-pro-image-preview",
+]
+
+SCENE_PRESETS = {
+    "Giữ nền gốc (Studio gọn sạch)": "Keep the same clean neutral studio background and soft even lighting as image 1.",
+    "Quán cà phê sáng đẹp": "Place the woman in a bright, aesthetic modern Vietnamese cafe with soft natural window light and gently blurred background.",
+    "Phòng ngủ tối giản (Reels bán hàng)": "Place the woman in a cozy, bright minimalist bedroom with warm natural daylight, full-length mirror aesthetic, realistic smartphone photo look.",
+    "Ngoài phố / Công viên nắng nhẹ": "Place the woman outdoors on a clean sunlit city sidewalk with soft bokeh background and natural daylight.",
+    "Showroom thời trang sang trọng": "Place the woman in a bright luxury fashion boutique with soft warm studio lighting and clean blurred racks behind her.",
+}
+
+FRAMING_PRESETS = {
+    "Bán thân / 3/4 người (Chuẩn nhất cho MC Ảo & Hát nhép)": "Medium 3/4 shot from mid-thigh up, clearly showing her face, upper body, outfit details, and both arms relaxed naturally.",
+    "Toàn thân (Chuẩn cho Video Nhảy / Dáng đồ)": "Full-body shot from head to toe, standing naturally facing the camera, showing the complete outfit and footwear.",
+}
+
+
+def resolve_gemini_api_key(st_module=None) -> str:
+    env_names = ("GEMINI_API_KEY", "GOOGLE_API_KEY", "GEMINI_KEY")
+    for name in env_names:
+        val = (os.environ.get(name) or "").strip()
+        if val:
+            return val
+
+    if st_module is not None:
+        for k in ("gemini_api_key", "GEMINI_API_KEY", "api_key", "google_api_key"):
+            val = str(st_module.session_state.get(k, "") or "").strip()
+            if val.startswith("AIza"):
+                return val
+        try:
+            for name in env_names:
+                if name in st_module.secrets and str(st_module.secrets[name]).strip():
+                    return str(st_module.secrets[name]).strip()
+        except Exception:
+            pass
+
+    try:
+        from . import config as cfg
+        for attr in ("GEMINI_API_KEY", "GOOGLE_API_KEY", "API_KEY"):
+            val = str(getattr(cfg, attr, "") or "").strip()
+            if val:
+                return val
+    except Exception:
+        pass
+
+    return ""
+
+
+def _discover_image_models(api_key: str) -> list[str]:
+    """Tự động gọi ListModels để lấy đúng các model hỗ trợ tạo ảnh trên API Key hiện tại."""
+    found: list[str] = []
+    try:
+        r = requests.get(
+            "https://generativelanguage.googleapis.com/v1beta/models",
+            headers={"x-goog-api-key": api_key},
+            params={"pageSize": 100},
+            timeout=15,
+        )
+        if r.status_code == 200:
+            for m in r.json().get("models", []):
+                name = str(m.get("name", "")).replace("models/", "")
+                methods = m.get("supportedGenerationMethods", []) or []
+                if "generateContent" in methods and "image" in name.lower():
+                    found.append(name)
+    except Exception:
+        pass
+
+    # Ưu tiên các model mới và ổn định lên đầu
+    ordered: list[str] = []
+    for m in FALLBACK_IMAGE_MODELS + found:
+        if m not in ordered:
+            if not found or m in found:
+                ordered.append(m)
+    return ordered or FALLBACK_IMAGE_MODELS
+
+
+def _image_bytes_to_b64_jpeg(raw_bytes: bytes, max_side: int = 1280) -> str:
+    img = Image.open(io.BytesIO(raw_bytes)).convert("RGB")
+    img.thumbnail((max_side, max_side), Image.Resampling.LANCZOS)
+    buf = io.BytesIO()
+    img.save(buf, format="JPEG", quality=92)
+    return base64.b64encode(buf.getvalue()).decode("ascii")
+
+
+def _extract_image_bytes(resp_json: dict) -> Optional[bytes]:
+    for cand in resp_json.get("candidates", []):
+        content = cand.get("content") or {}
+        for part in content.get("parts", []):
+            inline = part.get("inlineData") or part.get("inline_data")
+            if isinstance(inline, dict) and inline.get("data"):
+                return base64.b64decode(inline["data"])
+    return None
+
+
+def generate_virtual_tryon(
+    model_bytes: bytes,
+    garment_bytes: bytes,
+    api_key: str,
+    scene_label: str = "Quán cà phê sáng đẹp",
+    framing_label: str = "Bán thân / 3/4 người (Chuẩn nhất cho MC Ảo & Hát nhép)",
+    extra_note: str = "",
+    aspect_ratio: str = "9:16",
+) -> tuple[bytes, str]:
+    key = (api_key or "").strip()
+    if not key:
+        raise RuntimeError("Chưa tìm thấy Gemini API Key. Hãy nhập key vào ô Cấu hình hoặc Streamlit Secrets.")
+
+    b64_model = _image_bytes_to_b64_jpeg(model_bytes)
+    b64_garment = _image_bytes_to_b64_jpeg(garment_bytes)
+
+    scene_prompt = SCENE_PRESETS.get(scene_label, SCENE_PRESETS["Quán cà phê sáng đẹp"])
+    framing_prompt = FRAMING_PRESETS.get(framing_label, list(FRAMING_PRESETS.values())[0])
+    extra = f" Additional styling note: {extra_note.strip()}." if (extra_note or "").strip() else ""
+
+    prompt = (
+        "Virtual try-on fashion photography. "
+        "Image 1 is the reference model. Preserve 100% of the woman's exact facial identity, facial features, "
+        "skin tone, hairstyle, hair color, expression, and body proportions from image 1. "
+        "Image 2 is the target outfit/garment. Dress the woman from image 1 in the exact clothing shown in image 2, "
+        "faithfully preserving the garment's color, fabric texture, pattern, cut, and fit. "
+        f"{framing_prompt} {scene_prompt} "
+        "Photorealistic, natural skin texture, sharp focus, authentic smartphone/DSLR photography, no text, no watermark."
+        f"{extra}"
+    )
+
+    models_to_try = _discover_image_models(key)
+    errors: list[str] = []
+    headers = {"x-goog-api-key": key, "Content-Type": "application/json"}
+
+    for model_name in models_to_try:
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent"
+        for use_img_cfg in (True, False):
+            gen_cfg = {"responseModalities": ["IMAGE", "TEXT"]}
+            if use_img_cfg:
+                gen_cfg["imageConfig"] = {"aspectRatio": aspect_ratio}
+
+            payload = {
+                "contents": [
+                    {
+                        "role": "user",
+                        "parts": [
+                            {"inlineData": {"mimeType": "image/jpeg", "data": b64_model}},
+                            {"inlineData": {"mimeType": "image/jpeg", "data": b64_garment}},
+                            {"text": prompt},
+                        ],
+                    }
+                ],
+                "generationConfig": gen_cfg,
+            }
+
+            try:
+                resp = requests.post(url, headers=headers, json=payload, timeout=120)
+            except Exception as e:
+                errors.append(f"{model_name}: lỗi mạng ({e})")
+                break
+
+            if resp.status_code == 200:
+                img_out = _extract_image_bytes(resp.json())
+                if img_out:
+                    return img_out, model_name
+                errors.append(f"{model_name}: trả về 200 nhưng không có ảnh (có thể bị bộ lọc an toàn chặn).")
+                break
+
+            err_msg = resp.text[:260].replace("\n", " ")
+            if resp.status_code == 400 and use_img_cfg and "imageConfig" in err_msg:
+                continue
+            errors.append(f"{model_name} (HTTP {resp.status_code}): {err_msg}")
+            break
+
+    raise RuntimeError("Không tạo được ảnh thử đồ:\n- " + "\n- ".join(errors))--- core\tts_engine.py --- 
+import asyncio
+from pathlib import Path
+import edge_tts
+
+VOICES = {
+    "Nữ miền Nam (Hoài My - tự nhiên)": "vi-VN-HoaiMyNeural",
+    "Nam miền Bắc (Nam Minh - rõ ràng)": "vi-VN-NamMinhNeural",
+    "Nữ tiếng Anh (Jenny - tự nhiên)": "en-US-JennyNeural",
+    "Nam tiếng Anh (Guy - rõ ràng)": "en-US-GuyNeural",
+}
+
+
+async def _synth_async(text: str, voice_id: str, out_path: Path, rate: str = "+0%") -> None:
+    communicate = edge_tts.Communicate(text=text, voice=voice_id, rate=rate)
+    await communicate.save(str(out_path))
+
+
+def text_to_speech_mp3(
+    text: str,
+    voice_label: str = "Nữ miền Nam (Hoài My - tự nhiên)",
+    rate: str = "+0%",
+    out_dir: str = "tmp_audio",
+) -> bytes:
+    clean_text = (text or "").strip()
+    if not clean_text:
+        raise ValueError("Vui lòng nhập nội dung chữ trước khi tạo giọng đọc.")
+
+    voice_id = VOICES.get(voice_label, "vi-VN-HoaiMyNeural")
+    target_dir = Path(out_dir)
+    target_dir.mkdir(parents=True, exist_ok=True)
+    out_file = target_dir / "mc_script_voice.mp3"
+
+    asyncio.run(_synth_async(clean_text, voice_id, out_file, rate=rate))
+    return out_file.read_bytes()--- core\video_engine.py --- 
+import random
+import re
+from pathlib import Path
+from typing import Optional
+
+import numpy as np
+from moviepy import AudioFileClip, VideoClip, VideoFileClip, concatenate_videoclips, vfx
+from PIL import Image, ImageDraw, ImageFilter
+
+
+def natural_key(path: Path):
+    return [int(t) if t.isdigit() else t.lower() for t in re.split(r"(\d+)", path.name)]
+
+
+def list_media(directory: Path, exts: tuple[str, ...]) -> list[Path]:
+    if not directory.exists():
+        return []
+    return sorted([p for p in directory.iterdir() if p.is_file() and p.suffix.lower() in exts], key=natural_key)
+
+
+MOTIONS = [
+    ((1.00, 0.50, 0.50), (1.18, 0.50, 0.50)),
+    ((1.18, 0.50, 0.50), (1.00, 0.50, 0.50)),
+    ((1.15, 0.38, 0.50), (1.15, 0.62, 0.50)),
+    ((1.15, 0.62, 0.50), (1.15, 0.38, 0.50)),
+    ((1.00, 0.50, 0.50), (1.18, 0.40, 0.42)),
+    ((1.00, 0.50, 0.50), (1.18, 0.60, 0.58)),
+    ((1.15, 0.50, 0.62), (1.15, 0.50, 0.38)),
+    ((1.15, 0.50, 0.38), (1.15, 0.50, 0.62)),
+]
+
+
+def _ease(t: float) -> float:
+    return t * t * (3.0 - 2.0 * t)
+
+
+def _make_base_image(path: Path, out_size: tuple[int, int], reframe_mode: str = "blur") -> Image.Image:
+    img = Image.open(path).convert("RGB")
+    base_size = (int(out_size[0] * 1.35), int(out_size[1] * 1.35))
+    bw, bh = base_size
+    scale_cover = max(bw / img.width, bh / img.height)
+
+    if reframe_mode == "crop":
+        resized = img.resize((int(img.width * scale_cover) + 1, int(img.height * scale_cover) + 1), Image.Resampling.LANCZOS)
+        left, top = (resized.width - bw) // 2, (resized.height - bh) // 2
+        return resized.crop((left, top, left + bw, top + bh))
+
+    bg = img.resize((int(img.width * scale_cover) + 1, int(img.height * scale_cover) + 1), Image.Resampling.BILINEAR)
+    left, top = (bg.width - bw) // 2, (bg.height - bh) // 2
+    bg = bg.crop((left, top, left + bw, top + bh)).filter(ImageFilter.GaussianBlur(22))
+    bg = Image.eval(bg, lambda v: int(v * 0.55))
+
+    fg = img.copy()
+    fg.thumbnail(base_size, Image.Resampling.LANCZOS)
+    bg.paste(fg, ((bw - fg.width) // 2, (bh - fg.height) // 2))
+    return bg
+
+
+def _motion_clip(base: Image.Image, duration: float, motion, out_size: tuple[int, int]) -> VideoClip:
+    (z0, x0, y0), (z1, x1, y1) = motion
+    bw, bh = base.size
+
+    def frame(t: float) -> np.ndarray:
+        k = _ease(min(max(t / max(duration, 1e-4), 0.0), 1.0))
+        z = z0 + (z1 - z0) * k
+        cx = (x0 + (x1 - x0) * k) * bw
+        cy = (y0 + (y1 - y0) * k) * bh
+        w, h = bw / z, bh / z
+        left = min(max(cx - w / 2.0, 0.0), bw - w)
+        top = min(max(cy - h / 2.0, 0.0), bh - h)
+        return np.asarray(base.resize(out_size, Image.Resampling.BILINEAR, box=(left, top, left + w, top + h)), dtype=np.uint8)
+
+    return VideoClip(frame_function=frame, duration=duration)
+
+
+def build_slideshow_track(
+    images: list[Path], target_duration: float, out_size: tuple[int, int],
+    fade: float = 0.4, reframe_mode: str = "blur", shuffle_order: bool = False,
+) -> VideoClip:
+    imgs = list(images)
+    if shuffle_order:
+        random.shuffle(imgs)
+    n = len(imgs)
+    eff_fade = fade if n > 1 else 0.0
+    per_image = (target_duration + eff_fade * (n - 1)) / n
+    if eff_fade >= per_image * 0.45:
+        eff_fade = per_image * 0.35
+        per_image = (target_duration + eff_fade * (n - 1)) / n
+    offset = random.randint(0, len(MOTIONS) - 1) if shuffle_order else 0
+    clips = []
+    for i, p in enumerate(imgs):
+        c = _motion_clip(_make_base_image(p, out_size, reframe_mode), per_image, MOTIONS[(i + offset) % len(MOTIONS)], out_size)
+        if i > 0 and eff_fade > 0:
+            c = c.with_effects([vfx.CrossFadeIn(eff_fade)])
+        clips.append(c)
+    return concatenate_videoclips(clips, method="compose", padding=-eff_fade if eff_fade else 0)
+
+
+def _process_video_frame(
+    frame: np.ndarray, out_size: tuple[int, int], reframe_mode: str,
+    flip_h: bool, zoom: float, alpha_contrast: float, beta_bright: float, flash_strength: float = 0.0,
+) -> np.ndarray:
+    if frame.ndim == 3 and frame.shape[2] == 4:
+        frame = frame[:, :, :3]
+    if flip_h:
+        frame = frame[:, ::-1, :]
+    if alpha_contrast != 1.0 or beta_bright != 0.0:
+        frame = np.clip(frame.astype(np.float32) * alpha_contrast + beta_bright, 0, 255).astype(np.uint8)
+    img = Image.fromarray(frame)
+    ow, oh = out_size
+    iw, ih = img.size
+
+    if reframe_mode == "blur":
+        scale_bg = max(ow / iw, oh / ih) * zoom
+        bg = img.resize((int(iw * scale_bg) + 1, int(ih * scale_bg) + 1), Image.Resampling.BILINEAR)
+        l_bg, t_bg = (bg.width - ow) // 2, (bg.height - oh) // 2
+        bg = bg.crop((l_bg, t_bg, l_bg + ow, t_bg + oh)).filter(ImageFilter.GaussianBlur(18))
+        bg = Image.eval(bg, lambda v: int(v * 0.55))
+        fg_scale = min(ow / iw, oh / ih) * zoom
+        fg = img.resize((int(iw * fg_scale), int(ih * fg_scale)), Image.Resampling.BILINEAR)
+        if fg.width > ow or fg.height > oh:
+            lf, tf = max(0, (fg.width - ow) // 2), max(0, (fg.height - oh) // 2)
+            fg = fg.crop((lf, tf, min(fg.width, lf + ow), min(fg.height, tf + oh)))
+        bg.paste(fg, ((ow - fg.width) // 2, (oh - fg.height) // 2))
+        out = np.asarray(bg, dtype=np.uint8)
+    else:
+        scale = max(ow / iw, oh / ih) * zoom
+        resized = img.resize((int(iw * scale) + 1, int(ih * scale) + 1), Image.Resampling.BILINEAR)
+        left, top = (resized.width - ow) // 2, (resized.height - oh) // 2
+        out = np.asarray(resized.crop((left, top, left + ow, top + oh)), dtype=np.uint8)
+
+    if flash_strength > 0.01:
+        out = np.clip(out.astype(np.float32) * (1.0 - flash_strength) + 255.0 * flash_strength, 0, 255).astype(np.uint8)
+    return out
+
+
+def build_avatar_fullscreen_track(
+    avatar_mp4: Path, target_duration: float, out_size: tuple[int, int], reframe_mode: str = "crop",
+) -> tuple[VideoClip, list[VideoFileClip]]:
+    src = VideoFileClip(str(avatar_mp4))
+    max_t = max(0.05, src.duration - 0.06)
+
+    def _fn(t: float) -> np.ndarray:
+        t_src = min(t, max_t) if t <= max_t else (t % max_t)
+        return _process_video_frame(src.get_frame(t_src), out_size, reframe_mode, False, 1.0, 1.0, 0.0)
+
+    return VideoClip(frame_function=_fn, duration=target_duration), [src]
+
+
+def build_avatar_pip_track(
+    base_track: VideoClip, avatar_mp4: Path, target_duration: float, out_size: tuple[int, int],
+    pip_position: str = "Góc dưới phải", pip_width_ratio: float = 0.34,
+) -> tuple[VideoClip, list[VideoFileClip]]:
+    av = VideoFileClip(str(avatar_mp4))
+    av_max = max(0.05, av.duration - 0.06)
+    vw, vh = out_size
+    pw = int(vw * pip_width_ratio)
+    ph = int(pw * 1.32)
+    radius = max(14, pw // 10)
+    border = 4
+
+    mask = Image.new("L", (pw, ph), 0)
+    ImageDraw.Draw(mask).rounded_rectangle([(0, 0), (pw - 1, ph - 1)], radius=radius, fill=255)
+    frame_bg = Image.new("RGBA", (pw + border * 2, ph + border * 2), (0, 0, 0, 0))
+    ImageDraw.Draw(frame_bg).rounded_rectangle(
+        [(0, 0), (pw + border * 2 - 1, ph + border * 2 - 1)], radius=radius + border, fill=(255, 255, 255, 235),
+    )
+
+    margin_x = int(vw * 0.035)
+    if pip_position == "Góc trên trái":
+        px, py = margin_x, int(vh * 0.14)
+    elif pip_position == "Góc trên phải":
+        px, py = vw - frame_bg.width - margin_x, int(vh * 0.14)
+    elif pip_position == "Góc dưới trái":
+        px, py = margin_x, int(vh * 0.54)
+    else:
+        px, py = vw - frame_bg.width - margin_x, int(vh * 0.52)
+
+    base_max = max(0.05, base_track.duration - 0.04)
+
+    def _fn(t: float) -> np.ndarray:
+        bg_arr = base_track.get_frame(min(t, base_max))
+        if t > av.duration + 0.05:
+            return bg_arr
+        canvas = Image.fromarray(bg_arr)
+        av_img = Image.fromarray(_process_video_frame(av.get_frame(min(t, av_max)), (pw, ph), "crop", False, 1.0, 1.0, 0.0))
+        box = frame_bg.copy()
+        box.paste(av_img, (border, border), mask)
+        canvas.paste(box, (px, py), box)
+        return np.asarray(canvas, dtype=np.uint8)
+
+    return VideoClip(frame_function=_fn, duration=target_duration), [av]
+
+
+def build_remix_track(
+    video_files: list[Path], target_duration: float, out_size: tuple[int, int],
+    clip_min: float = 1.5, clip_max: float = 2.8, fade: float = 0.2,
+    reframe_mode: str = "crop", anti_dup: Optional[dict] = None,
+    hook_video: Optional[Path] = None, hook_clip_dur: float = 3.5,
+    transition_style: str = "Zoom Punch (Giật nhẹ TikTok)",
+) -> tuple[VideoClip, list[VideoFileClip]]:
+    cfg = anti_dup or {}
+    allow_flip = bool(cfg.get("flip", False))
+    allow_zoom = bool(cfg.get("zoom", True))
+    allow_speed = bool(cfg.get("speed", True))
+    allow_color = bool(cfg.get("color", True))
+
+    sources: list[VideoFileClip] = []
+    hook_source: Optional[VideoFileClip] = None
+    if hook_video is not None and hook_video.exists():
+        try:
+            hc = VideoFileClip(str(hook_video))
+            if hc.duration and hc.duration >= 0.6:
+                hook_source = hc
+            else:
+                hc.close()
+        except Exception:
+            hook_source = None
+
+    for vf in video_files:
+        try:
+            c = VideoFileClip(str(vf))
+            if c.duration and c.duration >= 0.6:
+                sources.append(c)
+            else:
+                c.close()
+        except Exception:
+            continue
+
+    if not sources and hook_source is None:
+        raise RuntimeError("Không đọc được video nguồn hợp lệ nào.")
+    if not sources and hook_source is not None:
+        sources = [hook_source]
+
+    var_flip = allow_flip and random.choice([True, False])
+    var_alpha = round(random.uniform(0.96, 1.06), 3) if allow_color else 1.0
+    var_beta = round(random.uniform(-6.0, 6.0), 1) if allow_color else 0.0
+
+    use_crossfade = ("CrossFade" in transition_style or "Mờ dần" in transition_style) and fade > 0
+    use_zoom_punch = "Zoom Punch" in transition_style
+    use_flash = "Flash" in transition_style
+
+    segments_plan = []
+    acc_dur = 0.0
+    if hook_source is not None:
+        h_dur = min(hook_clip_dur, target_duration, max(0.5, hook_source.duration - 0.06))
+        segments_plan.append((hook_source, 0.0, h_dur, 1.0, 1.0))
+        acc_dur += h_dur
+
+    last_src_idx = -1
+    while acc_dur < target_duration:
+        idxs = list(range(len(sources)))
+        if len(sources) > 1 and last_src_idx in idxs:
+            idxs.remove(last_src_idx)
+        src_idx = random.choice(idxs)
+        last_src_idx = src_idx
+        src_clip = sources[src_idx]
+
+        spd = round(random.uniform(1.02, 1.08), 3) if allow_speed else 1.0
+        max_usable_out = max(0.5, (src_clip.duration - 0.12) / spd)
+        seg_dur = min(random.uniform(clip_min, clip_max), max_usable_out)
+        remaining = target_duration - acc_dur
+        if remaining < seg_dur + 0.45:
+            extra = (fade if (use_crossfade and segments_plan) else 0.0)
+            seg_dur = min(max(0.4, remaining + extra), max_usable_out)
+
+        max_start = max(0.0, src_clip.duration - seg_dur * spd - 0.08)
+        start_t = random.uniform(0.0, max_start) if max_start > 0 else 0.0
+        seg_zoom = round(random.uniform(1.03, 1.09), 3) if allow_zoom else 1.0
+        segments_plan.append((src_clip, start_t, seg_dur, spd, seg_zoom))
+        eff_added = seg_dur - (min(fade, seg_dur * 0.3) if (use_crossfade and len(segments_plan) > 1) else 0.0)
+        acc_dur += max(0.25, eff_added)
+
+    eff_fade = min(fade, min(s[2] for s in segments_plan) * 0.35) if (use_crossfade and len(segments_plan) > 1) else 0.0
+    clips = []
+    for i, (src_clip, start_t, seg_dur, spd, seg_zoom) in enumerate(segments_plan):
+        max_valid_t = max(0.0, src_clip.duration - 0.06)
+
+        def make_frame_fn(sc=src_clip, st=start_t, sp=spd, zm=seg_zoom, mvt=max_valid_t, idx=i):
+            def _fn(t: float) -> np.ndarray:
+                t_src = min(max(st + t * sp, 0.0), mvt)
+                raw = sc.get_frame(t_src)
+                dyn_zoom = zm * (1.0 + 0.13 * (1.0 - _ease(t / 0.18))) if (idx > 0 and use_zoom_punch and t < 0.18) else zm
+                flash = 0.72 * (1.0 - t / 0.14) if (idx > 0 and use_flash and t < 0.14) else 0.0
+                return _process_video_frame(raw, out_size, reframe_mode, var_flip, dyn_zoom, var_alpha, var_beta, flash)
+            return _fn
+
+        vc = VideoClip(frame_function=make_frame_fn(), duration=seg_dur)
+        if i > 0 and eff_fade > 0:
+            vc = vc.with_effects([vfx.CrossFadeIn(eff_fade)])
+        clips.append(vc)
+
+    track = concatenate_videoclips(clips, method="compose", padding=-eff_fade if eff_fade else 0)
+    if track.duration > target_duration:
+        track = track.subclipped(0, target_duration)
+    all_sources = list(sources)
+    if hook_source is not None and hook_source not in all_sources:
+        all_sources.append(hook_source)
+    return track, all_sources
+
+
+def render_final_video(
+    base_track: VideoClip, audio_path: Path, compositor, out_path: Path,
+    fps: int = 30, sources_to_close: Optional[list] = None,
+) -> None:
+    audio = AudioFileClip(str(audio_path))
+    final = None
+    try:
+        dur = min(base_track.duration, audio.duration)
+        audio_trimmed = audio.subclipped(0, dur)
+        if compositor is not None:
+            def _composed_frame(t: float) -> np.ndarray:
+                return compositor.apply(base_track.get_frame(min(t, max(0.0, dur - 0.01))), t)
+            final = VideoClip(frame_function=_composed_frame, duration=dur)
+        else:
+            final = base_track.subclipped(0, dur)
+        final = final.with_audio(audio_trimmed)
+        final.write_videofile(
+            str(out_path), fps=fps, codec="libx264", audio_codec="aac", audio_bitrate="192k",
+            preset="veryfast", threads=4, logger=None,
+            ffmpeg_params=["-pix_fmt", "yuv420p", "-movflags", "+faststart", "-map_metadata", "-1"],
+        )
+    finally:
+        if final is not None:
+            final.close()
+        audio.close()
+        if sources_to_close:
+            for sc in sources_to_close:
+                try:
+                    sc.close()
+                except Exception:
+                    pass--- core\__init__.py --- 

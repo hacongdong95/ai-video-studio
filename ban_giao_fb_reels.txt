@@ -1,0 +1,1954 @@
+﻿=== FILE: pages\7_Auto_Facebook_Reels.py ===
+
+def _get_smooth_1pct_progress(job_id: str, real_pct: int, is_done: bool = False, is_error: bool = False) -> int:
+    import time
+    if is_done or is_error:
+        return 100
+    state_key = f"_smooth_pct_state_{job_id}"
+    now = time.time()
+    st_obj = st.session_state.get(state_key)
+    target = max(1, min(99, int(real_pct or 1)))
+    if not st_obj:
+        st.session_state[state_key] = {"pct": 1, "last_ts": now}
+        return 1
+    cur = int(st_obj["pct"])
+    elapsed = now - float(st_obj["last_ts"])
+    if cur < target and elapsed >= 0.2:
+        cur += 1
+        st_obj["last_ts"] = now
+    elif cur < 98 and elapsed >= 0.55:
+        cur += 1
+        st_obj["last_ts"] = now
+    st_obj["pct"] = cur
+    return cur
+
+import os
+import tempfile
+from pathlib import Path
+
+import streamlit as st
+
+# Ke thua toan bo import da chay on dinh tu 6_Remix_Video_AI.py
+import sys
+import tempfile
+import time
+from pathlib import Path
+from urllib.parse import quote
+
+import streamlit as st
+
+ROOT_DIR = Path(__file__).resolve().parent.parent
+if str(ROOT_DIR) not in sys.path:
+    sys.path.insert(0, str(ROOT_DIR))
+
+from studio_all_in_one.admin_config import get_secret
+from studio_all_in_one.bgm_helper import (
+    BGM_MOOD_PRESETS,
+    download_bgm_bytes,
+    list_local_bgm,
+    save_bgm_to_library,
+    search_freesound_cc0,
+)
+from studio_all_in_one.mc_avatar_aio import get_voice_labels, synth_voice_mp3
+from studio_all_in_one.preset_manager import (
+    DEFAULT_REMIX_VALUES,
+    decode_logo_bytes,
+    delete_preset,
+    encode_logo_bytes,
+    export_preset_json,
+    get_default_preset_name,
+    get_preset_data,
+    get_preset_history,
+    get_storage_status,
+    restore_preset_version,
+    import_preset_json,
+    list_presets,
+    save_preset,
+    set_default_preset_name,
+)
+from studio_all_in_one.video_remix_aio import (
+    COLOR_PRESETS,
+    RESOLUTION_PRESETS,
+    REWRITE_STYLES,
+    SHUFFLE_MODES,
+    SUB_POS_PRESETS,
+    TRANSITION_MODES,
+    WM_MODES,
+    extract_combined_audio_mp3,
+    remix_videos_auto,
+    render_style_preview_png,
+    transcribe_and_rewrite_subs,
+)
+
+# Import module dang Facebook Reels
+import studio_all_in_one.fb_reels_publisher as _fb_pub
+
+_slugify_key = _fb_pub._slugify_key
+delete_fb_job = _fb_pub.delete_fb_job
+get_fb_credentials = _fb_pub.get_fb_credentials
+list_fb_jobs = _fb_pub.list_fb_jobs
+load_link_rules = _fb_pub.load_link_rules
+load_post_history = _fb_pub.load_post_history
+resolve_product_link = _fb_pub.resolve_product_link
+save_link_rules = _fb_pub.save_link_rules
+submit_fb_reels_job = _fb_pub.submit_fb_reels_job
+
+upload_rule_image_to_github = getattr(_fb_pub, "upload_rule_image_to_github", lambda *a, **kw: (False, "Chưa hỗ trợ upload ảnh"))
+load_pages_vault = getattr(_fb_pub, "load_pages_vault", lambda: {})
+add_protected_page = getattr(_fb_pub, "add_protected_page", lambda *a, **kw: (False, "Chưa hỗ trợ thêm Fanpage"))
+verify_and_get_page = getattr(_fb_pub, "verify_and_get_page", lambda *a, **kw: (False, "Không tìm thấy trang", "", ""))
+remove_protected_page = getattr(_fb_pub, "remove_protected_page", lambda *a, **kw: (False, "Chưa hỗ trợ xóa"))
+load_pending_draft_comments = getattr(_fb_pub, "load_pending_draft_comments", lambda: {})
+check_and_flush_published_drafts = getattr(_fb_pub, "check_and_flush_published_drafts", lambda *a, **kw: [])
+ensure_draft_watcher_running = getattr(_fb_pub, "ensure_draft_watcher_running", lambda: None)
+
+# Cung cap ham du phong neu preset_manager khong co ten ham tuong ung
+try:
+    from studio_all_in_one.preset_manager import delete_preset
+except Exception:
+    def delete_preset(name: str) -> None:
+        pass
+
+try:
+    from studio_all_in_one.preset_manager import preset_storage_status
+except Exception:
+    def preset_storage_status() -> str:
+        return "Local / GitHub Sync"
+
+try:
+    from core.config import AUDIO_DIR
+except Exception:
+    AUDIO_DIR = Path(tempfile.gettempdir()) / "ai_video_studio_audio"
+    AUDIO_DIR.mkdir(parents=True, exist_ok=True)
+
+try:
+    EDGE_VOICES
+except NameError:
+    EDGE_VOICES = [
+        "🇻🇳 Hoài My – Nữ miền Nam (Tự nhiên)",
+        "🇻🇳 Nam Minh – Nam miền Bắc (Trầm ấm)",
+    ]
+
+st.set_page_config(page_title="Auto Facebook Reels & Gắn Link", page_icon="📲", layout="wide")
+
+
+try:
+    from studio_all_in_one.preset_manager import DEFAULT_REMIX_PRESET
+except Exception:
+    try:
+        from studio_all_in_one.preset_manager import DEFAULT_PRESET as DEFAULT_REMIX_PRESET
+    except Exception:
+        DEFAULT_REMIX_PRESET = {
+            "num_segments": 4,
+            "target_duration_sec": 18,
+            "voice_label": "🇻🇳 Hoài My – Nữ miền Nam (Tự nhiên)",
+            "speed_pct": 4,
+            "pitch_hz": 0,
+            "enable_tts": True,
+            "bgm_volume": 0.14,
+            "shuffle_mode": "Giữ nguyên thứ tự cảnh",
+            "reframe_mode": "crop",
+            "transition_mode": "Tự động xen kẽ",
+            "color_preset": "Ngẫu nhiên tự nhiên",
+            "fade_sec": 0.25,
+            "use_scene_detect": True,
+            "zoom_effect": True,
+            "mirror_flip": False,
+            "cover_old_sub": False,
+            "old_y0": 72,
+            "old_y1": 88,
+            "hook_title": "",
+            "channel_slogan": "Theo dõi Gia Đình Su Đô để có thêm nhiều deal hời",
+            "out_res_label": "1080p Full HD (1080x1920)",
+            "sharpen": True,
+            "burn_sub": True,
+            "sub_chunk": True,
+            "sub_words": 5,
+            "sub_pos_preset": "Dưới chuẩn TikTok",
+            "sub_y_pct": 76,
+            "sub_max_w": 86,
+            "sub_align": "Giữa",
+            "sub_font_size": 34,
+            "sub_bold": True,
+            "sub_upper": False,
+            "sub_color": "#FFFFFF",
+            "sub_stroke_w": 3,
+            "sub_stroke_color": "#000000",
+            "sub_shadow": True,
+            "sub_bg_on": False,
+            "sub_bg_color": "#000000",
+            "sub_bg_op": 60,
+            "sub_bg_rad": 12,
+            "sub_anim": "Pop nhẹ",
+            "wm_type": "Tắt",
+            "wm_mode": "Góc cố định",
+            "wm_text": "Gia Đình Su Đô",
+            "wm_size": 24,
+            "wm_color": "#FFFFFF",
+            "wm_stroke": 2,
+            "wm_logo_w": 18,
+            "wm_op": 65,
+            "wm_angle": 0,
+            "wm_speed": 1.0,
+            "wm_margin": 24,
+            "wm_xp": 82,
+            "wm_yp": 12,
+        }
+
+try:
+    from studio_all_in_one.preset_manager import load_presets
+except Exception:
+    def load_presets() -> dict:
+        return {"Mặc định TikTok chuẩn": DEFAULT_REMIX_PRESET}
+
+try:
+    from studio_all_in_one.preset_manager import save_preset
+except Exception:
+    def save_preset(name: str, data: dict) -> tuple[bool, str]:
+        return False, "Chưa hỗ trợ lưu preset."
+
+def _get_gemini_key() -> str:
+    env_k = os.environ.get("GEMINI_API_KEY", "").strip()
+    if env_k:
+        return env_k
+    try:
+        if "GEMINI_API_KEY" in st.secrets:
+            return str(st.secrets["GEMINI_API_KEY"]).strip()
+    except Exception:
+        pass
+    return ""
+
+
+def _safe_choice(val: object, options: list[str]) -> str:
+    s = str(val or "")
+    return s if s in options else options[0]
+
+
+def _collect_ui_script_and_caption() -> tuple[str, str]:
+    s_candidates = [
+        st.session_state.get("fb7_voice_script"),
+        st.session_state.get("fb7_script"),
+        st.session_state.get("voice_script"),
+        st.session_state.get("script_text"),
+        st.session_state.get("fb_voice_script"),
+    ]
+    for k, v in st.session_state.items():
+        if isinstance(v, str) and v.strip() and ("script" in k.lower() or "thoai" in k.lower()) and "caption" not in k.lower():
+            s_candidates.append(v)
+    found_s = next((str(x).strip() for x in s_candidates if x and str(x).strip()), "")
+
+    c_candidates = [
+        st.session_state.get("fb7_caption"),
+        st.session_state.get("caption_text"),
+        st.session_state.get("fb_caption"),
+    ]
+    for k, v in st.session_state.items():
+        if isinstance(v, str) and v.strip() and "caption" in k.lower():
+            c_candidates.append(v)
+    found_c = next((str(x).strip() for x in c_candidates if x and str(x).strip()), "")
+    return found_s, found_c
+
+
+def _jb_get(jb, *keys, default=""):
+    for k in keys:
+        val = jb.get(k) if isinstance(jb, dict) else getattr(jb, k, None)
+        if val not in (None, ""):
+            return val
+    return default
+
+
+def _job_pct(jb) -> int:
+    if isinstance(jb, dict):
+        return int(jb.get("progress_pct", jb.get("progress", 0)) or 0)
+    return int(getattr(jb, "progress_pct", getattr(jb, "progress", 0)) or 0)
+
+
+def _init_fb_state() -> None:
+    st.session_state.setdefault("fb7_voice_script", "")
+    st.session_state.setdefault("fb7_caption", "")
+    d = DEFAULT_REMIX_PRESET
+    defaults: dict[str, object] = {
+        "fb7_preset_loaded": False,
+        "fb7_num_segs": 4,
+        "fb7_target_dur": 18,
+        "fb7_voice": EDGE_VOICES[0],
+        "fb7_speed": 4,
+        "fb7_pitch": 0,
+        "fb7_tts": True,
+        "fb7_bgm_vol": 0.14,
+        "fb7_shuffle_mode": d["shuffle_mode"],
+        "fb7_reframe": d["reframe_mode"],
+        "fb7_transition": d["transition_mode"],
+        "fb7_color_preset": d["color_preset"],
+        "fb7_fade_sec": float(d["fade_sec"]),
+        "fb7_use_scene_detect": bool(d["use_scene_detect"]),
+        "fb7_zoom": bool(d["zoom_effect"]),
+        "fb7_mirror": bool(d["mirror_flip"]),
+        "fb7_cover_old_sub": bool(d["cover_old_sub"]),
+        "fb7_old_y0": int(d["old_y0"]),
+        "fb7_old_y1": int(d["old_y1"]),
+        "fb7_hook_title": str(d["hook_title"]),
+        "fb7_channel_slogan": str(d.get("channel_slogan", "Theo dõi Gia Đình Su Đô để có thêm nhiều deal hời")),
+        "fb7_out_res": _safe_choice(d.get("out_res_label"), list(RESOLUTION_PRESETS.keys())),
+        "fb7_sharpen": bool(d.get("sharpen", True)),
+        "fb7_burn_sub": bool(d["burn_sub"]),
+        "fb7_sub_chunk": bool(d["sub_chunk"]),
+        "fb7_sub_words": int(d["sub_words"]),
+        "fb7_sub_pos_preset": _safe_choice(d["sub_pos_preset"], list(SUB_POS_PRESETS.keys())),
+        "fb7_sub_y_pct": int(d["sub_y_pct"]),
+        "fb7_sub_max_w": int(d["sub_max_w"]),
+        "fb7_sub_align": _safe_choice(d["sub_align"], ["Giữa", "Trái", "Phải"]),
+        "fb7_sub_font_size": int(d["sub_font_size"]),
+        "fb7_sub_bold": bool(d["sub_bold"]),
+        "fb7_sub_upper": bool(d["sub_upper"]),
+        "fb7_sub_color": str(d["sub_color"]),
+        "fb7_sub_stroke_w": int(d["sub_stroke_w"]),
+        "fb7_sub_stroke_color": str(d["sub_stroke_color"]),
+        "fb7_sub_shadow": bool(d["sub_shadow"]),
+        "fb7_sub_bg_on": bool(d["sub_bg_on"]),
+        "fb7_sub_bg_color": str(d["sub_bg_color"]),
+        "fb7_sub_bg_op": int(d["sub_bg_op"]),
+        "fb7_sub_bg_rad": int(d["sub_bg_rad"]),
+        "fb7_sub_anim": _safe_choice(d["sub_anim"], ["Tĩnh", "Fade nhẹ", "Pop nhẹ"]),
+        "fb7_wm_type": _safe_choice(d["wm_type"], ["Tắt", "Chữ / Kênh", "Ảnh Logo"]),
+        "fb7_wm_mode": _safe_choice(d["wm_mode"], WM_MODES),
+        "fb7_wm_text": str(d["wm_text"]),
+        "fb7_wm_size": int(d["wm_size"]),
+        "fb7_wm_color": str(d["wm_color"]),
+        "fb7_wm_stroke": int(d["wm_stroke"]),
+        "fb7_wm_logo_w": int(d["wm_logo_w"]),
+        "fb7_wm_op": int(d["wm_op"]),
+        "fb7_wm_angle": int(d["wm_angle"]),
+        "fb7_wm_speed": float(d["wm_speed"]),
+        "fb7_wm_margin": int(d["wm_margin"]),
+        "fb7_wm_xp": int(d["wm_xp"]),
+        "fb7_wm_yp": int(d["wm_yp"]),
+    }
+    for k, v in defaults.items():
+        if k not in st.session_state:
+            st.session_state[k] = v
+
+
+def _apply_preset_fb7(p: dict) -> None:
+    d = {**DEFAULT_REMIX_PRESET, **(p or {})}
+    st.session_state["fb7_num_segs"] = int(d["num_segments"])
+    st.session_state["fb7_target_dur"] = int(d["target_duration_sec"])
+    st.session_state["fb7_voice"] = _safe_choice(d["voice_label"], EDGE_VOICES)
+    st.session_state["fb7_speed"] = int(d["speed_pct"])
+    st.session_state["fb7_pitch"] = int(d["pitch_hz"])
+    st.session_state["fb7_tts"] = bool(d["enable_tts"])
+    st.session_state["fb7_bgm_vol"] = float(d["bgm_volume"])
+    st.session_state["fb7_shuffle_mode"] = _safe_choice(d["shuffle_mode"], SHUFFLE_MODES)
+    st.session_state["fb7_reframe"] = _safe_choice(d["reframe_mode"], ["crop", "card", "blur"])
+    st.session_state["fb7_transition"] = _safe_choice(d["transition_mode"], TRANSITION_MODES)
+    st.session_state["fb7_color_preset"] = _safe_choice(d["color_preset"], COLOR_PRESETS)
+    st.session_state["fb7_fade_sec"] = float(d["fade_sec"])
+    st.session_state["fb7_use_scene_detect"] = bool(d["use_scene_detect"])
+    st.session_state["fb7_zoom"] = bool(d["zoom_effect"])
+    st.session_state["fb7_mirror"] = bool(d["mirror_flip"])
+    st.session_state["fb7_cover_old_sub"] = bool(d["cover_old_sub"])
+    st.session_state["fb7_old_y0"] = int(d["old_y0"])
+    st.session_state["fb7_old_y1"] = int(d["old_y1"])
+    st.session_state["fb7_hook_title"] = str(d.get("hook_title") or "")
+    st.session_state["fb7_channel_slogan"] = str(d.get("channel_slogan", "Theo dõi Gia Đình Su Đô để có thêm nhiều deal hời"))
+    st.session_state["fb7_out_res"] = _safe_choice(d.get("out_res_label"), list(RESOLUTION_PRESETS.keys()))
+    st.session_state["fb7_sharpen"] = bool(d.get("sharpen", True))
+    st.session_state["fb7_burn_sub"] = bool(d["burn_sub"])
+    st.session_state["fb7_sub_chunk"] = bool(d["sub_chunk"])
+    st.session_state["fb7_sub_words"] = int(d["sub_words"])
+    st.session_state["fb7_sub_pos_preset"] = _safe_choice(d["sub_pos_preset"], list(SUB_POS_PRESETS.keys()))
+    st.session_state["fb7_sub_y_pct"] = int(d["sub_y_pct"])
+    st.session_state["fb7_sub_max_w"] = int(d["sub_max_w"])
+    st.session_state["fb7_sub_align"] = _safe_choice(d["sub_align"], ["Giữa", "Trái", "Phải"])
+    st.session_state["fb7_sub_font_size"] = int(d["sub_font_size"])
+    st.session_state["fb7_sub_bold"] = bool(d["sub_bold"])
+    st.session_state["fb7_sub_upper"] = bool(d["sub_upper"])
+    st.session_state["fb7_sub_color"] = str(d["sub_color"])
+    st.session_state["fb7_sub_stroke_w"] = int(d["sub_stroke_w"])
+    st.session_state["fb7_sub_stroke_color"] = str(d["sub_stroke_color"])
+    st.session_state["fb7_sub_shadow"] = bool(d["sub_shadow"])
+    st.session_state["fb7_sub_bg_on"] = bool(d["sub_bg_on"])
+    st.session_state["fb7_sub_bg_color"] = str(d["sub_bg_color"])
+    st.session_state["fb7_sub_bg_op"] = int(d["sub_bg_op"])
+    st.session_state["fb7_sub_bg_rad"] = int(d["sub_bg_rad"])
+    st.session_state["fb7_sub_anim"] = _safe_choice(d["sub_anim"], ["Tĩnh", "Fade nhẹ", "Pop nhẹ"])
+    st.session_state["fb7_wm_type"] = _safe_choice(d["wm_type"], ["Tắt", "Chữ / Kênh", "Ảnh Logo"])
+    st.session_state["fb7_wm_mode"] = _safe_choice(d["wm_mode"], WM_MODES)
+    st.session_state["fb7_wm_text"] = str(d["wm_text"])
+    st.session_state["fb7_wm_size"] = int(d["wm_size"])
+    st.session_state["fb7_wm_color"] = str(d["wm_color"])
+    st.session_state["fb7_wm_stroke"] = int(d["wm_stroke"])
+    st.session_state["fb7_wm_logo_w"] = int(d["wm_logo_w"])
+    st.session_state["fb7_wm_op"] = int(d["wm_op"])
+    st.session_state["fb7_wm_angle"] = int(d["wm_angle"])
+    st.session_state["fb7_wm_speed"] = float(d["wm_speed"])
+    st.session_state["fb7_wm_margin"] = int(d["wm_margin"])
+    st.session_state["fb7_wm_xp"] = int(d["wm_xp"])
+    st.session_state["fb7_wm_yp"] = int(d["wm_yp"])
+
+
+_init_fb_state()
+ensure_draft_watcher_running()
+_auto_flushed_logs = check_and_flush_published_drafts()
+for _lg in _auto_flushed_logs:
+    st.toast(_lg, icon="💬")
+if not st.session_state["fb7_preset_loaded"]:
+    _all_p = load_presets()
+    if "Mặc định TikTok chuẩn" in _all_p:
+        _apply_preset_fb7(_all_p["Mặc định TikTok chuẩn"])
+    st.session_state["fb7_preset_loaded"] = True
+
+st.title("📲 Auto Remix & Đăng Facebook Reels + Gắn Link")
+st.caption(
+    "Tab chuyên biệt cho quy trình khép kín: Remix video chuẩn Reels → AI viết sub độc quyền & slogan kênh → "
+    "Tự khớp link theo tên thư mục/tên file → Chạy ngầm đăng thẳng lên Fanpage Facebook Reels & bình luận gắn link."
+)
+
+# --- TRANG THAI KET NOI FACEBOOK GRAPH API ---
+fb_page_id_cfg, fb_token_cfg = get_fb_credentials()
+if fb_page_id_cfg and fb_token_cfg:
+    st.success("🔒 Đã kết nối Fanpage Facebook bảo mật qua Server (Sẵn sàng tự động đăng Reels & gắn link)")
+else:
+    st.warning("⚠️ Server chưa cấu hình khóa kết nối Fanpage trong Streamlit Secrets. Hiện chỉ chạy chế độ dựng & tải video.")
+
+# --- BANG HANG DOI CHAY NGAM TREN SERVER ---
+_fb_jobs = list_fb_jobs()
+if _fb_jobs:
+    with st.container(border=True):
+        jh1, jh2 = st.columns([3.0, 1.0])
+        jh1.markdown("**📡 Hàng đợi dựng & đăng Facebook Reels chạy ngầm (thoát tab điện thoại quay lại vẫn nhận kết quả)**")
+        if jh2.button("🔄 Cập nhật tiến độ", key="fb7_refresh_jobs", use_container_width=True):
+            st.rerun()
+
+        for jb in _fb_jobs[:8]:
+            c1, c2, c3 = st.columns([2.5, 1.2, 0.8])
+            ic = {"queued": "⏳", "running": "⚙️", "done": "✅", "error": "❌"}.get(_jb_get(jb, 'status', default='running'), "•")
+            c1.markdown(f"{ic} **{_jb_get(jb, 'title', default='Reels Video')}** (`{jb.created_at}`) | Link: `{_jb_get(jb, 'matched_rule', 'matched_rule_label', 'rule_name', default='Tự động')}` — {jb.stage}")
+            if _jb_get(jb, 'status', default='running') in ("queued", "running"):
+                c1.progress(max(5, min(99, int(jb.progress_pct))))
+            elif _jb_get(jb, 'status', default='running') == "error" and _jb_get(jb, 'error', 'error_msg', default=''):
+                c1.error(_jb_get(jb, 'error', 'error_msg', default='')[:220])
+            elif _jb_get(jb, 'status', default='running') == "done":
+                if jb.reel_url:
+                    c1.markdown(f"🔗 **Link Reels đã đăng:** {jb.reel_url} ({jb.comment_note})")
+                if jb.product_url:
+                    c1.caption(f"🛒 Link sản phẩm gắn kèm: {jb.product_url}")
+
+            if _jb_get(jb, 'status', default='running') == "done" and jb.out_mp4 and Path(jb.out_mp4).exists():
+                c2.download_button(
+                    "⬇️ Tải MP4",
+                    data=Path(jb.out_mp4).read_bytes(),
+                    file_name=f"fbreel_{_jb_get(jb, 'job_id', 'id', default='')}.mp4",
+                    mime="video/mp4",
+                    key=f"fb7_dl_{_jb_get(jb, 'job_id', 'id', default='')}",
+                    use_container_width=True,
+                )
+            if _jb_get(jb, 'status', default='running') in ("done", "error"):
+                if c3.button("🗑️ Xóa", key=f"fb7_del_{_jb_get(jb, 'job_id', 'id', default='')}", use_container_width=True):
+                    delete_fb_job(_jb_get(jb, 'job_id', 'id', default=''))
+                    st.rerun()
+
+# --- KHO LINK THEO TEN THU MUC / TU KHOA ---
+rules_data = load_link_rules()
+with st.expander("🗂️ Kho Link sản phẩm theo Tên Thư Mục / Tên File (Lưu vĩnh viễn trên GitHub)", expanded=False):
+    st.caption(
+        "Đặt mã thư mục / từ khóa (VD: `noi_chien`, `sua_rua_mat`, `ao_chong_nang`). "
+        "Khi bạn nhập tên thư mục hoặc tải file video có tên chứa từ khóa đó, hệ thống tự lấy đúng link tương ứng."
+    )
+    rk1, rk2, rk3, rk4 = st.columns([1.0, 1.2, 1.6, 1.5])
+    new_rule_key = rk1.text_input("Mã thư mục / từ khóa", placeholder="VD: noi_chien", key="fb7_rk_key")
+    new_rule_lbl = rk2.text_input("Tên gợi nhớ sản phẩm", placeholder="VD: Nồi chiên không dầu 6L", key="fb7_rk_lbl")
+    new_rule_url = rk3.text_input("Link Affiliate / Sản phẩm", placeholder="https://s.shopee.vn/...", key="fb7_rk_url")
+    new_rule_pref = rk4.text_input(
+        "Câu dẫn bình luận gắn link",
+        value="(Tự động random câu dẫn mỗi bài)",
+        key="fb7_rk_pref",
+    )
+    new_rule_img = st.file_uploader(
+        "🖼️ Ảnh sản phẩm đính kèm bình luận (lưu cố định theo mã thư mục này)",
+        type=["jpg", "jpeg", "png", "webp"],
+        key="fb7_rk_img",
+    )
+    rb_save, rb_del = st.columns([1.2, 1.0])
+    if rb_save.button("💾 Lưu / Cập nhật quy tắc link & ảnh", use_container_width=True):
+        slug = _slugify_key(new_rule_key)
+        if not slug or (not new_rule_url.strip() and new_rule_img is None):
+            st.warning("Vui lòng nhập Mã thư mục/từ khóa và Link sản phẩm (hoặc ảnh đính kèm).")
+        else:
+            old_img_ref = str((rules_data.get(slug) or {}).get("image_ref") or "")
+            img_ref_saved = old_img_ref
+            if new_rule_img is not None:
+                ok_img, res_img = upload_rule_image_to_github(slug, new_rule_img.name, new_rule_img.getvalue())
+                if ok_img:
+                    img_ref_saved = res_img
+                else:
+                    st.warning(f"Chưa lưu được ảnh lên GitHub: {res_img}")
+            rules_data[slug] = {
+                "label": new_rule_lbl.strip() or slug,
+                "url": new_rule_url.strip(),
+                "comment_prefix": new_rule_pref.strip() or "(Tự động random câu dẫn mỗi bài)",
+                "image_ref": img_ref_saved,
+            }
+            ok, msg = save_link_rules(rules_data)
+            (st.success if ok else st.warning)(msg)
+            st.rerun()
+
+    existing_keys = [k for k in rules_data.keys() if k != "default"]
+    if existing_keys:
+        del_pick = rb_del.selectbox("Chọn mã để xóa", ["(Chọn mã)"] + existing_keys, key="fb7_rk_del_pick")
+        if del_pick != "(Chọn mã)" and st.button("🗑️ Xóa mã đã chọn", key="fb7_rk_del_btn"):
+            rules_data.pop(del_pick, None)
+            save_link_rules(rules_data)
+            st.rerun()
+
+    st.markdown("**Danh sách quy tắc link hiện có:**")
+    for k, info in rules_data.items():
+        st.markdown(f"- `{k}` (**{info.get('label', k)}**): `{info.get('url') or '(chưa đặt link)'}` | Ảnh: `{'✅ Có ảnh' if info.get('image_ref') else 'Không'}` — _{info.get('comment_prefix', '')}_")
+
+# --- THANH QUAN LY PRESET ---
+with st.container(border=True):
+    st.caption(f"☁️ Kho lưu Preset: **{preset_storage_status()}**")
+    presets = load_presets()
+    p_names = list(presets.keys())
+    pc1, pc2, pc3 = st.columns([1.8, 1.0, 1.0])
+    picked_preset = pc1.selectbox("Bộ cấu hình hiển thị (Preset)", p_names, key="fb7_preset_pick")
+    if pc2.button("📥 Nạp cấu hình", use_container_width=True, key="fb7_load_preset"):
+        _apply_preset_fb7(presets.get(picked_preset, {}))
+        st.rerun()
+    if pc3.button("🗑️ Xóa mẫu", use_container_width=True, key="fb7_del_preset"):
+        if picked_preset != "Mặc định TikTok chuẩn":
+            delete_preset(picked_preset)
+            st.rerun()
+
+# --- BUOC 1: TAI VIDEO & CHON THU MUC LINK ---
+st.markdown("### 1️⃣ Tải video nguồn & Khớp link sản phẩm")
+up1, up2 = st.columns([1.6, 1.2])
+uploaded = up1.file_uploader(
+    "Tải lên 1 hoặc nhiều video gốc (MP4 / MOV / MKV)",
+    type=["mp4", "mov", "mkv", "avi", "webm"],
+    accept_multiple_files=True,
+    key="fb7_uploader",
+)
+
+folder_options = ["(Tự dò theo tên file video)"] + [k for k in rules_data.keys() if k != "default"]
+picked_folder_rule = up2.selectbox(
+    "Chọn Thư mục / Mã sản phẩm để gắn link",
+    folder_options,
+    key="fb7_folder_pick",
+)
+manual_link_url = up2.text_input(
+    "Hoặc dán trực tiếp Link sản phẩm cho video này (ưu tiên cao nhất)",
+    placeholder="https://s.shopee.vn/...",
+    key="fb7_manual_url",
+)
+manual_cmt_img = up2.file_uploader(
+    "🖼️ Ảnh đính kèm bình luận (tùy chọn — ghi đè ảnh mặc định của thư mục)",
+    type=["jpg", "jpeg", "png", "webp"],
+    key="fb7_manual_cmt_img",
+)
+
+up_names = [f.name for f in uploaded] if uploaded else []
+folder_tag_val = "" if picked_folder_rule == "(Tự dò theo tên file video)" else picked_folder_rule
+matched_rule_lbl, resolved_url, resolved_comment, resolved_img_ref = resolve_product_link(
+    rules=rules_data,
+    folder_or_key=folder_tag_val,
+    filenames=up_names,
+    manual_url=manual_link_url,
+)
+has_any_cmt_img = bool(manual_cmt_img is not None or resolved_img_ref)
+if resolved_url or has_any_cmt_img:
+    img_badge = " + 🖼️ Đính kèm ảnh sản phẩm" if has_any_cmt_img else ""
+    st.info(f"🎲 **Bình luận tự động dưới Reels (Random mỗi lần đăng){img_badge}:** `{resolved_comment}` *(Khớp theo: {matched_rule_lbl})*")
+else:
+    st.caption("ℹ️ Chưa khớp link/ảnh sản phẩm nào — video vẫn sẽ được đăng lên Reels nếu bật đăng tự động.")
+
+# --- CAU HINH AI VIET SUB & CAPTION ---
+gem_key = _get_gemini_key()
+c_ai1, c_ai2, c_ai3 = st.columns([1.4, 0.8, 0.9])
+style_pick = c_ai1.selectbox("Phong cách viết lại sub & caption", REWRITE_STYLES, key="fb7_style")
+num_segs = int(c_ai2.slider("Số phân đoạn cảnh", 2, 8, step=1, key="fb7_num_segs"))
+similarity_pct = int(c_ai3.slider("Mức bám ý gốc (%)", 35, 85, value=60, step=5, key="fb7_sim_pct"))
+
+en1, en2 = st.columns([1.2, 1.3])
+extra_note = en1.text_input(
+    "Ghi chú thêm cho AI (tuỳ chọn)",
+    placeholder="VD: Nhấn mạnh freeship, chất liệu dày dặn...",
+    key="fb7_extra_note",
+)
+channel_slogan = en2.text_input(
+    "Câu Slogan / CTA kênh chốt cuối video (AI tự biến tấu mỗi video)",
+    key="fb7_channel_slogan",
+)
+
+if "fb7_subs" not in st.session_state:
+    st.session_state["fb7_subs"] = [""] * num_segs
+if "fb7_caption" not in st.session_state:
+    st.session_state["fb7_caption"] = ""
+
+if st.button("✨ Tạo trước Sub & Caption bằng AI (Hoặc bỏ qua để chạy ngầm tự động)", disabled=not uploaded, key="fb7_gen_ai"):
+    if not gem_key:
+        st.error("Chưa cấu hình GEMINI_API_KEY trong Secrets.")
+    else:
+        with st.spinner("Đang nghe âm thanh gốc & viết kịch bản mới..."):
+            with tempfile.TemporaryDirectory(prefix="fb7_pre_") as td:
+                tmp = Path(td)
+                paths = []
+                for idx, uf in enumerate(uploaded):
+                    p = tmp / f"in_{idx}{Path(uf.name).suffix or '.mp4'}"
+                    p.write_bytes(uf.getvalue())
+                    paths.append(p)
+                aud = extract_combined_audio_mp3(paths, tmp / "aud.mp3", max_sec=90)
+                res = transcribe_and_rewrite_subs(
+                    audio_mp3=aud,
+                    gemini_api_key=gem_key,
+                    rewrite_style=style_pick,
+                    num_segments=num_segs,
+                    extra_note=extra_note,
+                    similarity_pct=similarity_pct,
+                    channel_slogan=channel_slogan,
+                )
+                st.session_state["fb7_subs"] = res["subs"]
+                st.session_state["fb7_caption"] = res["caption"]
+                for i, s_txt in enumerate(res["subs"]):
+                    st.session_state[f"fb7_sub_box_{i}"] = s_txt
+                st.success(f"Đã tạo kịch bản ({res['source']})")
+
+caption_edit = st.text_area(
+    "Caption đăng Facebook Reels (để trống nếu muốn luồng chạy ngầm tự tạo)",
+    value=st.session_state.get("fb7_caption", ""),
+    height=75,
+    key="fb7_caption_box",
+)
+st.session_state["fb7_caption"] = caption_edit
+
+edited_subs: list[str] = []
+for i in range(num_segs):
+    k_box = f"fb7_sub_box_{i}"
+    if k_box not in st.session_state:
+        cur_list = st.session_state.get("fb7_subs", [])
+        st.session_state[k_box] = cur_list[i] if i < len(cur_list) else ""
+    edited_subs.append(st.text_input(f"Sub phân đoạn {i + 1}", key=k_box))
+
+# --- BUOC 2: TUY BIEN HINH ANH, SUB, GIONG DOC & WATERMARK ---
+st.markdown("### 2️⃣ Cấu hình hiển thị, độ nét & giọng đọc")
+t_vid, t_sub, t_aud, t_wm = st.tabs(["🎞️ Hình ảnh & 1080p", "💬 Phụ đề (Tối đa 2 dòng)", "🎙️ Giọng đọc & Nhạc nền", "🛡️ Watermark kênh"])
+
+with t_vid:
+    v1, v2, v3 = st.columns(3)
+    out_res_label = v1.selectbox("Chất lượng xuất video", list(RESOLUTION_PRESETS.keys()), key="fb7_out_res")
+    shuffle_mode = v2.selectbox("Xáo trộn phân cảnh", SHUFFLE_MODES, key="fb7_shuffle_mode")
+    reframe_mode = v3.selectbox(
+        "Bố cục khung 9:16",
+        ["crop", "card", "blur"],
+        format_func=lambda x: {"crop": "Full 9:16 (Tràn viền)", "card": "Thẻ nổi bo góc", "blur": "Viền mờ nền"}[x],
+        key="fb7_reframe",
+    )
+    v4, v5, v6 = st.columns(3)
+    color_preset = v4.selectbox("Tông màu", COLOR_PRESETS, key="fb7_color_preset")
+    transition_mode = v5.selectbox("Hiệu ứng chuyển cảnh", TRANSITION_MODES, key="fb7_transition")
+    fade_sec = float(v6.slider("Độ dài Crossfade", 0.0, 0.5, step=0.05, key="fb7_fade_sec"))
+
+    b1, b2, b3, b4, b5 = st.columns(5)
+    sharpen_chk = b1.checkbox("Tăng nét (Sharpen HD)", key="fb7_sharpen")
+    scene_detect_chk = b2.checkbox("Cắt cảnh thật (FFmpeg)", key="fb7_use_scene_detect")
+    zoom_chk = b3.checkbox("Camera Motion", key="fb7_zoom")
+    mirror_chk = b4.checkbox("Lật gương", key="fb7_mirror")
+    cover_old_sub_chk = b5.checkbox("Che sub cứng cũ", key="fb7_cover_old_sub")
+
+    old_y0, old_y1 = int(st.session_state.get("fb7_old_y0", 72)), int(st.session_state.get("fb7_old_y1", 88))
+    if cover_old_sub_chk:
+        oy1, oy2 = st.columns(2)
+        old_y0 = int(oy1.slider("Vùng che từ (%)", 50, 92, key="fb7_old_y0"))
+        old_y1 = int(oy2.slider("Vùng che đến (%)", 55, 98, key="fb7_old_y1"))
+    hook_title = st.text_input("Banner tiêu đề Hook trên cùng (tùy chọn)", key="fb7_hook_title")
+
+with t_sub:
+    sc1, sc2, sc3 = st.columns(3)
+    burn_sub_chk = sc1.checkbox("Chèn sub lên video", key="fb7_burn_sub")
+    sub_chunk_chk = sc2.checkbox("Ngắt nhịp sub ngắn (Tối đa 2 dòng)", key="fb7_sub_chunk")
+    sub_words = int(sc3.slider("Số từ gợi ý mỗi dòng", 3, 8, key="fb7_sub_words"))
+
+    sc4, sc5, sc6 = st.columns(3)
+    sub_font_size = int(sc4.slider("Cỡ chữ", 24, 54, key="fb7_sub_font_size"))
+    sub_y_pct = int(sc5.slider("Vị trí dọc Y (%)", 10, 90, key="fb7_sub_y_pct"))
+    sub_max_w = int(sc6.slider("Độ rộng khung (%)", 55, 95, key="fb7_sub_max_w"))
+
+    sc7, sc8, sc9, sc10 = st.columns(4)
+    sub_color = sc7.color_picker("Màu chữ", key="fb7_sub_color")
+    sub_stroke_color = sc8.color_picker("Màu viền", key="fb7_sub_stroke_color")
+    sub_stroke_w = int(sc9.slider("Độ dày viền", 0, 5, key="fb7_sub_stroke_w"))
+    sub_bg_on = sc10.checkbox("Hộp nền chữ", key="fb7_sub_bg_on")
+    sub_bg_color = st.session_state.get("fb7_sub_bg_color", '#000000')
+    sub_bg_op = int(st.session_state.get("fb7_sub_bg_op", 60))
+    sub_bg_rad = int(st.session_state.get("fb7_sub_bg_rad", 12))
+    if sub_bg_on:
+        bg1, bg2, bg3 = st.columns(3)
+        sub_bg_color = bg1.color_picker("Màu nền hộp", key="fb7_sub_bg_color")
+        sub_bg_op = int(bg2.slider("Độ đậm nền (%)", 10, 100, key="fb7_sub_bg_op"))
+        sub_bg_rad = int(bg3.slider("Bo góc (px)", 0, 32, key="fb7_sub_bg_rad"))
+
+with t_aud:
+    a1, a2, a3 = st.columns([1.5, 0.8, 0.8])
+    voice_pick = a1.selectbox("Giọng đọc AI (Edge-TTS)", EDGE_VOICES, key="fb7_voice")
+    speed_pct = int(a2.slider("Tốc độ (%)", -20, 35, key="fb7_speed"))
+    pitch_hz = int(a3.slider("Cao độ (Hz)", -15, 15, key="fb7_pitch"))
+    a4, a5 = st.columns(2)
+    tts_chk = a4.checkbox("Bật lồng tiếng AI", key="fb7_tts")
+    target_dur = int(a5.slider("Thời lượng dự kiến nếu tắt TTS (giây)", 8, 60, key="fb7_target_dur"))
+
+    bgm_files = sorted(AUDIO_DIR.glob("*.mp3")) + sorted(AUDIO_DIR.glob("*.wav")) if AUDIO_DIR.exists() else []
+    bgm_source = st.radio(
+        "Nhạc nền",
+        ["Không dùng nhạc nền", "Thư viện nhạc có sẵn", "Tải file nhạc từ máy"],
+        horizontal=True,
+        key="fb7_bgm_src",
+    )
+    picked_bgm_path = None
+    bgm_up = None
+    if bgm_source == "Thư viện nhạc có sẵn" and bgm_files:
+        picked_bgm_path = st.selectbox("Chọn bản nhạc", bgm_files, format_func=lambda p: p.name, key="fb7_bgm_lib")
+    elif bgm_source == "Tải file nhạc từ máy":
+        bgm_up = st.file_uploader("Tải nhạc nền (MP3/WAV)", type=["mp3", "wav"], key="fb7_bgm_up")
+    bgm_vol = float(st.slider("Âm lượng nhạc nền", 0.0, 0.5, step=0.02, key="fb7_bgm_vol"))
+
+with t_wm:
+    w1, w2, w3 = st.columns(3)
+    wm_type = w1.selectbox("Loại Watermark", ["Tắt", "Chữ / Kênh", "Ảnh Logo"], key="fb7_wm_type")
+    wm_mode = w2.selectbox("Hiệu ứng chạy", WM_MODES, key="fb7_wm_mode")
+    wm_op = int(w3.slider("Độ rõ (%)", 10, 100, key="fb7_wm_op"))
+    wm_logo_bytes = None
+    if wm_type == "Chữ / Kênh":
+        wc1, wc2, wc3 = st.columns(3)
+        wm_text = wc1.text_input("Nội dung Watermark", key="fb7_wm_text")
+        wm_size = int(wc2.slider("Cỡ chữ WM", 16, 56, key="fb7_wm_size"))
+        wm_color = wc3.color_picker("Màu chữ WM", key="fb7_wm_color")
+    elif wm_type == "Ảnh Logo":
+        logo_up = st.file_uploader("Tải logo PNG", type=["png", "jpg", "jpeg", "webp"], key="fb7_wm_logo")
+        if logo_up:
+            wm_logo_bytes = logo_up.getvalue()
+
+# --- BUOC 3: CHAY NGAM & TU DONG DANG FACEBOOK REELS (MULTI-PAGE + DRAFT AFFILIATE + AUTO COMMENT) ---
+st.markdown("### 3️⃣ Chọn Fanpage đích, Chế độ xuất bản & Chạy ngầm")
+pages_vault = load_pages_vault()
+
+with st.container(border=True):
+    m1, m2 = st.columns([1.4, 1.3])
+    auto_pub_chk = m1.checkbox(
+        "📲 Tự động đẩy video lên Fanpage Facebook Reels sau khi dựng xong",
+        value=True,
+        key="fb7_auto_pub",
+    )
+    pub_mode_pick = m2.selectbox(
+        "Chế độ xuất bản trên Fanpage",
+        [
+            "DRAFT — Lưu vào Bản nháp (Để bạn bấm 'Thêm liên kết' gắn thẳng lên video & hẹn giờ Đăng)",
+            "PUBLISHED — Đăng công khai ngay lập tức (Tự động 100%)",
+        ],
+        disabled=not auto_pub_chk,
+        key="fb7_pub_mode",
+    )
+    is_draft_mode = pub_mode_pick.startswith("DRAFT")
+    auto_cmt_chk = st.checkbox(
+        "💬 Tự động bình luận gắn Link + Ảnh sản phẩm dưới video (Nếu lưu Bản nháp: sẽ tự động bình luận ngay khi bạn bấm Đăng!)",
+        value=True,
+        disabled=not auto_pub_chk,
+        key="fb7_auto_cmt",
+    )
+    if auto_pub_chk and is_draft_mode:
+        st.caption(
+            "💡 **Quy trình Affiliate chuẩn:** Server dựng xong video, điền sẵn Caption và đẩy vào **Bản nháp (Drafts)** của Fanpage. "
+            "Khi bạn mở Facebook / Meta Business Suite gắn thẻ Affiliate lên video & bấm **Đăng** (hoặc đến giờ hẹn lịch), hệ thống sẽ tự động bắn bình luận Link + Ảnh vào dưới bài."
+        )
+
+    st.markdown("---")
+    page_choices: list[tuple[str, str]] = []
+    if fb_page_id_cfg and fb_token_cfg:
+        page_choices.append(("__server_default__", "🔒 Kênh mặc định Server (Gia Đình Su Đô)"))
+    for pk, pinfo in pages_vault.items():
+        page_choices.append((pk, f"🔐 {pinfo.get('label', pk)} (Yêu cầu mã PIN chủ kênh)"))
+    page_choices.append(("__session_once__", "⚡ Nhập Page ID & Token dùng 1 lần (Không lưu lên Server)"))
+
+    choice_keys = [c[0] for c in page_choices]
+    choice_labels = {c[0]: c[1] for c in page_choices}
+
+    sc_col1, sc_col2 = st.columns([1.5, 1.2])
+    picked_page_key = sc_col1.selectbox(
+        "Chọn Fanpage muốn đăng Reels",
+        choice_keys,
+        format_func=lambda k: choice_labels.get(k, k),
+        disabled=not auto_pub_chk,
+        key="fb7_target_page_choice",
+    )
+
+    target_pin_input = ""
+    once_page_id = ""
+    once_token = ""
+    if auto_pub_chk:
+        if picked_page_key == "__session_once__":
+            oc1, oc2 = st.columns(2)
+            once_page_id = oc1.text_input("FB Page ID (chỉ dùng cho phiên của bạn)", key="fb7_once_pid")
+            once_token = oc2.text_input("FB Page Access Token (ẩn ký tự)", type="password", key="fb7_once_tok")
+        elif picked_page_key != "__server_default__":
+            target_pin_input = sc_col2.text_input(
+                "Nhập mã PIN của Fanpage này",
+                type="password",
+                placeholder="Nhập PIN 4+ số...",
+                key="fb7_target_pin",
+            )
+        else:
+            sc_col2.caption("✅ Dùng khóa bảo mật có sẵn trên Server.")
+
+with st.expander("➕ Thêm / Xóa Fanpage cá nhân vào danh sách (Bảo vệ bằng mã PIN riêng)", expanded=False):
+    st.caption(
+        "Mỗi người có thể thêm Fanpage riêng kèm **Mã PIN**. Hệ thống ẩn hoàn toàn ID & Token trên giao diện; "
+        "người khác không có mã PIN của bạn sẽ không thể đăng nhầm vào trang của bạn."
+    )
+    ap1, ap2, ap3, ap4 = st.columns([1.2, 1.1, 1.5, 0.9])
+    new_pg_label = ap1.text_input("Tên gợi nhớ Fanpage", placeholder="VD: Shop Mẹ Bỉm", key="fb7_new_pg_lbl")
+    new_pg_id = ap2.text_input("FB Page ID", placeholder="Dãy số ID trang", key="fb7_new_pg_id")
+    new_pg_tok = ap3.text_input("FB Page Access Token", type="password", placeholder="EAA...", key="fb7_new_pg_tok")
+    new_pg_pin = ap4.text_input("Đặt mã PIN (4+ số)", type="password", placeholder="VD: 1234", key="fb7_new_pg_pin")
+
+    if st.button("💾 Lưu Fanpage mới vào kho bảo mật", key="fb7_save_new_pg"):
+        ok_add, msg_add = add_protected_page(new_pg_label, new_pg_id, new_pg_tok, new_pg_pin)
+        (st.success if ok_add else st.error)(msg_add)
+        if ok_add:
+            st.rerun()
+
+    if pages_vault:
+        st.markdown("---")
+        dp1, dp2, dp3 = st.columns([1.4, 1.0, 0.8])
+        del_pg_key = dp1.selectbox(
+            "Chọn Fanpage muốn xóa khỏi kho",
+            list(pages_vault.keys()),
+            format_func=lambda k: pages_vault[k].get("label", k),
+            key="fb7_del_pg_pick",
+        )
+        del_pg_pin = dp2.text_input("Nhập mã PIN để xác nhận xóa", type="password", key="fb7_del_pg_pin")
+        if dp3.button("🗑️ Xóa Fanpage", key="fb7_del_pg_btn", use_container_width=True):
+            ok_del, msg_del = remove_protected_page(del_pg_key, del_pg_pin)
+            (st.success if ok_del else st.error)(msg_del)
+            if ok_del:
+                st.rerun()
+
+if st.button("🚀 Bắt đầu Dựng Video & Đẩy Facebook Reels (Chạy ngầm)", type="primary", use_container_width=True, key="fb7_submit_btn"):
+    if not uploaded:
+        st.error("Vui lòng chọn ít nhất 1 video ở Bước 1.")
+    elif False:
+        pass  # All-in-One: tự động dùng lời thoại đã nhập hoặc AI tự tạo
+    else:
+        resolved_fb_pid = ""
+        resolved_fb_tok = ""
+        auth_ok = True
+
+        if auto_pub_chk:
+            if picked_page_key == "__server_default__":
+                if not fb_page_id_cfg or not fb_token_cfg:
+                    st.error("Server chưa cấu hình khóa Fanpage mặc định.")
+                    auth_ok = False
+                else:
+                    resolved_fb_pid = fb_page_id_cfg
+                    resolved_fb_tok = fb_token_cfg
+            elif picked_page_key == "__session_once__":
+                if not once_page_id.strip() or not once_token.strip():
+                    st.error("Vui lòng nhập đủ FB Page ID và Page Access Token cho phiên này.")
+                    auth_ok = False
+                else:
+                    resolved_fb_pid = once_page_id.strip()
+                    resolved_fb_tok = once_token.strip()
+            else:
+                v_ok, v_msg, v_pid, v_tok = verify_and_get_page(picked_page_key, target_pin_input)
+                if not v_ok:
+                    st.error(v_msg)
+                    auth_ok = False
+                else:
+                    resolved_fb_pid = v_pid
+                    resolved_fb_tok = v_tok
+
+        if auth_ok:
+            up_payload = [(f.name, f.getvalue()) for f in uploaded]
+            bgm_payload = (bgm_up.name, bgm_up.getvalue()) if (bgm_source == "Tải file nhạc từ máy" and bgm_up is not None) else None
+            cmt_img_payload = (manual_cmt_img.name, manual_cmt_img.getvalue()) if manual_cmt_img is not None else None
+            job_title = (str(st.session_state.get("fb7_caption") or "").splitlines()[0] if str(st.session_state.get("fb7_caption") or "").strip() else up_names[0])[:65]
+
+            job = submit_fb_reels_job(
+                uploaded_files=up_payload,
+                bgm_file=bgm_payload,
+                title=job_title,
+                folder_tag=folder_tag_val or (Path(up_names[0]).stem if up_names else ""),
+                matched_rule=matched_rule_lbl,
+                product_url=resolved_url,
+                comment_image_file=cmt_img_payload,
+                params={
+                    "script": _collect_ui_script_and_caption()[0],
+                    "fb_caption": _collect_ui_script_and_caption()[1],
+                    "auto_publish_fb": bool(auto_pub_chk),
+                    "fb_video_state": "DRAFT" if is_draft_mode else "PUBLISHED",
+                    "fb_enable_comment": bool(auto_cmt_chk),
+                    "fb_page_id": resolved_fb_pid,
+                    "fb_access_token": resolved_fb_tok,
+                    "comment_with_link": resolved_comment,
+                    "comment_image_ref": resolved_img_ref,
+                    "num_segments": int(st.session_state.get("fb7_num_segments", 4)),
+                    "target_duration_sec": int(st.session_state.get("fb7_target_duration", 18)),
+                    "voice_label": st.session_state.get("fb7_voice_label", '🇻🇳 Hoài My – Nữ miền Nam (Tự nhiên)'),
+                    "speed_pct": int(st.session_state.get("fb7_speed_pct", 4)),
+                    "pitch_hz": int(st.session_state.get("fb7_pitch_hz", 0)),
+                    "enable_tts": bool(st.session_state.get("fb7_enable_tts", True)),
+                    "bgm_choice": locals().get("bgm_choice") or st.session_state.get("fb7_bgm_choice") or "Tắt nhạc nền",
+                    "bgm_volume": float(st.session_state.get("fb7_bgm_volume", 0.14)),
+                    "shuffle_mode": st.session_state.get("fb7_shuffle_mode", 'Giữ nguyên thứ tự cảnh'),
+                    "reframe_mode": st.session_state.get("fb7_reframe_mode", 'crop'),
+                    "transition_mode": st.session_state.get("fb7_transition_mode", 'Tự động xen kẽ'),
+                    "color_preset": st.session_state.get("fb7_color_preset", 'Ngẫu nhiên tự nhiên'),
+                    "fade_sec": float(st.session_state.get("fb7_fade_sec", 0.25)),
+                    "use_scene_detect": bool(st.session_state.get("fb7_use_scene_detect", True)),
+                    "zoom_effect": bool(st.session_state.get("fb7_zoom_effect", True)),
+                    "mirror_flip": bool(st.session_state.get("fb7_mirror_flip", False)),
+                    "cover_old_sub": bool(st.session_state.get("fb7_cover_old_sub", False)),
+                    "old_y0": int(st.session_state.get("fb7_old_y0", 72)),
+                    "old_y1": int(st.session_state.get("fb7_old_y1", 88)),
+                    "hook_title": st.session_state.get("fb7_hook_title", ''),
+                    "channel_slogan": st.session_state.get("fb7_channel_slogan", 'Theo dõi Gia Đình Su Đô để có thêm nhiều deal hời'),
+                    "out_res_label": st.session_state.get("fb7_out_res_label", '1080p Full HD (1080x1920)'),
+                    "sharpen": bool(st.session_state.get("fb7_sharpen", True)),
+                    "burn_sub": bool(st.session_state.get("fb7_burn_sub", True)),
+                    "sub_chunk": bool(st.session_state.get("fb7_sub_chunk", True)),
+                    "sub_words": int(st.session_state.get("fb7_sub_words", 5)),
+                    "sub_pos_preset": st.session_state.get("fb7_sub_pos_preset", 'Dưới chuẩn TikTok'),
+                    "sub_y_pct": int(st.session_state.get("fb7_sub_y_pct", 76)),
+                    "sub_max_w": int(st.session_state.get("fb7_sub_max_w", 86)),
+                    "sub_align": st.session_state.get("fb7_sub_align", 'Giữa'),
+                    "sub_font_size": int(st.session_state.get("fb7_sub_font_size", 34)),
+                    "sub_bold": bool(st.session_state.get("fb7_sub_bold", True)),
+                    "sub_upper": bool(st.session_state.get("fb7_sub_upper", False)),
+                    "sub_color": st.session_state.get("fb7_sub_color", '#FFFFFF'),
+                    "sub_stroke_w": int(st.session_state.get("fb7_sub_stroke_w", 3)),
+                    "sub_stroke_color": st.session_state.get("fb7_sub_stroke_color", '#000000'),
+                    "sub_shadow": bool(st.session_state.get("fb7_sub_shadow", True)),
+                    "sub_bg_on": bool(st.session_state.get("fb7_sub_bg_on", False)),
+                    "sub_bg_color": st.session_state.get("fb7_sub_bg_color", '#000000'),
+                    "sub_bg_op": int(st.session_state.get("fb7_sub_bg_op", 60)),
+                    "sub_bg_rad": int(st.session_state.get("fb7_sub_bg_rad", 12)),
+                    "sub_anim": st.session_state.get("fb7_sub_anim", 'Pop nhẹ'),
+                    "wm_type": st.session_state.get("fb7_wm_type", 'Tắt'),
+                    "wm_mode": st.session_state.get("fb7_wm_mode", 'Góc cố định'),
+                    "wm_text": st.session_state.get("fb7_wm_text", 'Gia Đình Su Đô'),
+                    "wm_size": int(st.session_state.get("fb7_wm_size", 24)),
+                    "wm_color": st.session_state.get("fb7_wm_color", '#FFFFFF'),
+                    "wm_stroke": int(st.session_state.get("fb7_wm_stroke", 2)),
+                    "wm_logo_bytes": locals().get("wm_logo_up").getvalue() if locals().get("wm_logo_up") is not None else b"",
+                    "wm_logo_w": int(st.session_state.get("fb7_wm_logo_w", 18)),
+                    "wm_op": int(st.session_state.get("fb7_wm_op", 65)),
+                    "wm_angle": int(st.session_state.get("fb7_wm_angle", 0)),
+                    "wm_speed": float(st.session_state.get("fb7_wm_speed", 1.0)),
+                    "wm_margin": int(st.session_state.get("fb7_wm_margin", 24)),
+                    "wm_xp": int(st.session_state.get("fb7_wm_xp", 82)),
+                    "wm_yp": int(st.session_state.get("fb7_wm_yp", 12)),
+                    "gemini_api_key": _get_gemini_key(),
+                },
+            )
+            st.success(f"✅ Đã đưa tác vụ `#{job.job_id}` vào hàng đợi chạy ngầm! Bạn có thể đóng trình duyệt hoặc thêm tiếp video khác.")
+            st.rerun()
+
+# --- BANG THEO DOI TIEN DO CHAY NGAM ---
+jobs_list = list_fb_jobs()
+if jobs_list:
+    st.markdown("### ⏳ Tiến độ Dựng & Đẩy Facebook Reels chạy ngầm")
+    has_running = any(j.status in ("queued", "running") for j in jobs_list)
+    if has_running:
+        st.caption("🔄 Đang xử lý ngầm... Bấm **Làm mới tiến độ** để cập nhật trạng thái mới nhất.")
+
+        # Tu dong cap nhat giao dien moi 0.5s khi con job dang xu ly (nhay tung 1% tu dong)
+        _has_active_jobs = any(
+        str(j.get("status", "")).lower() in ("queued", "running", "processing", "pending")
+        for j in (jobs if isinstance(jobs, list) else (jobs.values() if isinstance(jobs, dict) else []))
+        )
+        if _has_active_jobs:
+        import time as _time_auto
+        _time_auto.sleep(0.35)
+        st.rerun()
+        if st.button("🔄 Làm mới tiến độ", key="fb7_refresh_jobs_2"):
+            st.rerun()
+
+    for jb in jobs_list:
+        with st.container(border=True):
+            c1, c2 = st.columns([3.2, 1.2])
+            status_badge = {
+                "queued": "🕒 Đang chờ lượt",
+                "running": "⚙️ Đang xử lý",
+                "done": "✅ Hoàn thành",
+                "error": "❌ Lỗi",
+            }.get(_jb_get(jb, 'status', default='running'), _jb_get(jb, 'status', default='running'))
+            c1.markdown(f"**#{_jb_get(jb, 'job_id', 'id', default='')} — {_jb_get(jb, 'title', default='Reels Video')}** | {status_badge} ({_job_pct(jb)}%)")
+            c1.progress(max(0, min(100, int(_job_pct(jb)))) / 100.0)
+            c1.caption(f"{_jb_get(jb, 'step_text', 'status_text', 'message', default='Đang xử lý...')} • Quy tắc link: `{_jb_get(jb, 'matched_rule', 'matched_rule_label', 'rule_name', default='Tự động')}`")
+            if jb.product_url:
+                c1.code(jb.product_url, language=None)
+            if jb.comment_note:
+                c1.info(jb.comment_note)
+            if _jb_get(jb, 'error_msg', 'error', default=''):
+                c1.error(_jb_get(jb, 'error_msg', 'error', default=''))
+
+            if _jb_get(jb, 'status', default='running') == "done" and _jb_get(jb, 'output_path', 'video_path', default='') and Path(_jb_get(jb, 'output_path', 'video_path', default='')).exists():
+                c2.download_button(
+                    "⬇️ Tải MP4",
+                    data=Path(_jb_get(jb, 'output_path', 'video_path', default='')).read_bytes(),
+                    file_name=f"fb_reel_{_jb_get(jb, 'job_id', 'id', default='')}.mp4",
+                    mime="video/mp4",
+                    key=f"dl_fb_{_jb_get(jb, 'job_id', 'id', default='')}",
+                    use_container_width=True,
+                )
+                if jb.reel_url:
+                    c2.link_button("🔗 Mở Meta / Reels", jb.reel_url, use_container_width=True)
+            if _jb_get(jb, 'status', default='running') in ("done", "error"):
+                if c2.button("🗑️ Xóa dòng", key=f"del_fb_{_jb_get(jb, 'job_id', 'id', default='')}", use_container_width=True):
+                    delete_fb_job(_jb_get(jb, 'job_id', 'id', default=''))
+                    st.rerun()
+
+# --- DANH SACH BAN NHAP DANG CHO TU DONG BINH LUAN KHI BAM DANG ---
+pending_drafts = load_pending_draft_comments()
+if pending_drafts:
+    with st.expander(f"⏳ Đang theo dõi {len(pending_drafts)} Bản nháp chờ bạn bấm Đăng (Tự động bình luận Link + Ảnh ngay khi lên sóng)", expanded=True):
+        st.caption(
+            "Hệ thống tự kiểm tra mỗi 90 giây (và ngay khi mở trang). Ngay khi bạn gắn thẻ Affiliate & bấm **Đăng** (hoặc đến giờ hẹn lịch) "
+            "trên Facebook / Meta Business Suite, bình luận kèm Link + Ảnh sẽ tự động nhảy vào bài."
+        )
+        for p_vid, p_item in list(pending_drafts.items()):
+            pc1, pc2 = st.columns([3.2, 1.2])
+            pc1.markdown(
+                f"🎬 **{p_item.get('title') or p_vid}** — Video ID: `{p_vid}`  \n"
+                f"💬 _{p_item.get('comment_with_link', '')}_ {'(+ 🖼️ Ảnh)' if p_item.get('comment_image_ref') else ''}"
+            )
+            if pc2.button("💬 Vừa đăng xong? Bắn CMT ngay", key=f"flush_cmt_{p_vid}", use_container_width=True):
+                res_logs = check_and_flush_published_drafts(target_video_id=p_vid)
+                for rl in res_logs:
+                    (st.success if rl.startswith("✅") else st.warning)(rl)
+                st.rerun()
+
+# --- NHAT KY CAC BAI REELS DA DANG ---
+hist = load_post_history()
+if hist:
+    with st.expander("📜 Nhật ký Facebook Reels đã đăng tự động", expanded=False):
+        for item in hist[:15]:
+            st.markdown(
+                f"- `{item.get('time')}` | **{item.get('title')}** (`{item.get('folder_tag')}`) "
+                f"→ [Xem Reels]({item.get('reel_url')}) | Link gắn: `{item.get('product_url') or 'Không'}` ({item.get('comment_note', '')})"
+            )
+    crop_gemini_logo = st.checkbox(
+        "✂️ Tự động xóa logo góc Gemini / Veo (Zoom crop 6%)",
+        value=True,
+        key="aio_crop_gemini_logo",
+        help="Tự động zoom nhẹ 6% và căn khung 1080x1920 để cắt sạch watermark ở góc dưới bên phải video tạo từ Gemini/Veo.",
+    )
+    import os as _os_crop
+    _os_crop.environ["AIO_CROP_GEMINI_LOGO"] = "1" if crop_gemini_logo else "0"
+
+
+=== FILE: studio_all_in_one\fb_reels_publisher.py ===
+
+def _extract_valid_ea_token(val) -> str:
+    if isinstance(val, dict):
+        for k in ("access_token", "page_access_token", "token"):
+            if val.get(k):
+                val = val[k]
+                break
+    s = str(val or "").strip()
+    m = re.search(r"(EA[A-Za-z0-9_\-|]{30,})", s)
+    return m.group(1) if m else re.sub(r"[^A-Za-z0-9_\-|]", "", s)
+
+
+def _strict_sanitize_fb_token(raw_token: str) -> str:
+    if not raw_token:
+        return ""
+    s = str(raw_token).strip().strip('"').strip("'")
+    m = re.search(r"(EA[A-Za-z0-9]{40,})", s)
+    if m:
+        return m.group(1)
+    return re.sub(r"[^A-Za-z0-9]", "", s)
+
+import random
+import hashlib
+import base64
+import json
+import os
+import re
+import shutil
+import tempfile
+import threading
+import time
+import unicodedata
+import uuid
+from dataclasses import dataclass, field
+from datetime import datetime
+from pathlib import Path
+from typing import Any, Optional
+
+import requests
+import streamlit as st
+
+from studio_all_in_one.video_remix_aio import (
+    extract_combined_audio_mp3,
+    remix_videos_auto,
+    transcribe_and_rewrite_subs,
+)
+
+_LOCAL_DIR = Path(tempfile.gettempdir()) / "ai_video_studio_fb_reels"
+_LOCAL_DIR.mkdir(parents=True, exist_ok=True)
+_RULES_LOCAL_FILE = _LOCAL_DIR / "fb_link_rules.json"
+_HISTORY_LOCAL_FILE = _LOCAL_DIR / "fb_post_history.json"
+_GH_RULES_PATH = "presets/fb_link_rules.json"
+
+_LOCK = threading.Lock()
+_RENDER_SEM = threading.Semaphore(1)
+_JOB_TTL_SEC = 4 * 3600
+
+
+def _get_secret(key: str) -> str:
+    val = os.environ.get(key, "")
+    if val:
+        return str(val).strip()
+    try:
+        if key in st.secrets:
+            return str(st.secrets[key]).strip()
+    except Exception:
+        pass
+    return ""
+
+
+def get_fb_credentials() -> tuple[str, str]:
+    page_id = _get_secret("FB_PAGE_ID")
+    token = _get_secret("FB_PAGE_ACCESS_TOKEN")
+    return page_id, token
+
+
+def _gh_cfg() -> tuple[str, str, str]:
+    token = _get_secret("GITHUB_PRESET_TOKEN")
+    repo = _get_secret("GITHUB_PRESET_REPO")
+    branch = _get_secret("GITHUB_PRESET_BRANCH") or "main"
+    return token, repo, branch
+
+
+def _gh_headers(token: str) -> dict[str, str]:
+    return {
+        "Authorization": f"Bearer {token}",
+        "Accept": "application/vnd.github+json",
+        "X-GitHub-Api-Version": "2022-11-28",
+    }
+
+
+def _slugify_key(s: str) -> str:
+    txt = unicodedata.normalize("NFD", (s or "").lower())
+    txt = "".join(c for c in txt if unicodedata.category(c) != "Mn")
+    txt = txt.replace("đ", "d")
+    txt = re.sub(r"[^a-z0-9]+", "_", txt).strip("_")
+    return txt
+
+
+def load_link_rules() -> dict[str, dict[str, str]]:
+    """Doc bang quy tac {folder_key: {url, comment_prefix, label}} tu GitHub hoac local."""
+    token, repo, branch = _gh_cfg()
+    if token and repo:
+        try:
+            url = f"https://api.github.com/repos/{repo}/contents/{_GH_RULES_PATH}?ref={branch}"
+            r = requests.get(url, headers=_gh_headers(token), timeout=12)
+            if r.status_code == 200:
+                raw = base64.b64decode(r.json().get("content", "")).decode("utf-8")
+                data = json.loads(raw)
+                if isinstance(data, dict):
+                    _RULES_LOCAL_FILE.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+                    return data
+        except Exception:
+            pass
+    if _RULES_LOCAL_FILE.exists():
+        try:
+            data = json.loads(_RULES_LOCAL_FILE.read_text(encoding="utf-8"))
+            if isinstance(data, dict):
+                return data
+        except Exception:
+            pass
+    return {
+        "default": {
+            "label": "Link mặc định (khi không khớp tên thư mục)",
+            "url": "",
+            "comment_prefix": "🛒 Săn deal chính hãng giá mềm ở đây nha cả nhà:",
+        }
+    }
+
+
+def save_link_rules(rules: dict[str, dict[str, str]]) -> tuple[bool, str]:
+    _RULES_LOCAL_FILE.write_text(json.dumps(rules, ensure_ascii=False, indent=2), encoding="utf-8")
+    token, repo, branch = _gh_cfg()
+    if not (token and repo):
+        return True, "Đã lưu tạm trên server (chưa cấu hình GitHub Secret)."
+    try:
+        api_url = f"https://api.github.com/repos/{repo}/contents/{_GH_RULES_PATH}"
+        sha = None
+        r_get = requests.get(f"{api_url}?ref={branch}", headers=_gh_headers(token), timeout=12)
+        if r_get.status_code == 200:
+            sha = r_get.json().get("sha")
+        payload: dict[str, Any] = {
+            "message": "Update Facebook Reels link mapping rules",
+            "content": base64.b64encode(json.dumps(rules, ensure_ascii=False, indent=2).encode("utf-8")).decode("ascii"),
+            "branch": branch,
+        }
+        if sha:
+            payload["sha"] = sha
+        r_put = requests.put(api_url, headers=_gh_headers(token), json=payload, timeout=15)
+        if r_put.status_code in (200, 201):
+            return True, f"Đã đồng bộ kho link lên GitHub ({repo})."
+        return False, f"GitHub HTTP {r_put.status_code}: {r_put.text[:140]}"
+    except Exception as exc:
+        return False, str(exc)
+
+
+
+def upload_rule_image_to_github(rule_slug: str, filename: str, img_bytes: bytes) -> tuple[bool, str]:
+    """Luu anh san pham kem quy tac len GitHub Private Repo de dung lai vinh vien."""
+    if not img_bytes:
+        return True, ""
+    ext = Path(filename or "product.jpg").suffix.lower()
+    if ext not in (".jpg", ".jpeg", ".png", ".webp"):
+        ext = ".jpg"
+    rel_path = f"presets/fb_link_images/{rule_slug}{ext}"
+    local_img = _LOCAL_DIR / f"rule_img_{rule_slug}{ext}"
+    local_img.write_bytes(img_bytes)
+
+    token, repo, branch = _gh_cfg()
+    if not (token and repo):
+        return True, str(local_img)
+    try:
+        api_url = f"https://api.github.com/repos/{repo}/contents/{rel_path}"
+        sha = None
+        r_get = requests.get(f"{api_url}?ref={branch}", headers=_gh_headers(token), timeout=12)
+        if r_get.status_code == 200:
+            sha = r_get.json().get("sha")
+        payload: dict[str, Any] = {
+            "message": f"Upload product image for rule {rule_slug}",
+            "content": base64.b64encode(img_bytes).decode("ascii"),
+            "branch": branch,
+        }
+        if sha:
+            payload["sha"] = sha
+        r_put = requests.put(api_url, headers=_gh_headers(token), json=payload, timeout=20)
+        if r_put.status_code in (200, 201):
+            return True, rel_path
+        return False, f"GitHub HTTP {r_put.status_code}: {r_put.text[:120]}"
+    except Exception as exc:
+        return False, str(exc)
+
+
+def fetch_rule_image_bytes(image_ref: str) -> tuple[str, bytes]:
+    """Tai bytes anh tu duong dan local hoac tu GitHub Private Repo."""
+    ref = (image_ref or "").strip()
+    if not ref:
+        return "", b""
+    p_local = Path(ref)
+    if p_local.exists() and p_local.is_file():
+        return p_local.name, p_local.read_bytes()
+    token, repo, branch = _gh_cfg()
+    if token and repo and ref.startswith("presets/"):
+        try:
+            url = f"https://api.github.com/repos/{repo}/contents/{ref}?ref={branch}"
+            r = requests.get(url, headers=_gh_headers(token), timeout=15)
+            if r.status_code == 200:
+                raw = base64.b64decode(r.json().get("content", ""))
+                return Path(ref).name, raw
+        except Exception:
+            pass
+    return "", b""
+
+
+
+_DEFAULT_CMT_TEMPLATES = [
+    "🛒 Link săn deal chính hãng ở đây nha cả nhà:",
+    "👇 Mình để sẵn link mua chính hãng ở đây cho mọi người tiện tham khảo nha:",
+    "✨ Ai đang tìm mẫu này thì xem chi tiết + giá ưu đãi tại đây nhé:",
+    "🎁 Deal hời hôm nay mình ghim sẵn ở đây cho cả nhà nè:",
+    "📌 Link đặt hàng chính hãng (đang có mã giảm giá) ở ngay dưới đây ạ:",
+    "🛍️ Cả nhà bấm vào đây để xem đúng mẫu mình dùng trong video nha:",
+    "🔥 Đang có trợ giá tốt lắm ạ, mọi người tham khảo link chính hãng ở đây nhé:",
+    "💝 Mình gắn sẵn link shop uy tín ở đây để cả nhà khỏi mất công tìm nè:",
+    "👉 Xem thông tin chi tiết & đặt hàng chính hãng tại đây nha mọi người:",
+    "🌟 Mẫu này đang được ưu đãi, mình để link chuẩn ở đây cho ai cần nha:",
+    "🛒 Ghim nhẹ chiếc link chính hãng cho cả nhà cùng săn sale nè:",
+    "✨ Link sản phẩm mình để ngay đây, mọi người bấm vào xem nha:",
+    "📦 Đặt hàng chính hãng tại đây để nhận ưu đãi tốt nhất nha cả nhà:",
+    "👇 Ai hỏi link mẫu này thì mình để sẵn ngay bên dưới rồi nha:",
+    "🎉 Săn nhanh kẻo hết mã giảm nha cả nhà, link chính hãng ở đây ạ:",
+]
+
+_GENERIC_PREFIXES = {
+    "",
+    "🛒 link săn deal chính hãng ở đây nha cả nhà:",
+    "🛒 săn deal chính hãng giá mềm ở đây nha cả nhà:",
+    "🛒 link săn deal chính hãng:",
+    "(tự động random câu dẫn mỗi bài)",
+}
+
+
+def pick_random_comment_prefix(custom_prefix: str = "") -> str:
+    clean = (custom_prefix or "").strip()
+    if clean and clean.lower() not in _GENERIC_PREFIXES:
+        # Neu nguoi dung nhap nhieu mau ngan cach boi dau | thi cung random luon
+        choices = [c.strip() for c in clean.split("|") if c.strip()]
+        if choices:
+            return random.choice(choices)
+    return random.choice(_DEFAULT_CMT_TEMPLATES)
+
+
+def format_random_product_comment(url: str, custom_prefix: str = "") -> str:
+    u = (url or "").strip()
+    pref = pick_random_comment_prefix(custom_prefix)
+    if not u:
+        return pref
+    if "{link}" in pref:
+        return pref.replace("{link}", u).strip()
+    return f"{pref} {u}".strip()
+
+
+def resolve_product_link(
+    rules: dict[str, dict[str, str]],
+    folder_or_key: str = "",
+    filenames: Optional[list[str]] = None,
+    manual_url: str = "",
+    manual_prefix: str = "",
+) -> tuple[str, str, str, str]:
+    """Tra ve (matched_rule_name, product_url, full_comment_text, image_ref) voi cau dan random."""
+    m_url = (manual_url or "").strip()
+    m_pref = (manual_prefix or "").strip()
+    if m_url:
+        return "Nhập tay trực tiếp", m_url, format_random_product_comment(m_url, m_pref), ""
+
+    candidates: list[str] = []
+    if folder_or_key:
+        candidates.append(_slugify_key(folder_or_key))
+    for fn in filenames or []:
+        stem = Path(fn).stem
+        candidates.append(_slugify_key(stem))
+
+    for k, info in rules.items():
+        if k == "default":
+            continue
+        k_slug = _slugify_key(k)
+        if not k_slug:
+            continue
+        url = str((info or {}).get("url") or "").strip()
+        img_ref = str((info or {}).get("image_ref") or "").strip()
+        if not url and not img_ref:
+            continue
+        for cand in candidates:
+            if k_slug == cand or k_slug in cand:
+                pref = str((info or {}).get("comment_prefix") or m_pref).strip()
+                lbl = str((info or {}).get("label") or k).strip()
+                cmt = format_random_product_comment(url, pref)
+                return f"{lbl} ({k})", url, cmt, img_ref
+
+    d_info = rules.get("default") or {}
+    d_url = str(d_info.get("url") or "").strip()
+    d_img = str(d_info.get("image_ref") or "").strip()
+    if d_url or d_img:
+        d_pref = str(d_info.get("comment_prefix") or m_pref).strip()
+        cmt = format_random_product_comment(d_url, d_pref)
+        return "Mặc định (default)", d_url, cmt, d_img
+
+    return "Không gắn link", "", "", ""
+
+
+
+def _clean_fb_token(raw_token: str) -> str:
+    t = str(raw_token or "").strip().strip('"').strip("'")
+    m = re.search(r"(EA[A-Za-z0-9_\-]{40,})", t)
+    if m:
+        return m.group(1)
+    t = re.sub(r"\s+", "", t)
+    return t
+
+
+def _resolve_page_access_token(page_id: str, raw_token: str) -> str:
+    tok = _strict_sanitize_fb_token(raw_token)
+    pid = re.sub(r"[^0-9]", "", str(page_id or ""))
+    if not tok or not pid:
+        return tok
+    try:
+        r = requests.get(
+            f"https://graph.facebook.com/v21.0/{pid}",
+            params={"fields": "access_token", "access_token": tok},
+            timeout=15,
+        )
+        if r.ok:
+            pt = _strict_sanitize_fb_token((r.json() or {}).get("access_token") or "")
+            if pt.startswith("EA") and len(pt) >= 50:
+                return pt
+        else:
+            err_msg = ((r.json() or {}).get("error") or {}).get("message", "")
+            if "Malformed" in err_msg or "Invalid OAuth" in err_msg:
+                raise RuntimeError(
+                    f"Token Facebook không hợp lệ hoặc đã hết hạn ({err_msg}). "
+                    f"Hãy vào Graph API Explorer tạo lại User/Page Token mới và lưu lại Fanpage."
+                )
+    except RuntimeError:
+        raise
+    except Exception:
+        pass
+    return tok
+
+def publish_video_to_facebook_reels(
+    mp4_path: Path,
+    description: str,
+    page_id: str,
+    access_token: str,
+    comment_with_link: str = "",
+    comment_image_path: Optional[Path] = None,
+    video_state: str = "PUBLISHED",
+    enable_comment: bool = True,
+) -> dict[str, str]:
+    token = _resolve_page_access_token(page_id, access_token)
+    access_token = token
+    """Dang video MP4 len Facebook Page Reels (PUBLISHED hoac DRAFT) + tu dong binh luan Link & Anh."""
+    pid = (page_id or "").strip()
+    tok = _strict_sanitize_fb_token(_clean_fb_token(access_token))
+    if len(tok) < 50 or not tok.startswith("EA"):
+        raise RuntimeError(f"Token Fanpage không hợp lệ hoặc bị lỗi giải mã (len={len(tok)}, prefix='{tok[:6]}'). Vui lòng xóa Fanpage đã lưu và thêm lại bằng Page Access Token mới.")
+    if not pid or not tok:
+        raise RuntimeError("Thiếu FB Page ID hoặc FB Page Access Token.")
+    if not mp4_path.exists() or mp4_path.stat().st_size < 1024:
+        raise RuntimeError("File video đầu ra không hợp lệ để đăng Facebook.")
+
+    graph_base = "https://graph.facebook.com/v21.0"
+    rupload_base = "https://rupload.facebook.com/video-upload/v21.0"
+    file_size = mp4_path.stat().st_size
+
+    # Pha 1: Khoi tao phien upload Reels
+    if not token or not token.startswith("EA") or len(token) < 60:
+        _preview = (token[:8] + "...") if token else "(trống)"
+        raise RuntimeError(
+            f"Token đang lưu không phải Page Access Token của Facebook (độ dài={len(token)}, bắt đầu bằng='{_preview}'). "
+            "Có thể trình duyệt đã tự điền nhầm mật khẩu hoặc bạn dán nhầm ID/Secret. "
+            "Hãy mở Graph API Explorer -> chọn Fanpage -> Generate Access Token (bắt đầu bằng EAA...) -> dán vào Cấu hình Fanpage và bấm Lưu lại!"
+        )
+    r_init = requests.post(
+        f"{graph_base}/{pid}/video_reels",
+        data={"upload_phase": "start", "access_token": _extract_valid_ea_token(_strict_sanitize_fb_token(tok))},
+        timeout=30,
+    )
+    if r_init.status_code != 200:
+        raise RuntimeError(f"FB Reels Start lỗi (HTTP {r_init.status_code}) [len={len(tok)}, prefix={tok[:6]}]: {r_init.text[:220]}")
+    init_data = r_init.json()
+    video_id = str(init_data.get("video_id") or "").strip()
+    upload_url = str(init_data.get("upload_url") or f"{rupload_base}/{video_id}").strip()
+    if not video_id:
+        raise RuntimeError(f"FB không trả về video_id: {init_data}")
+
+    # Pha 2: Upload nhi phan file MP4
+    with mp4_path.open("rb") as f_bin:
+        r_up = requests.post(
+            upload_url,
+            headers={
+                "Authorization": f"OAuth {tok}",
+                "offset": "0",
+                "file_size": str(file_size),
+                "Content-Type": "application/octet-stream",
+            },
+            data=f_bin,
+            timeout=300,
+        )
+    if r_up.status_code not in (200, 201):
+        raise RuntimeError(f"FB Reels Upload binary lỗi (HTTP {r_up.status_code}): {r_up.text[:220]}")
+
+    # Pha 3: Xuat ban Reels (PUBLISHED hoac DRAFT)
+    state_clean = "DRAFT" if str(video_state or "").upper() == "DRAFT" else "PUBLISHED"
+    r_fin = requests.post(
+        f"{graph_base}/{pid}/video_reels",
+        data={
+            "upload_phase": "finish",
+            "video_id": video_id,
+            "video_state": state_clean,
+            "description": (description or "").strip(),
+            "access_token": _extract_valid_ea_token(_strict_sanitize_fb_token(tok)),
+        },
+        timeout=60,
+    )
+    if r_fin.status_code != 200:
+        raise RuntimeError(f"FB Reels Finish lỗi (HTTP {r_fin.status_code}): {r_fin.text[:220]}")
+
+    # Pha 4: Xu ly binh luan Link + Anh (ban ngay neu PUBLISHED, hoac dua vao hang cho theo doi neu DRAFT)
+    comment_id = ""
+    comment_note = ""
+    cmt_txt = (comment_with_link or "").strip()
+    # Neu cmt_txt dang dung mot trong cac mau mac dinh thi random lai lan nua ngay thoi diem xuat ban
+    for _tpl in _DEFAULT_CMT_TEMPLATES:
+        if cmt_txt.startswith(_tpl):
+            _rest_url = cmt_txt[len(_tpl):].strip()
+            if _rest_url:
+                cmt_txt = format_random_product_comment(_rest_url)
+            break
+    has_img = bool(comment_image_path and Path(comment_image_path).exists() and Path(comment_image_path).stat().st_size > 100)
+
+    if state_clean == "DRAFT":
+        if enable_comment and (cmt_txt or has_img):
+            queue_draft_auto_comment(
+                video_id=video_id,
+                page_id=pid,
+                access_token=tok,
+                title=(description or "").splitlines()[0][:80],
+                comment_with_link=cmt_txt,
+                comment_image_local=str(comment_image_path) if has_img and comment_image_path else "",
+            )
+            ensure_draft_watcher_running()
+            comment_note = "Đã lưu Bản nháp + Đã hẹn tự động bình luận Link & Ảnh ngay khi bạn bấm Đăng!"
+        else:
+            comment_note = "Đã lưu vào Bản nháp (Drafts) Fanpage — mở Meta Business Suite / Facebook để gắn thẻ Link trực tiếp lên video và bấm Đăng."
+    elif enable_comment and (cmt_txt or has_img):
+        time.sleep(4.0)
+        try:
+            photo_id = ""
+            img_err_note = ""
+            if has_img and comment_image_path is not None:
+                p_img = Path(comment_image_path)
+                mime_guess = "image/png" if p_img.suffix.lower() == ".png" else "image/jpeg"
+                with p_img.open("rb") as f_img:
+                    r_photo = requests.post(
+                        f"{graph_base}/{pid}/photos",
+                        data={"published": "false", "access_token": _extract_valid_ea_token(_strict_sanitize_fb_token(tok))},
+                        files={"source": (p_img.name, f_img, mime_guess)},
+                        timeout=45,
+                    )
+                if r_photo.status_code == 200:
+                    photo_id = str(r_photo.json().get("id") or "").strip()
+                else:
+                    img_err_note = f" (lỗi tải ảnh HTTP {r_photo.status_code})"
+
+            cmt_payload: dict[str, str] = {"access_token": _extract_valid_ea_token(_strict_sanitize_fb_token(tok))}
+            if cmt_txt:
+                cmt_payload["message"] = cmt_txt
+            if photo_id:
+                cmt_payload["attachment_id"] = photo_id
+
+            r_cmt = requests.post(
+                f"{graph_base}/{video_id}/comments",
+                data=cmt_payload,
+                timeout=30,
+            )
+            if r_cmt.status_code == 200:
+                comment_id = str(r_cmt.json().get("id") or "")
+                if photo_id:
+                    comment_note = "Đã bình luận gắn link + ảnh sản phẩm thành công"
+                else:
+                    comment_note = f"Đã bình luận gắn link thành công{img_err_note}"
+            else:
+                comment_note = f"Đăng Reels OK nhưng lỗi bình luận (HTTP {r_cmt.status_code}): {r_cmt.text[:100]}"
+        except Exception as e_cmt:
+            comment_note = f"Đăng Reels OK nhưng lỗi bình luận: {str(e_cmt)[:90]}"
+
+    reel_url = (
+        "https://business.facebook.com/latest/reels_composer"
+        if state_clean == "DRAFT"
+        else f"https://www.facebook.com/reel/{video_id}"
+    )
+    return {
+        "video_id": video_id,
+        "reel_url": reel_url,
+        "comment_id": comment_id,
+        "comment_note": comment_note,
+    }
+
+
+def _append_post_history(entry: dict[str, Any]) -> None:
+    try:
+        items = []
+        if _HISTORY_LOCAL_FILE.exists():
+            items = json.loads(_HISTORY_LOCAL_FILE.read_text(encoding="utf-8"))
+        if not isinstance(items, list):
+            items = []
+        items.insert(0, entry)
+        _HISTORY_LOCAL_FILE.write_text(json.dumps(items[:50], ensure_ascii=False, indent=2), encoding="utf-8")
+    except Exception:
+        pass
+
+
+def load_post_history() -> list[dict[str, Any]]:
+    if _HISTORY_LOCAL_FILE.exists():
+        try:
+            data = json.loads(_HISTORY_LOCAL_FILE.read_text(encoding="utf-8"))
+            if isinstance(data, list):
+                return data
+        except Exception:
+            pass
+    return []
+
+
+@dataclass
+class FbReelsBgJob:
+    job_id: str
+    title: str
+    folder_tag: str
+    matched_rule: str
+    product_url: str
+    created_at: str
+    created_ts: float
+    auto_publish_fb: bool = True
+    status: str = "queued"
+    progress_pct: int = 5
+    stage: str = "Đang chờ trong hàng đợi..."
+    error: str = ""
+    out_mp4: Optional[Path] = None
+    work_dir: Optional[Path] = None
+    ai_caption: str = ""
+    reel_url: str = ""
+    comment_note: str = ""
+
+
+_FB_JOBS: dict[str, FbReelsBgJob] = {}
+
+
+def list_fb_jobs() -> list[FbReelsBgJob]:
+    with _LOCK:
+        now = time.time()
+        expired = [jid for jid, j in _FB_JOBS.items() if (now - j.created_ts) > _JOB_TTL_SEC and j.status in ("done", "error")]
+        for jid in expired:
+            jb = _FB_JOBS.pop(jid, None)
+            if jb and jb.work_dir and jb.work_dir.exists():
+                shutil.rmtree(jb.work_dir, ignore_errors=True)
+        return sorted(_FB_JOBS.values(), key=lambda j: j.created_ts, reverse=True)
+
+
+def delete_fb_job(job_id: str) -> None:
+    with _LOCK:
+        jb = _FB_JOBS.pop(job_id, None)
+        if jb and jb.status != "running" and jb.work_dir and jb.work_dir.exists():
+            shutil.rmtree(jb.work_dir, ignore_errors=True)
+
+
+def _update_fb_job(job_id: str, **kwargs: Any) -> None:
+    with _LOCK:
+        jb = _FB_JOBS.get(job_id)
+        if jb is not None:
+            for k, v in kwargs.items():
+                setattr(jb, k, v)
+
+
+def _fb_worker_entry(
+    job_id: str,
+    src_paths: list[Path],
+    bgm_path: Optional[Path],
+    params: dict[str, Any],
+) -> None:
+    try:
+        _update_fb_job(job_id, status="queued", progress_pct=8, stage="Đang xếp hàng trên server (an toàn khi thoát tab)...")
+        with _RENDER_SEM:
+            _update_fb_job(job_id, status="running", progress_pct=15, stage="Đang phân tích âm thanh & tạo sub AI...")
+            subs_to_use: list[str] = list(params.get("new_subs") or [])
+            caption_to_use: str = str(params.get("custom_caption") or "").strip()
+
+            if params.get("auto_ai_rewrite") or not caption_to_use:
+                work_dir = Path(params["work_dir"])
+                aud_mp3 = extract_combined_audio_mp3(src_paths, work_dir / "extracted_audio.mp3", max_sec=90)
+                ai_res = transcribe_and_rewrite_subs(
+                    audio_mp3=aud_mp3,
+                    gemini_api_key=str(params.get("gemini_api_key") or ""),
+                    rewrite_style=str(params.get("rewrite_style") or "Trẻ trung, bắt trend TikTok/Reels"),
+                    num_segments=int(params.get("num_segments") or 4),
+                    extra_note=str(params.get("extra_note") or ""),
+                    similarity_pct=int(params.get("similarity_pct") or 60),
+                    previous_subs=params.get("previous_subs") or [],
+                    channel_slogan=str(params.get("channel_slogan") or ""),
+                )
+                if params.get("auto_ai_rewrite"):
+                    subs_to_use = list(ai_res.get("subs") or subs_to_use)
+                if not caption_to_use:
+                    caption_to_use = str(ai_res.get("caption") or "").strip()
+                _update_fb_job(job_id, ai_caption=caption_to_use)
+
+            _update_fb_job(job_id, progress_pct=42, stage="Đang lồng tiếng TTS & render video chuẩn Reels...")
+            out_mp4 = Path(params["out_mp4"])
+            remix_videos_auto(
+                video_paths=src_paths,
+                new_subs=subs_to_use,
+                out_mp4=out_mp4,
+                target_duration_sec=float(params.get("target_duration_sec", 18.0)),
+                num_segments=int(params.get("num_segments", 4)),
+                shuffle_mode=params.get("shuffle_mode"),
+                use_scene_detect=bool(params.get("use_scene_detect", True)),
+                mirror_flip=bool(params.get("mirror_flip", False)),
+                auto_grade=True,
+                color_preset=str(params.get("color_preset", "Ngẫu nhiên tự nhiên")),
+                zoom_effect=bool(params.get("zoom_effect", True)),
+                reframe_mode=str(params.get("reframe_mode", "crop")),
+                transition_mode=str(params.get("transition_mode", "Tự động xen kẽ")),
+                fade_sec=float(params.get("fade_sec", 0.25)),
+                cover_old_sub=bool(params.get("cover_old_sub", False)),
+                old_sub_band=tuple(params.get("old_sub_band", (72, 88))),
+                hook_title=str(params.get("hook_title", "")),
+                burn_sub=bool(params.get("burn_sub", True)),
+                enable_tts=bool(params.get("enable_tts", True)),
+                voice_label=str(params.get("voice_label", "🇻🇳 Hoài My – Nữ miền Nam (Tự nhiên)")),
+                speed_pct=int(params.get("speed_pct", 0)),
+                pitch_hz=int(params.get("pitch_hz", 0)),
+                sub_cfg=params.get("sub_cfg"),
+                wm_cfg=params.get("wm_cfg"),
+                bgm_path=bgm_path,
+                bgm_volume=float(params.get("bgm_volume", 0.14)),
+                out_size=tuple(params.get("out_size", (720, 1280))),
+                sharpen=bool(params.get("sharpen", True)),
+            )
+
+            reel_url = ""
+            cmt_note = ""
+            if params.get("auto_publish_fb"):
+                _update_fb_job(job_id, progress_pct=82, stage="Đang tải video lên Facebook Reels & bình luận gắn link...")
+                cmt_img_p = Path(params["comment_image_path"]) if params.get("comment_image_path") else None
+                pub_res = publish_video_to_facebook_reels(
+                    mp4_path=out_mp4,
+                    description=caption_to_use,
+                    page_id=str(params.get("fb_page_id") or ""),
+                    access_token=str(params.get("fb_access_token") or ""),
+                    comment_with_link=str(params.get("comment_with_link") or ""),
+                    comment_image_path=cmt_img_p,
+                    video_state=str(params.get("fb_video_state") or "PUBLISHED"),
+                    enable_comment=bool(params.get("fb_enable_comment", True)),
+                )
+
+                reel_url = pub_res.get("reel_url", "")
+                cmt_note = pub_res.get("comment_note", "")
+                _append_post_history({
+                    "time": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+                    "title": params.get("title", ""),
+                    "folder_tag": params.get("folder_tag", ""),
+                    "product_url": params.get("product_url", ""),
+                    "reel_url": reel_url,
+                    "comment_note": cmt_note,
+                })
+
+            _update_fb_job(
+                job_id,
+                status="done",
+                progress_pct=100,
+                stage="Hoàn tất & đã đăng Facebook Reels!" if params.get("auto_publish_fb") else "Hoàn tất dựng video!",
+                out_mp4=out_mp4,
+                reel_url=reel_url,
+                comment_note=cmt_note,
+            )
+    except Exception as exc:
+        _update_fb_job(
+            job_id,
+            status="error",
+            progress_pct=100,
+            stage="Lỗi xử lý / đăng Facebook",
+            error=str(exc),
+        )
+
+
+def submit_fb_reels_job(
+    uploaded_files: list[tuple[str, bytes]],
+    bgm_file: Optional[tuple[str, bytes]],
+    title: str,
+    folder_tag: str,
+    matched_rule: str,
+    product_url: str,
+    params: dict[str, Any],
+    comment_image_file: Optional[tuple[str, bytes]] = None,
+) -> FbReelsBgJob:
+    job_id = uuid.uuid4().hex[:8]
+    work_dir = _LOCAL_DIR / f"fbreel_{job_id}"
+    work_dir.mkdir(parents=True, exist_ok=True)
+
+    src_paths: list[Path] = []
+    for idx, (fname, raw_bytes) in enumerate(uploaded_files):
+        ext = Path(fname or f"in_{idx}.mp4").suffix or ".mp4"
+        dst = work_dir / f"src_{idx}{ext}"
+        dst.write_bytes(raw_bytes)
+        src_paths.append(dst)
+
+    bgm_path: Optional[Path] = None
+    if bgm_file is not None and bgm_file[1]:
+        b_ext = Path(bgm_file[0] or "bgm.mp3").suffix or ".mp3"
+        bgm_path = work_dir / f"bgm_custom{b_ext}"
+        bgm_path.write_bytes(bgm_file[1])
+    elif params.get("existing_bgm_path"):
+        cand = Path(str(params["existing_bgm_path"]))
+        if cand.exists():
+            bgm_path = work_dir / f"bgm_lib{cand.suffix}"
+            shutil.copy2(cand, bgm_path)
+
+    cmt_img_saved: Optional[Path] = None
+    if comment_image_file is not None and comment_image_file[1]:
+        c_ext = Path(comment_image_file[0] or "cmt.jpg").suffix or ".jpg"
+        cmt_img_saved = work_dir / f"cmt_product{c_ext}"
+        cmt_img_saved.write_bytes(comment_image_file[1])
+    elif params.get("comment_image_ref"):
+        r_name, r_bytes = fetch_rule_image_bytes(str(params["comment_image_ref"]))
+        if r_bytes:
+            c_ext = Path(r_name or "cmt.jpg").suffix or ".jpg"
+            cmt_img_saved = work_dir / f"cmt_rule{c_ext}"
+            cmt_img_saved.write_bytes(r_bytes)
+
+    out_mp4 = work_dir / f"fbreel_{job_id}.mp4"
+    job_params = dict(params)
+    job_params["comment_image_path"] = str(cmt_img_saved) if cmt_img_saved else ""
+    job_params["work_dir"] = str(work_dir)
+    job_params["out_mp4"] = str(out_mp4)
+    job_params["title"] = title
+    job_params["folder_tag"] = folder_tag
+    job_params["product_url"] = product_url
+
+    job = FbReelsBgJob(
+        job_id=job_id,
+        title=(title or f"Reels #{job_id}").strip()[:50],
+        folder_tag=folder_tag,
+        matched_rule=matched_rule,
+        product_url=product_url,
+        created_at=datetime.now().strftime("%H:%M:%S"),
+        created_ts=time.time(),
+        auto_publish_fb=bool(params.get("auto_publish_fb", True)),
+        work_dir=work_dir,
+    )
+    with _LOCK:
+        _FB_JOBS[job_id] = job
+
+    t = threading.Thread(
+        target=_fb_worker_entry,
+        args=(job_id, src_paths, bgm_path, job_params),
+        name=f"fb-reel-{job_id}",
+        daemon=True,
+    )
+    t.start()
+    return job
+
+# ==============================================================================
+# MULTI-PAGE VAULT (KHO FANPAGE BAO MAT BANG MA PIN)
+# ==============================================================================
+_PAGES_LOCAL_FILE = _LOCAL_DIR / "fb_pages_vault.json"
+_GH_PAGES_PATH = "presets/fb_pages_vault.json"
+
+
+def _hash_pin(pin: str) -> str:
+    clean = (pin or "").strip()
+    if not clean:
+        return ""
+    return hashlib.sha256(f"sudo_fb_salt::{clean}".encode("utf-8")).hexdigest()
+
+
+def load_pages_vault() -> dict[str, dict[str, str]]:
+    token, repo, branch = _gh_cfg()
+    if token and repo:
+        try:
+            url = f"https://api.github.com/repos/{repo}/contents/{_GH_PAGES_PATH}?ref={branch}"
+            r = requests.get(url, headers=_gh_headers(token), timeout=12)
+            if r.status_code == 200:
+                raw = base64.b64decode(r.json().get("content", "")).decode("utf-8")
+                data = json.loads(raw)
+                if isinstance(data, dict):
+                    _PAGES_LOCAL_FILE.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+                    return data
+        except Exception:
+            pass
+    if _PAGES_LOCAL_FILE.exists():
+        try:
+            data = json.loads(_PAGES_LOCAL_FILE.read_text(encoding="utf-8"))
+            if isinstance(data, dict):
+                return data
+        except Exception:
+            pass
+    return {}
+
+
+def save_pages_vault(vault: dict[str, dict[str, str]]) -> tuple[bool, str]:
+    _PAGES_LOCAL_FILE.write_text(json.dumps(vault, ensure_ascii=False, indent=2), encoding="utf-8")
+    token, repo, branch = _gh_cfg()
+    if not (token and repo):
+        return True, "Đã lưu tạm Fanpage trên server (chưa cấu hình GitHub Secret)."
+    try:
+        api_url = f"https://api.github.com/repos/{repo}/contents/{_GH_PAGES_PATH}"
+        sha = None
+        r_get = requests.get(f"{api_url}?ref={branch}", headers=_gh_headers(token), timeout=12)
+        if r_get.status_code == 200:
+            sha = r_get.json().get("sha")
+        payload: dict[str, Any] = {
+            "message": "Update protected Facebook Pages vault",
+            "content": base64.b64encode(json.dumps(vault, ensure_ascii=False, indent=2).encode("utf-8")).decode("ascii"),
+            "branch": branch,
+        }
+        if sha:
+            payload["sha"] = sha
+        r_put = requests.put(api_url, headers=_gh_headers(token), json=payload, timeout=15)
+        if r_put.status_code in (200, 201):
+            return True, "Đã lưu Fanpage bảo mật lên kho đồng bộ (ẩn hoàn toàn ID & Token)."
+        return False, f"GitHub HTTP {r_put.status_code}: {r_put.text[:140]}"
+    except Exception as exc:
+        return False, str(exc)
+
+
+def add_protected_page(label: str, page_id: str, access_token: str, pin: str) -> tuple[bool, str]:
+    lbl = (label or "").strip()
+    pid = (page_id or "").strip()
+    tok = _clean_fb_token(access_token)
+    pin_clean = (pin or "").strip()
+    if not lbl or not pid or not tok:
+        return False, "Vui lòng nhập đủ Tên Fanpage, FB Page ID và Page Access Token."
+    if len(pin_clean) < 4:
+        return False, "Vui lòng đặt Mã PIN tối thiểu 4 ký tự để bảo vệ Fanpage của bạn."
+    vault = load_pages_vault()
+    key = _slugify_key(lbl) or f"page_{uuid.uuid4().hex[:6]}"
+    vault[key] = {
+        "label": lbl,
+        "page_id": pid,
+        "access_token": _extract_valid_ea_token(_strict_sanitize_fb_token(tok)),
+        "pin_hash": _hash_pin(pin_clean),
+        "added_at": datetime.now().strftime("%Y-%m-%d %H:%M"),
+    }
+    return save_pages_vault(vault)
+
+
+def verify_and_get_page(page_key: str, pin: str) -> tuple[bool, str, str, str]:
+    vault = load_pages_vault()
+    info = vault.get(page_key)
+    if not info:
+        return False, "Không tìm thấy Fanpage đã chọn.", "", ""
+    expected = str(info.get("pin_hash") or "")
+    if expected and _hash_pin(pin) != expected:
+        return False, "Sai mã PIN bảo vệ của Fanpage này.", "", ""
+    return True, "OK", str(info.get("page_id") or ""), str(info.get("access_token") or "")
+
+
+def remove_protected_page(page_key: str, pin: str) -> tuple[bool, str]:
+    vault = load_pages_vault()
+    info = vault.get(page_key)
+    if not info:
+        return False, "Không tìm thấy Fanpage."
+    expected = str(info.get("pin_hash") or "")
+    if expected and _hash_pin(pin) != expected:
+        return False, "Sai mã PIN — không thể xóa Fanpage của người khác."
+    vault.pop(page_key, None)
+    return save_pages_vault(vault)
+
+
+def queue_draft_auto_comment(
+    post_id: str,
+    access_token: str,
+    comment_text: str,
+    delay_seconds: int = 5,
+    **kwargs,
+) -> dict:
+    """Dang binh luan tu dong (kem link Shopee) ngay sau khi video Reels da xuat ban/luu nhap."""
+    import time
+    tok = _strict_sanitize_fb_token(access_token) if "_strict_sanitize_fb_token" in globals() else str(access_token or "").strip()
+    pid = str(post_id or "").strip()
+    msg = str(comment_text or "").strip()
+    if not pid or not tok or not msg:
+        return {"ok": False, "skipped": True, "reason": "Thieu post_id, token hoac noi dung comment"}
+    if delay_seconds and int(delay_seconds) > 0:
+        time.sleep(min(int(delay_seconds), 15))
+    try:
+        r = requests.post(
+            f"https://graph.facebook.com/v21.0/{pid}/comments",
+            data={"message": msg, "access_token": tok},
+            timeout=20,
+        )
+        if r.ok:
+            return {"ok": True, "comment_id": (r.json() or {}).get("id", "")}
+        return {"ok": False, "status": r.status_code, "error": r.text[:200]}
+    except Exception as e:
+        return {"ok": False, "error": str(e)}
+
+
