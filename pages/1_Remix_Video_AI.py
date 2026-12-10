@@ -1774,11 +1774,6 @@ try:
     _bg_scan_tab6("tab6", only_recent_sec=900)
 except Exception:
     pass
-st.caption("⚡ Video mới xuất sẽ tự động đồng bộ ngầm lên Google Drive — xem lại video thành quả & quản lý Drive tại **Tab 4 (Admin Cấu Hình)**.")
+st.caption("⚡ Video mới xuất sẽ tự động đồng bộ ngầm lên Google Drive — xem lại video thành quả & quản lý Drive tại **Tab 5 (Admin Cấu Hình)**.")
 # === TAB6_BG_GDRIVE_TRIGGER_END ===
 
-# === MASTER_POST_WIDGET_LOCK_RMX ===
-st.session_state["rmx_wm_type"] = "Ảnh Logo"
-st.session_state["rmx_wm_text"] = ""
-st.session_state["rmx_wm_marquee"] = False
-st.session_state["rmx_wm_pos"] = "Góc dưới phải"
