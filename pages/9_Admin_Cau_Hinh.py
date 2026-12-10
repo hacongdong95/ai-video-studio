@@ -45,6 +45,13 @@ if not admin_password_configured():
         language="toml",
     )
     st.info("Nếu chạy trên máy Windows, tạo file `D:\\ai-video-studio\\.streamlit\\secrets.toml` (đã được thêm vào `.gitignore`).")
+    try:
+        _all_top = list(st.secrets.keys())
+        _all_sub = {k: list(st.secrets[k].keys()) for k in _all_top if hasattr(st.secrets[k], "keys")}
+        st.warning(f"🔎 Server đang thấy các khóa cấp 1 trong Secrets: `{_all_top}` | Khóa lồng bên trong: `{_all_sub}`")
+    except Exception as _sec_err:
+        st.error(f"🔎 Lỗi đọc st.secrets trên Server: {_sec_err}")
+
     st.stop()
 
 if not st.session_state.get("is_studio_admin", False):
@@ -138,13 +145,3 @@ if tc4.button("♻️ Reset tạm", use_container_width=True):
 with st.expander("📋 Xuất TOML để lưu vĩnh viễn (không mất khi reboot)", expanded=False):
     if st.checkbox("Tôi chắc chắn không ai nhìn màn hình — hiện TOML", value=False):
         st.code(build_secrets_toml_snippet(), language="toml")
-
-
-# _DEBUG_SECRET_KEYS_
-try:
-    import streamlit as _st_dbg
-    _top_keys = list(_st_dbg.secrets.keys())
-    _sub_keys = {k: list(_st_dbg.secrets[k].keys()) for k in _top_keys if hasattr(_st_dbg.secrets[k], "keys")}
-    _st_dbg.caption(f"Keys cấp 1 trong st.secrets: {_top_keys} | Keys lồng bên trong: {_sub_keys}")
-except Exception as _e_dbg:
-    pass
