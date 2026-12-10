@@ -35,7 +35,10 @@ def _load_gdrive_cfg() -> Tuple[Optional[dict], str]:
     sec_file = Path(__file__).resolve().parent.parent / ".streamlit" / "secrets.toml"
     if sec_file.exists():
         try:
-            import tomllib
+            try:
+                import tomllib
+            except ModuleNotFoundError:
+                import toml as tomllib
             data = tomllib.loads(sec_file.read_text(encoding="utf-8"))
             if "gdrive" in data:
                 sec = dict(data["gdrive"])
