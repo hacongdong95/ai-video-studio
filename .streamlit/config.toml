@@ -9,4 +9,4 @@ gatherUsageStats = false
 fastReruns = true
 
 [client]
-showSidebarNavigation = false
+showSidebarNavigation = true

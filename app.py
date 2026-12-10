@@ -9,5 +9,5 @@ pages = [
     st.Page("pages/4_Admin_Cau_Hinh.py", title="4. Admin Cấu Hình", icon="⚙️"),
 ]
 
-pg = st.navigation(pages)
+pg = st.navigation(pages, position="sidebar")
 pg.run()
