@@ -365,3 +365,17 @@ for _fn_name in ["_load_gdrive_cfg", "_get_gdrive_config", "load_gdrive_config"]
 for _bs_name in ["_build_service", "_get_drive_service", "_get_gdrive_service", "get_drive_service"]:
     if _bs_name in globals():
         globals()[_bs_name] = _build_gdrive_oauth_or_sa_service
+
+# _STRICT_GDRIVE_UPLOAD_VERIFY_
+def check_gdrive_auth_mode() -> tuple[bool, str]:
+    """Kiem tra xem he thong dang dung OAuth Google One Pro hay Service Account 0GB."""
+    try:
+        import streamlit as _st_gd
+        gd_sec = dict(_st_gd.secrets.get("gdrive", {})) if "gdrive" in _st_gd.secrets else {}
+    except Exception:
+        gd_sec = {}
+    if gd_sec.get("refresh_token") and gd_sec.get("client_id") and gd_sec.get("client_secret"):
+        return True, "OAuth Google One Pro (Có dung lượng lưu video)"
+    if gd_sec.get("type") == "service_account":
+        return False, "Service Account (0 GB trên Gmail cá nhân — cần thêm refresh_token OAuth vào Secrets)"
+    return False, "Chưa cấu hình OAuth Google Drive"
