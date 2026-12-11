@@ -372,6 +372,21 @@ def _resolve_page_access_token(page_id: str, raw_token: str) -> str:
         pass
     return tok
 
+def _resolve_fb_reels_schedule(video_state: str, scheduled_publish_time: int) -> tuple[str, int]:
+    st_up = str(video_state or "PUBLISHED").strip().upper()
+    ts_val = int(scheduled_publish_time or 0)
+    now_ts = int(time.time())
+    if st_up == "SCHEDULED" and ts_val > 0:
+        if ts_val < now_ts + 660:
+            ts_val = now_ts + 720
+        elif ts_val > now_ts + 29 * 86400:
+            ts_val = now_ts + 29 * 86400
+        return "SCHEDULED", ts_val
+    if st_up == "DRAFT":
+        return "DRAFT", 0
+    return "PUBLISHED", 0
+
+
 def publish_video_to_facebook_reels(
     mp4_path: Path,
     description: str,
@@ -381,6 +396,7 @@ def publish_video_to_facebook_reels(
     comment_image_path: Optional[Path] = None,
     video_state: str = "PUBLISHED",
     enable_comment: bool = True,
+    scheduled_publish_time: int = 0,
 ) -> dict[str, str]:
     token = _resolve_page_access_token(page_id, access_token)
     access_token = token
@@ -391,6 +407,8 @@ def publish_video_to_facebook_reels(
         raise RuntimeError(f"Token Fanpage không hợp lệ hoặc bị lỗi giải mã (len={len(tok)}, prefix='{tok[:6]}'). Vui lòng xóa Fanpage đã lưu và thêm lại bằng Page Access Token mới.")
     if not pid or not tok:
         raise RuntimeError("Thiếu FB Page ID hoặc FB Page Access Token.")
+    mp4_path = Path(mp4_path)
+    _reels_pub_state, _reels_sched_ts = _resolve_fb_reels_schedule(video_state, scheduled_publish_time)
     if not mp4_path.exists() or mp4_path.stat().st_size < 1024:
         raise RuntimeError("File video đầu ra không hợp lệ để đăng Facebook.")
 
@@ -442,7 +460,8 @@ def publish_video_to_facebook_reels(
         data={
             "upload_phase": "finish",
             "video_id": video_id,
-            "video_state": state_clean,
+            "video_state": _reels_pub_state,
+            **({"scheduled_publish_time": int(_reels_sched_ts)} if _reels_pub_state == "SCHEDULED" and int(_reels_sched_ts or 0) > 0 else {}),
         **({"scheduled_publish_time": int(scheduled_publish_time)} if state_clean == "SCHEDULED" and int(scheduled_publish_time or 0) > 0 else {}),
             "description": (description or "").strip(),
             "access_token": _extract_valid_ea_token(_strict_sanitize_fb_token(tok)),
@@ -465,6 +484,7 @@ def publish_video_to_facebook_reels(
             break
     has_img = bool(comment_image_path and Path(comment_image_path).exists() and Path(comment_image_path).stat().st_size > 100)
 
+    state_clean = _reels_pub_state
     if state_clean in ("DRAFT", "SCHEDULED"):
         if enable_comment and (cmt_txt or has_img):
             queue_draft_auto_comment(
@@ -527,7 +547,7 @@ def publish_video_to_facebook_reels(
 
     reel_url = (
         "https://business.facebook.com/latest/reels_composer"
-        if state_clean == "DRAFT"
+        if state_clean in ("DRAFT", "SCHEDULED")
         else f"https://www.facebook.com/reel/{video_id}"
     )
     return {
@@ -703,7 +723,7 @@ def _fb_worker_entry(
                     comment_with_link=str(params.get("comment_with_link") or ""),
                     comment_image_path=cmt_img_p,
                     video_state=str(params.get("fb_video_state") or "PUBLISHED"),
-                    scheduled_publish_time=int(params.get("fb_scheduled_ts") or 0),
+                    scheduled_publish_time=int(params.get("fb_scheduled_ts") or params.get("scheduled_publish_ts") or 0),
                     enable_comment=bool(params.get("fb_enable_comment", True)),
                 )
 
