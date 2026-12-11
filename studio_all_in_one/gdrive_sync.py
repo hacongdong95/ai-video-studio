@@ -2026,7 +2026,6 @@ get_video_meta_record = _deep_lookup_video_metadata
 
 # === AI_SUB_PRODUCT_DETECTOR_ALL_TABS_START ===
 import urllib.request as _ureq_ai
-import urllib.error as _uerr_ai
 
 _AI_PROD_CACHE: dict[str, dict] = {}
 
@@ -2135,7 +2134,6 @@ def smart_rename_and_index_video(video_path: str | Path, ctx: dict | None = None
         str(rich.get(k) or "") for k in ("script_or_sub", "existing_title", "existing_caption")
     ).strip(" .")
 
-    # 1. Neu chua co product_name ro rang -> goi AI doc sub de doan ten san pham
     cur_prod = str(rich.get("product_name") or "").strip()
     if not cur_prod or _TECH_STEM_RE_NM.match(cur_prod) or cur_prod.lower().startswith("video_"):
         ai_res = _ai_guess_product_from_sub(sub_blob, fallback_title=str(rich.get("existing_title") or ""))
@@ -2146,9 +2144,7 @@ def smart_rename_and_index_video(video_path: str | Path, ctx: dict | None = None
             if not rich.get("existing_caption") and ai_res.get("caption"):
                 rich["existing_caption"] = ai_res["caption"]
 
-    # 2. Doi ten file .mp4 theo ten san pham AI vua doan (VD: Den_long_Hoi_An_0945.mp4)
     new_vp = rename_video_by_product_name(vp, rich)
-    # 3. Luu day du Tieu de, Caption, Ten/Ma SP vao video_meta_index.json
     save_video_meta_record(new_vp, rich)
     return new_vp
 # === AI_SUB_PRODUCT_DETECTOR_ALL_TABS_END ===

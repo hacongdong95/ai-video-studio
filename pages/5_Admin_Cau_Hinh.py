@@ -31,6 +31,9 @@ from studio_all_in_one.admin_config import (
 from studio_all_in_one.mc_avatar_aio import check_colab_gpu
 pass  # set_page_config da dat tai app.py
 st.title("🔐 Trang Admin – Quản Lý API Key & Colab GPU")
+if st.button("🔄 Quét lại danh sách video vừa xuất mới nhất", key="t5_force_rescan_vids_btn"):
+    st.cache_data.clear()
+    st.rerun()
 st.caption("Chỉ quản trị viên mới xem được trạng thái chi tiết và cập nhật key. Người dùng thường không bao giờ thấy key.")
 
 if not admin_password_configured():
@@ -173,6 +176,7 @@ with _t9_tab_prev:
         _T9Path("studio_all_in_one/output"),
         _T9Path("studio_all_in_one/outputs"),
         _T9Path("data/output"),
+        _T9Path(__import__("tempfile").gettempdir()),
         _T9Path(__import__("tempfile").gettempdir()) / "ai_video_studio_bg_jobs",
         _T9Path(__import__("tempfile").gettempdir()) / "fb_reels_bg_jobs",
         _T9Path(__import__("tempfile").gettempdir()) / "shopee_video_bg_jobs",
@@ -223,6 +227,7 @@ _EXTRA_T5_DIRS = [
     _T5Path("output/douyin_out"),
     _T5Path("studio_all_in_one/output"),
     _T5Path("studio_all_in_one/outputs"),
+    _T5Path(__import__("tempfile").gettempdir()),
     _T5Path(__import__("tempfile").gettempdir()) / "ai_video_studio_bg_jobs",
     _T5Path(__import__("tempfile").gettempdir()) / "fb_reels_bg_jobs",
     _T5Path(__import__("tempfile").gettempdir()) / "shopee_video_bg_jobs",
