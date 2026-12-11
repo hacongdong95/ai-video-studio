@@ -1,0 +1,47 @@
+name: Auto Facebook Reels Comments 24/7
+
+on:
+  schedule:
+    - cron: "*/5 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: auto-fb-reels-comments
+  cancel-in-progress: false
+
+jobs:
+  flush-comments:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 1
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install minimal dependencies
+        run: python -m pip install --quiet requests pillow
+
+      - name: Check scheduled Reels & post comments with link + image
+        run: python scripts/run_scheduled_comments_247.py
+
+      - name: Commit updated pending queue if any comment was posted
+        run: |
+          if [ -n "$(git status --porcelain presets/pending_fb_comments.dat)" ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add presets/pending_fb_comments.dat
+            git commit -m "Auto-posted scheduled Facebook Reels comments [skip ci]"
+            git pull --rebase origin main || true
+            git push origin main
+          else
+            echo "No queue changes to commit."
+          fi

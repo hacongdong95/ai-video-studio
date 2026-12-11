@@ -1,3 +1,4 @@
+import io
 def _normalize_fb_comment_image(img_path_str: str) -> str:
     try:
         from pathlib import Path as _PImg
@@ -1495,3 +1496,361 @@ def _post_comment_with_optional_photo(
 
     return False, f"Không bắn được bình luận ({last_err})"
 # === REELS_COMMENT_IMG_V2_END ===
+
+# === GH_ACTIONS_247_COMMENT_SYNC_START ===
+_GH_PENDING_CMT_REL = "presets/pending_fb_comments.dat"
+_GH_PENDING_CMT_FILE = Path(__file__).resolve().parent.parent / _GH_PENDING_CMT_REL
+
+
+def _encode_pending_cmt_dat(data: dict) -> str:
+    raw = json.dumps(data, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    b64 = base64.b64encode(raw).decode("ascii")
+    return "CMTQ1:" + b64[::-1]
+
+
+def _decode_pending_cmt_dat(text: str) -> dict:
+    try:
+        s = str(text or "").strip()
+        if s.startswith("CMTQ1:"):
+            raw = base64.b64decode(s[6:][::-1]).decode("utf-8")
+            obj = json.loads(raw)
+            if isinstance(obj, dict):
+                return obj
+    except Exception:
+        pass
+    return {}
+
+
+def _compress_cmt_image_to_b64(img_path: str) -> str:
+    try:
+        s = str(img_path or "").strip()
+        if not s:
+            return ""
+        p = Path(s)
+        if not p.exists() or not p.is_file() or p.stat().st_size < 100:
+            return ""
+        from PIL import Image as _PilCmt
+        with _PilCmt.open(p) as im:
+            if im.mode in ("RGBA", "LA") or (im.mode == "P" and "transparency" in im.info):
+                bg = _PilCmt.new("RGB", im.size, (255, 255, 255))
+                im_rgba = im.convert("RGBA")
+                bg.paste(im_rgba, mask=im_rgba.split()[-1])
+                im_rgb = bg
+            else:
+                im_rgb = im.convert("RGB")
+            im_rgb.thumbnail((900, 900))
+            buf = io.BytesIO()
+            im_rgb.save(buf, format="JPEG", quality=82, optimize=True)
+            return base64.b64encode(buf.getvalue()).decode("ascii")
+    except Exception:
+        return ""
+
+
+def _materialize_cmt_image_from_item(vid: str, item: dict) -> str:
+    local_p = str(item.get("comment_image_local") or "").strip()
+    if local_p and Path(local_p).exists() and Path(local_p).stat().st_size > 100:
+        return local_p
+    b64_img = str(item.get("comment_image_b64") or "").strip()
+    if b64_img:
+        try:
+            raw_jpg = base64.b64decode(b64_img)
+            if len(raw_jpg) > 100:
+                _LOCAL_DIR.mkdir(parents=True, exist_ok=True)
+                out_jpg = _LOCAL_DIR / f"gh_cmt_img_{vid}.jpg"
+                out_jpg.write_bytes(raw_jpg)
+                return str(out_jpg)
+        except Exception:
+            pass
+    return ""
+
+
+def _get_gh_cmt_sync_cfg() -> tuple[str, str, str]:
+    tok = ""
+    repo = "hacongdong95/ai-video-studio"
+    branch = "main"
+    try:
+        from studio_all_in_one.admin_config import get_secret as _gs_c
+        for k_name in ("GITHUB_PRESET_TOKEN", "GITHUB_TOKEN", "GH_TOKEN"):
+            v = str(_gs_c(k_name) or "").strip()
+            if v:
+                tok = v
+                break
+        repo = str(_gs_c("GITHUB_PRESET_REPO") or repo).strip()
+        branch = str(_gs_c("GITHUB_PRESET_BRANCH") or branch).strip()
+    except Exception:
+        pass
+    if not tok:
+        for k_env in ("GITHUB_PRESET_TOKEN", "GITHUB_TOKEN", "GH_TOKEN"):
+            v = str(os.environ.get(k_env) or "").strip()
+            if v:
+                tok = v
+                break
+    return tok, repo, branch
+
+
+def _push_pending_cmt_dat_to_github(encoded_text: str) -> bool:
+    if os.environ.get("GITHUB_ACTIONS", "").lower() == "true":
+        return False
+    tok, repo, branch = _get_gh_cmt_sync_cfg()
+    if not tok or not repo:
+        return False
+    try:
+        api_url = f"https://api.github.com/repos/{repo}/contents/{_GH_PENDING_CMT_REL}"
+        headers = {
+            "Authorization": f"Bearer {tok}",
+            "Accept": "application/vnd.github+json",
+        }
+        sha = None
+        r_get = requests.get(f"{api_url}?ref={branch}", headers=headers, timeout=10)
+        if r_get.status_code == 200:
+            sha = (r_get.json() or {}).get("sha")
+        payload = {
+            "message": "Sync pending Facebook Reels auto-comments queue [skip ci]",
+            "content": base64.b64encode(encoded_text.encode("utf-8")).decode("ascii"),
+            "branch": branch,
+        }
+        if sha:
+            payload["sha"] = sha
+        r_put = requests.put(api_url, headers=headers, json=payload, timeout=12)
+        return r_put.status_code in (200, 201)
+    except Exception:
+        return False
+
+
+def _pull_pending_cmt_dat_from_github() -> dict:
+    if os.environ.get("GITHUB_ACTIONS", "").lower() == "true":
+        return {}
+    tok, repo, branch = _get_gh_cmt_sync_cfg()
+    if not tok or not repo:
+        return {}
+    try:
+        api_url = f"https://api.github.com/repos/{repo}/contents/{_GH_PENDING_CMT_REL}"
+        headers = {
+            "Authorization": f"Bearer {tok}",
+            "Accept": "application/vnd.github+json",
+        }
+        r_get = requests.get(f"{api_url}?ref={branch}", headers=headers, timeout=10)
+        if r_get.status_code == 200:
+            b64_c = str((r_get.json() or {}).get("content") or "").replace("\n", "")
+            if b64_c:
+                return _decode_pending_cmt_dat(base64.b64decode(b64_c).decode("utf-8"))
+    except Exception:
+        pass
+    return {}
+
+
+def load_pending_draft_comments() -> dict[str, dict[str, Any]]:
+    with _WATCHER_LOCK:
+        merged: dict[str, dict[str, Any]] = {}
+        if _GH_PENDING_CMT_FILE.exists():
+            try:
+                merged.update(_decode_pending_cmt_dat(_GH_PENDING_CMT_FILE.read_text(encoding="utf-8")))
+            except Exception:
+                pass
+        if _DRAFT_QUEUE_FILE.exists():
+            try:
+                d_loc = json.loads(_DRAFT_QUEUE_FILE.read_text(encoding="utf-8"))
+                if isinstance(d_loc, dict):
+                    merged.update(d_loc)
+            except Exception:
+                pass
+        if not merged and os.environ.get("GITHUB_ACTIONS", "").lower() != "true":
+            remote_d = _pull_pending_cmt_dat_from_github()
+            if remote_d:
+                merged.update(remote_d)
+                try:
+                    _GH_PENDING_CMT_FILE.parent.mkdir(parents=True, exist_ok=True)
+                    _GH_PENDING_CMT_FILE.write_text(_encode_pending_cmt_dat(merged), encoding="utf-8")
+                except Exception:
+                    pass
+        return merged
+
+
+def _save_pending_draft_comments(data: dict[str, dict[str, Any]]) -> None:
+    with _WATCHER_LOCK:
+        clean_data = data if isinstance(data, dict) else {}
+        _LOCAL_DIR.mkdir(parents=True, exist_ok=True)
+        _DRAFT_QUEUE_FILE.write_text(json.dumps(clean_data, ensure_ascii=False, indent=2), encoding="utf-8")
+        encoded = _encode_pending_cmt_dat(clean_data)
+        _GH_PENDING_CMT_FILE.parent.mkdir(parents=True, exist_ok=True)
+        _GH_PENDING_CMT_FILE.write_text(encoded, encoding="utf-8")
+    _push_pending_cmt_dat_to_github(encoded)
+
+
+def queue_draft_auto_comment(
+    video_id: str,
+    page_id: str = "",
+    access_token: str = "",
+    title: str = "",
+    comment_with_link: str = "",
+    comment_image_local: str = "",
+    **kwargs: Any,
+) -> dict[str, Any]:
+    """Luu hang doi tu dong binh luan + anh nen JPEG Base64 va dong bo len GitHub cho GitHub Actions 24/7."""
+    vid = str(video_id or kwargs.get("post_id") or "").strip()
+    pid = str(page_id or "").strip()
+    tok = _extract_valid_ea_token(_strict_sanitize_fb_token(access_token))
+    cmt_txt = str(comment_with_link or kwargs.get("comment_text") or "").strip()
+    img_path = str(comment_image_local or "").strip()
+
+    if not vid or (not cmt_txt and not img_path):
+        return {"ok": False, "reason": "Thieu video_id hoac noi dung binh luan"}
+
+    persisted_img = ""
+    img_b64 = ""
+    if img_path and Path(img_path).exists() and Path(img_path).stat().st_size > 100:
+        p_src = Path(img_path)
+        _LOCAL_DIR.mkdir(parents=True, exist_ok=True)
+        p_dst = _LOCAL_DIR / f"draft_cmt_{vid}{p_src.suffix or '.jpg'}"
+        try:
+            shutil.copy2(p_src, p_dst)
+            persisted_img = str(p_dst)
+        except Exception:
+            persisted_img = img_path
+        img_b64 = _compress_cmt_image_to_b64(persisted_img)
+
+    # Khong luu du thua token mac dinh vao file queue (runner se doc tu runtime_secrets.dat)
+    tok_to_store = tok
+    try:
+        def_pid, def_tok = get_fb_credentials()
+        if def_tok and tok == _extract_valid_ea_token(_strict_sanitize_fb_token(def_tok)) and (not pid or pid == str(def_pid or "").strip()):
+            tok_to_store = ""
+    except Exception:
+        pass
+
+    queue = load_pending_draft_comments()
+    queue[vid] = {
+        "video_id": vid,
+        "page_id": pid,
+        "access_token": tok_to_store,
+        "title": (title or f"Reels {vid}")[:80],
+        "comment_with_link": cmt_txt,
+        "comment_image_local": persisted_img,
+        "comment_image_b64": img_b64,
+        "created_at": _now_vn().strftime("%Y-%m-%d %H:%M:%S"),
+        "created_ts": time.time(),
+    }
+    _save_pending_draft_comments(queue)
+    return {"ok": True, "video_id": vid}
+
+
+def _check_fb_reel_live_status(video_id: str, page_id: str, token: str) -> tuple[bool, str]:
+    """Kiem tra xem Reels hen lich / ban nhap da len song cong khai chua; tra ve (is_live, post_id_neu_co)."""
+    graph_base = "https://graph.facebook.com/v21.0"
+    post_id_found = ""
+    try:
+        r_chk = requests.get(
+            f"{graph_base}/{video_id}",
+            params={"fields": "status,published,permalink_url,post_id", "access_token": token},
+            timeout=15,
+        )
+        if r_chk.status_code == 200:
+            jd = r_chk.json() or {}
+            post_id_found = str(jd.get("post_id") or "").strip()
+            if jd.get("published") is True:
+                return True, post_id_found
+            st_obj = jd.get("status") or {}
+            pub_phase = st_obj.get("publishing_phase") or {}
+            pub_status = str(pub_phase.get("publish_status") or "").strip().lower()
+            if pub_status == "published":
+                return True, post_id_found
+            if pub_status in ("scheduled", "draft", "unpublished"):
+                return False, post_id_found
+            if str(st_obj.get("video_status") or "").strip().lower() == "ready" and str(jd.get("permalink_url") or "").strip():
+                if not pub_status:
+                    return True, post_id_found
+    except Exception:
+        pass
+
+    if page_id:
+        try:
+            r_list = requests.get(
+                f"{graph_base}/{page_id}/video_reels",
+                params={"fields": "id,status", "limit": 15, "access_token": token},
+                timeout=15,
+            )
+            if r_list.status_code == 200:
+                for it in (r_list.json() or {}).get("data") or []:
+                    if str(it.get("id") or "") == str(video_id):
+                        p_st = str(((it.get("status") or {}).get("publishing_phase") or {}).get("status") or "").lower()
+                        p_pub = str(((it.get("status") or {}).get("publishing_phase") or {}).get("publish_status") or "").lower()
+                        if p_pub == "published" or (p_st == "complete" and p_pub not in ("scheduled", "draft", "unpublished")):
+                            return True, post_id_found
+        except Exception:
+            pass
+    return False, post_id_found
+
+
+def check_and_flush_published_drafts(target_video_id: Optional[str] = None) -> list[str]:
+    """Kiem tra hang doi Reels hen lich/ban nhap; khi da cong khai thi tu giai nen anh & ban binh luan."""
+    queue = load_pending_draft_comments()
+    if not queue:
+        return []
+
+    logs: list[str] = []
+    changed = False
+    now = time.time()
+
+    for vid, item in list(queue.items()):
+        if target_video_id and vid != target_video_id:
+            continue
+
+        if not target_video_id and (now - float(item.get("created_ts") or now)) > 31 * 86400:
+            queue.pop(vid, None)
+            changed = True
+            continue
+
+        tok = _extract_valid_ea_token(_strict_sanitize_fb_token(item.get("access_token") or ""))
+        pid = str(item.get("page_id") or "").strip()
+        if not tok:
+            try:
+                def_pid, def_tok = get_fb_credentials()
+                tok = _extract_valid_ea_token(_strict_sanitize_fb_token(def_tok or ""))
+                if not pid:
+                    pid = str(def_pid or "").strip()
+            except Exception:
+                pass
+        if not tok:
+            logs.append(f"⚠️ [{item.get('title') or vid}]: Thiếu Page Access Token hợp lệ")
+            continue
+
+        is_ready = bool(target_video_id == vid)
+        live_post_id = ""
+        if not is_ready:
+            is_ready, live_post_id = _check_fb_reel_live_status(vid, pid, tok)
+        if not is_ready:
+            continue
+
+        img_ready = _materialize_cmt_image_from_item(vid, item)
+        cmt_body = str(item.get("comment_with_link") or "").strip()
+        ok_c, msg_c = _post_comment_with_optional_photo(
+            video_id=vid,
+            page_id=pid,
+            access_token=tok,
+            comment_text=cmt_body,
+            image_path=img_ready,
+        )
+        # Du phong: neu ban vao video_id that bai ma co post_id -> thu ban thang vao post_id
+        if not ok_c and live_post_id and live_post_id != vid:
+            ok_c2, msg_c2 = _post_comment_with_optional_photo(
+                video_id=live_post_id,
+                page_id=pid,
+                access_token=tok,
+                comment_text=cmt_body,
+                image_path=img_ready,
+            )
+            if ok_c2:
+                ok_c, msg_c = ok_c2, msg_c2
+
+        title_lbl = item.get("title") or vid
+        if ok_c:
+            logs.append(f"✅ [{title_lbl}]: {msg_c}")
+            queue.pop(vid, None)
+            changed = True
+        else:
+            logs.append(f"⚠️ [{title_lbl}]: {msg_c}")
+
+    if changed:
+        _save_pending_draft_comments(queue)
+    return logs
+# === GH_ACTIONS_247_COMMENT_SYNC_END ===
