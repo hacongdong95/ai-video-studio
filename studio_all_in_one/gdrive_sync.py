@@ -1805,10 +1805,17 @@ def _run_bg_gdrive_job_thread(job_id: str) -> None:
 
 
 def enqueue_background_gdrive_sync(
-    video_path: str,
-    source_tab: str = "tab1",
+    video_path: str = "",
+    source_tab: str = "",
     extra_ctx: dict | None = None,
+    tab_key: str = "",
+    category: str = "",
+    folder_name: str = "",
+    file_path: str = "",
+    **kwargs,
 ) -> dict:
+    video_path = str(video_path or file_path or "").strip()
+    source_tab = str(source_tab or tab_key or category or folder_name or "tab1").strip()
     vp = Path(str(video_path or "").strip())
     if not vp.exists():
         raise FileNotFoundError(f"Không tìm thấy tệp video: {vp}")
