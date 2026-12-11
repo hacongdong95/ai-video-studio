@@ -1986,6 +1986,7 @@ if st.button("🚀 Bắt đầu Dựng Video & Đẩy Facebook Reels (Chạy ng�
                     "auto_publish_fb": bool(auto_pub_chk),
                     "fb_video_state": ("SCHEDULED" if is_scheduled_mode else ("DRAFT" if is_draft_mode else "PUBLISHED")),
                     "fb_scheduled_ts": int(scheduled_unix_ts),
+                    "fb_scheduled_ts": int(scheduled_unix_ts),
                     "fb_enable_comment": bool(auto_cmt_chk),
                     "fb_page_id": resolved_fb_pid,
                     "fb_access_token": resolved_fb_tok,
