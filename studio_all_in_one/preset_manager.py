@@ -501,30 +501,6 @@ def _sync_presets_from_gdrive_once() -> None:
         PRESETS_FILE.write_text(json.dumps(merged_store, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
-_orig_list_presets_pm = list_presets
-_orig_get_preset_pm = get_preset
-_orig_get_default_preset_pm = get_default_preset
-_orig_save_preset_pm = save_preset
-_orig_delete_preset_pm = delete_preset
-_orig_set_default_preset_pm = set_default_preset
-_orig_preset_storage_status_pm = preset_storage_status
-
-
-def list_presets(*args, **kwargs):
-    _sync_presets_from_gdrive_once()
-    return _orig_list_presets_pm(*args, **kwargs)
-
-
-def get_preset(*args, **kwargs):
-    _sync_presets_from_gdrive_once()
-    return _orig_get_preset_pm(*args, **kwargs)
-
-
-def get_default_preset(*args, **kwargs):
-    _sync_presets_from_gdrive_once()
-    return _orig_get_default_preset_pm(*args, **kwargs)
-
-
 def _push_current_local_presets_to_gdrive() -> None:
     if PRESETS_FILE.exists():
         try:
@@ -535,33 +511,38 @@ def _push_current_local_presets_to_gdrive() -> None:
             pass
 
 
-def save_preset(*args, **kwargs):
-    _sync_presets_from_gdrive_once()
-    res = _orig_save_preset_pm(*args, **kwargs)
-    _push_current_local_presets_to_gdrive()
-    return res
+def _wrap_read_fn_pm(_fn):
+    def _wrapped(*args, **kwargs):
+        _sync_presets_from_gdrive_once()
+        return _fn(*args, **kwargs)
+    return _wrapped
 
 
-def delete_preset(*args, **kwargs):
-    _sync_presets_from_gdrive_once()
-    res = _orig_delete_preset_pm(*args, **kwargs)
-    _push_current_local_presets_to_gdrive()
-    return res
+def _wrap_write_fn_pm(_fn):
+    def _wrapped(*args, **kwargs):
+        _sync_presets_from_gdrive_once()
+        res = _fn(*args, **kwargs)
+        _push_current_local_presets_to_gdrive()
+        return res
+    return _wrapped
 
 
-def set_default_preset(*args, **kwargs):
-    _sync_presets_from_gdrive_once()
-    res = _orig_set_default_preset_pm(*args, **kwargs)
-    _push_current_local_presets_to_gdrive()
-    return res
+for _r_name in ("list_presets", "get_preset", "load_preset", "get_default_preset"):
+    if _r_name in globals() and callable(globals()[_r_name]):
+        globals()[_r_name] = _wrap_read_fn_pm(globals()[_r_name])
 
+for _w_name in ("save_preset", "delete_preset", "set_default_preset"):
+    if _w_name in globals() and callable(globals()[_w_name]):
+        globals()[_w_name] = _wrap_write_fn_pm(globals()[_w_name])
 
-def preset_storage_status(*args, **kwargs):
-    ok_gh, msg_gh = _orig_preset_storage_status_pm(*args, **kwargs)
-    if ok_gh:
+if "preset_storage_status" in globals() and callable(globals()["preset_storage_status"]):
+    _orig_status_pm = globals()["preset_storage_status"]
+    def preset_storage_status(*args, **kwargs):
+        ok_gh, msg_gh = _orig_status_pm(*args, **kwargs)
+        if ok_gh:
+            return ok_gh, msg_gh
+        svc, _ = _gdrive_preset_get_folder()
+        if svc is not None:
+            return True, "☁️ Đồng bộ vĩnh viễn: Google Drive Pro (05_Backup_Configs/remix_presets.json)"
         return ok_gh, msg_gh
-    svc, _ = _gdrive_preset_get_folder()
-    if svc is not None:
-        return True, "☁️ Đồng bộ vĩnh viễn: Google Drive Pro (05_Backup_Configs/remix_presets.json)"
-    return ok_gh, msg_gh
 # === GDRIVE_PRESET_PERSIST_END ===
