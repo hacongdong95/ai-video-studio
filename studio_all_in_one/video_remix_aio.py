@@ -1878,3 +1878,109 @@ def apply_sudo_logo_ffmpeg(video_path: str, pos_choice: str = None, scale_pct: i
         pass
     return video_path
 # _END_SUDO_FFMPEG_OVERLAY_
+
+# === USER_LOGO_POS_OVERRIDE_START ===
+def _build_corner_logo_patch(
+    wm_cfg: dict, out_size: tuple[int, int]
+) -> tuple[Optional[Image.Image], tuple[int, int]]:
+    """Tao patch logo va tinh toa do (lx, ly) DUNG THEO VI TRI nguoi dung chon (khong ep sat mep phai)."""
+    ow, oh = out_size
+    res_scale = ow / 720.0
+    logo_bytes = wm_cfg.get("logo_bytes")
+    if not logo_bytes and "_load_default_sudo_logo_bytes" in globals():
+        logo_bytes = _load_default_sudo_logo_bytes()
+    if not logo_bytes:
+        return None, (0, 0)
+    try:
+        logo = Image.open(BytesIO(logo_bytes)).convert("RGBA")
+        bbox = logo.getbbox()
+        if bbox:
+            logo = logo.crop(bbox)
+    except Exception:
+        return None, (0, 0)
+
+    pct_w = max(5, min(60, int(wm_cfg.get("logo_width_pct", 14))))
+    tw = max(24, int(round(ow * pct_w / 100.0)))
+    th = max(16, int(round(logo.height * (tw / max(1, logo.width)))))
+    patch = logo.resize((tw, th), Image.Resampling.LANCZOS)
+
+    w_low = str(wm_cfg.get("type", "")).strip().lower()
+    is_dual = ("cả 2" in w_low) or ("ca 2" in w_low) or ("+" in w_low)
+    op_val = int(wm_cfg.get("logo_opacity", wm_cfg.get("opacity", 35))) if is_dual else int(wm_cfg.get("opacity", 55))
+    alpha_scale = max(5, min(100, op_val)) / 100.0
+    r, g, b, a = patch.split()
+    patch = Image.merge("RGBA", (r, g, b, a.point(lambda v: int(v * alpha_scale))))
+
+    angle = float(wm_cfg.get("angle", 0) or 0)
+    if abs(angle) > 0.1 and not is_dual:
+        patch = patch.rotate(angle, expand=True, resample=Image.Resampling.BICUBIC)
+        tw, th = patch.size
+
+    margin_px = max(10, int(round(float(wm_cfg.get("margin", 24)) * res_scale)))
+    mode_low = str(wm_cfg.get("mode", "")).strip().lower()
+
+    if any(k in mode_low for k in ("tùy chỉnh", "tuy chinh", "x%", "kéo tay", "keo tay", "custom")):
+        fx = max(0.0, min(100.0, float(wm_cfg.get("x_pct", 50)))) / 100.0
+        fy = max(0.0, min(100.0, float(wm_cfg.get("y_pct", 12)))) / 100.0
+        lx = int(round((ow - tw) * fx))
+        ly = int(round((oh - th) * fy))
+    elif ("trên trái" in mode_low) or ("tren trai" in mode_low):
+        lx, ly = margin_px, margin_px
+    elif ("trên phải" in mode_low) or ("tren phai" in mode_low):
+        lx, ly = ow - tw - margin_px, margin_px
+    elif ("dưới trái" in mode_low) or ("duoi trai" in mode_low):
+        lx, ly = margin_px, oh - th - margin_px
+    elif ("giữa" in mode_low) or ("giua" in mode_low) or ("center" in mode_low):
+        lx, ly = (ow - tw) // 2, (oh - th) // 2
+    else:
+        # Mac dinh goc duoi phai nhung giu le an toan (khong bi dinh sat mep)
+        safe_m = max(margin_px, int(round(ow * 0.035)))
+        lx, ly = ow - tw - safe_m, oh - th - safe_m
+
+    lx = max(0, min(max(0, ow - tw), lx))
+    ly = max(0, min(max(0, oh - th), ly))
+    return patch, (lx, ly)
+
+
+def _prepare_dual_watermark_layers(
+    wm_cfg: dict, out_size: tuple[int, int]
+) -> tuple[Optional[Image.Image], tuple[int, int], Optional[Image.Image]]:
+    """Tra ve (fixed_logo, (lx, ly), moving_patch) ton trong dung loai + vi tri/chuyen dong nguoi dung chon."""
+    w_type_raw = str(wm_cfg.get("type", "")).strip()
+    w_low = w_type_raw.lower()
+    if not w_type_raw or w_low in ("tắt", "tat", "off", "none"):
+        return None, (0, 0), None
+
+    is_dual = ("cả 2" in w_low) or ("ca 2" in w_low) or ("+" in w_low)
+    is_logo_only = ("logo" in w_low) and not is_dual
+
+    if is_dual:
+        fixed_logo, fixed_xy = _build_corner_logo_patch(wm_cfg, out_size)
+        txt_val = str(wm_cfg.get("text") or "GiaDinhSuDo").strip() or "GiaDinhSuDo"
+        txt_cfg = dict(wm_cfg)
+        txt_cfg["type"] = "Chữ (Text)"
+        txt_cfg["text"] = txt_val
+        moving_txt = _prepare_watermark_patch(txt_cfg, out_size)
+        return fixed_logo, fixed_xy, moving_txt
+
+    if is_logo_only:
+        mode_low = str(wm_cfg.get("mode", "")).strip().lower()
+        static_keys = (
+            "tùy chỉnh", "tuy chinh", "x%", "kéo tay", "keo tay", "custom",
+            "trên trái", "tren trai", "trên phải", "tren phai",
+            "dưới trái", "duoi trai", "dưới phải", "duoi phai",
+            "giữa", "giua", "cố định", "co dinh",
+        )
+        if not mode_low or any(k in mode_low for k in static_keys):
+            fixed_logo, fixed_xy = _build_corner_logo_patch(wm_cfg, out_size)
+            return fixed_logo, fixed_xy, None
+        cfg_mv = dict(wm_cfg)
+        cfg_mv["type"] = "Ảnh Logo"
+        if not cfg_mv.get("logo_bytes") and "_load_default_sudo_logo_bytes" in globals():
+            cfg_mv["logo_bytes"] = _load_default_sudo_logo_bytes()
+        return None, (0, 0), _prepare_watermark_patch(cfg_mv, out_size)
+
+    cfg_txt = dict(wm_cfg)
+    cfg_txt["type"] = "Chữ (Text)"
+    return None, (0, 0), _prepare_watermark_patch(cfg_txt, out_size)
+# === USER_LOGO_POS_OVERRIDE_END ===

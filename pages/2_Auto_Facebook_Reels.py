@@ -1708,7 +1708,28 @@ with st.container(border=True):
         disabled=not auto_pub_chk,
         key="fb7_pub_mode",
     )
-    is_draft_mode = pub_mode_pick.startswith("DRAFT")
+    # === TAB2_SCHEDULE_PICKER_START ===
+    _pub_mode_cur = str(st.session_state.get("fb7_pub_mode") or "")
+    is_draft_mode = _pub_mode_cur.startswith("DRAFT")
+    is_scheduled_mode = _pub_mode_cur.startswith("SCHEDULED")
+    scheduled_unix_ts = 0
+    if is_scheduled_mode:
+        from datetime import datetime as _dt_sc, timedelta as _td_sc, timezone as _tz_sc
+        _vn_now = _dt_sc.now(_tz_sc(_td_sc(hours=7)))
+        _def_dt = _vn_now + _td_sc(hours=1)
+        _sc1, _sc2 = st.columns(2)
+        _pick_d = _sc1.date_input("📅 Ngày đăng (Giờ VN)", value=_def_dt.date(), min_value=_vn_now.date(), key="fb7_sched_date")
+        _pick_t = _sc2.time_input("⏰ Giờ đăng (Tối thiểu sau hiện tại 12 phút)", value=_def_dt.time().replace(second=0, microsecond=0), key="fb7_sched_time")
+        _target_vn = _dt_sc.combine(_pick_d, _pick_t).replace(tzinfo=_tz_sc(_td_sc(hours=7)))
+        _min_vn = _vn_now + _td_sc(minutes=11)
+        if _target_vn < _min_vn:
+            st.warning("⚠️ Facebook yêu cầu giờ hẹn lịch cách hiện tại ít nhất 10–15 phút. Hệ thống sẽ tự đặt tối thiểu +12 phút.")
+            _target_vn = _vn_now + _td_sc(minutes=12)
+        scheduled_unix_ts = int(_target_vn.timestamp())
+        st.info(f"🗓️ Sẽ tự động lên sóng trên Fanpage lúc: **{_target_vn.strftime('%H:%M ngày %d/%m/%Y')}** (GMT+7) & tự bắn bình luận gắn link!")
+    st.session_state["_fb7_resolved_sched_ts"] = int(scheduled_unix_ts)
+    st.session_state["_fb7_resolved_video_state"] = ("SCHEDULED" if is_scheduled_mode else ("DRAFT" if is_draft_mode else "PUBLISHED"))
+    # === TAB2_SCHEDULE_PICKER_END ===
     auto_cmt_chk = st.checkbox(
         "💬 Tự động bình luận gắn Link + Ảnh sản phẩm dưới video (Nếu lưu Bản nháp: sẽ tự động bình luận ngay khi bạn bấm Đăng!)",
         value=True,
@@ -1984,8 +2005,7 @@ if st.button("🚀 Bắt đầu Dựng Video & Đẩy Facebook Reels (Chạy ng�
                     "extra_note": extra_note,
                     "similarity_pct": similarity_pct,
                     "auto_publish_fb": bool(auto_pub_chk),
-                    "fb_video_state": ("SCHEDULED" if int(st.session_state.get("_fb7_resolved_sched_ts") or 0) > 0 else ("DRAFT" if is_draft_mode else "PUBLISHED")),
-                    "fb_scheduled_ts": int(st.session_state.get("_fb7_resolved_sched_ts") or 0),
+                    "fb_video_state": str(st.session_state.get("_fb7_resolved_video_state") or ("SCHEDULED" if str(st.session_state.get("fb7_pub_mode") or "").startswith("SCHEDULED") else ("DRAFT" if is_draft_mode else "PUBLISHED"))),
                     "fb_scheduled_ts": int(st.session_state.get("_fb7_resolved_sched_ts") or 0),
                     "fb_enable_comment": bool(auto_cmt_chk),
                     "fb_page_id": resolved_fb_pid,
@@ -2015,7 +2035,7 @@ if st.button("🚀 Bắt đầu Dựng Video & Đẩy Facebook Reels (Chạy ng�
                     "out_size": picked_res_size,
                     "sharpen": bool(sharpen_chk),
                     "crop_gemini_logo": bool(crop_gemini_logo),
-                    "scheduled_publish_ts": _scheduled_unix_ts,
+                    "scheduled_publish_ts": int(st.session_state.get("_fb7_resolved_sched_ts") or 0),
                     "burn_sub": bool(burn_sub_chk),
                     "sub_cfg": sub_cfg,
                     "wm_cfg": wm_cfg,

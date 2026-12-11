@@ -376,17 +376,15 @@ def _resolve_fb_reels_schedule(video_state: str, scheduled_publish_time: int) ->
     st_up = str(video_state or "PUBLISHED").strip().upper()
     ts_val = int(scheduled_publish_time or 0)
     now_ts = int(time.time())
-    if st_up == "SCHEDULED" and ts_val > 0:
+    if st_up == "SCHEDULED":
         if ts_val < now_ts + 660:
-            ts_val = now_ts + 720
+            ts_val = now_ts + 900
         elif ts_val > now_ts + 29 * 86400:
             ts_val = now_ts + 29 * 86400
         return "SCHEDULED", ts_val
     if st_up == "DRAFT":
         return "DRAFT", 0
     return "PUBLISHED", 0
-
-
 def publish_video_to_facebook_reels(
     mp4_path: Path,
     description: str,
@@ -482,7 +480,7 @@ def publish_video_to_facebook_reels(
             if _rest_url:
                 cmt_txt = format_random_product_comment(_rest_url)
             break
-    has_img = bool(comment_image_path and Path(comment_image_path).exists() and Path(comment_image_path).stat().st_size > 100)
+    has_img = bool(comment_image_path and Path(str(comment_image_path)).exists() and Path(str(comment_image_path)).stat().st_size > 100)
 
     state_clean = _reels_pub_state
     if state_clean in ("DRAFT", "SCHEDULED"):
@@ -506,42 +504,14 @@ def publish_video_to_facebook_reels(
     elif enable_comment and (cmt_txt or has_img):
         time.sleep(4.0)
         try:
-            photo_id = ""
-            img_err_note = ""
-            if has_img and comment_image_path is not None:
-                p_img = Path(comment_image_path)
-                mime_guess = "image/png" if p_img.suffix.lower() == ".png" else "image/jpeg"
-                with p_img.open("rb") as f_img:
-                    r_photo = requests.post(
-                        f"{graph_base}/{pid}/photos",
-                        data={"published": "false", "access_token": _extract_valid_ea_token(_strict_sanitize_fb_token(tok))},
-                        files={"source": (p_img.name, f_img, mime_guess)},
-                        timeout=45,
-                    )
-                if r_photo.status_code == 200:
-                    photo_id = str(r_photo.json().get("id") or "").strip()
-                else:
-                    img_err_note = f" (lỗi tải ảnh HTTP {r_photo.status_code})"
-
-            cmt_payload: dict[str, str] = {"access_token": _extract_valid_ea_token(_strict_sanitize_fb_token(tok))}
-            if cmt_txt:
-                cmt_payload["message"] = cmt_txt
-            if photo_id:
-                cmt_payload["attachment_id"] = photo_id
-
-            r_cmt = requests.post(
-                f"{graph_base}/{video_id}/comments",
-                data=cmt_payload,
-                timeout=30,
+            _ok_c, _msg_c = _post_comment_with_optional_photo(
+                video_id=video_id,
+                page_id=pid,
+                access_token=tok,
+                comment_text=cmt_txt,
+                image_path=str(comment_image_path) if (has_img and comment_image_path) else "",
             )
-            if r_cmt.status_code == 200:
-                comment_id = str(r_cmt.json().get("id") or "")
-                if photo_id:
-                    comment_note = "Đã bình luận gắn link + ảnh sản phẩm thành công"
-                else:
-                    comment_note = f"Đã bình luận gắn link thành công{img_err_note}"
-            else:
-                comment_note = f"Đăng Reels OK nhưng lỗi bình luận (HTTP {r_cmt.status_code}): {r_cmt.text[:100]}"
+            comment_note = _msg_c
         except Exception as e_cmt:
             comment_note = f"Đăng Reels OK nhưng lỗi bình luận: {str(e_cmt)[:90]}"
 
@@ -1365,3 +1335,117 @@ def check_and_flush_published_drafts(target_video_id: Optional[str] = None) -> l
         _save_pending_draft_comments(queue)
     return logs
 # === REELS_POST_ID_COMMENT_FIX_END ===
+
+# === REELS_COMMENT_IMG_V2_START ===
+def _prepare_clean_fb_comment_jpg(image_path: str) -> Optional[Path]:
+    """Chuyen moi anh dinh kem (.webp/.png/RGBA/CMYK) thanh JPEG RGB chuan <= 1080px de Meta luon chap nhan."""
+    try:
+        s = str(image_path or "").strip()
+        if not s:
+            return None
+        src_p = Path(s)
+        if not src_p.exists() or not src_p.is_file() or src_p.stat().st_size < 100:
+            return None
+        from PIL import Image as _FbPilImg
+        out_jpg = src_p.with_name(f"{src_p.stem}_fb_cmt_rgb.jpg")
+        with _FbPilImg.open(src_p) as im:
+            if im.mode in ("RGBA", "LA") or (im.mode == "P" and "transparency" in im.info):
+                bg = _FbPilImg.new("RGB", im.size, (255, 255, 255))
+                im_rgba = im.convert("RGBA")
+                bg.paste(im_rgba, mask=im_rgba.split()[-1])
+                im_rgb = bg
+            else:
+                im_rgb = im.convert("RGB")
+            im_rgb.thumbnail((1080, 1080))
+            im_rgb.save(out_jpg, format="JPEG", quality=90, optimize=True)
+        return out_jpg if (out_jpg.exists() and out_jpg.stat().st_size > 100) else src_p
+    except Exception:
+        p_fb = Path(str(image_path or ""))
+        return p_fb if (p_fb.exists() and p_fb.stat().st_size > 100) else None
+
+
+def _post_comment_with_optional_photo(
+    video_id: str,
+    page_id: str,
+    access_token: str,
+    comment_text: str,
+    image_path: str = "",
+) -> tuple[bool, str]:
+    """Ban binh luan kem anh san pham (chuan hoa JPEG RGB -> thu /photos+attachment_id -> fallback source truc tiep)."""
+    graph_base = "https://graph.facebook.com/v21.0"
+    tok = _extract_valid_ea_token(_strict_sanitize_fb_token(access_token))
+    if not tok:
+        return False, "Thiếu Page Access Token hợp lệ"
+
+    clean_jpg = _prepare_clean_fb_comment_jpg(image_path) if image_path else None
+    photo_id = ""
+    img_err = ""
+
+    # Buoc 1: Thu upload anh an len /{page_id}/photos de lay attachment_id
+    if clean_jpg is not None and page_id:
+        try:
+            with clean_jpg.open("rb") as f_img:
+                r_photo = requests.post(
+                    f"{graph_base}/{page_id}/photos",
+                    data={"published": "false", "access_token": tok},
+                    files={"source": ("comment_product.jpg", f_img, "image/jpeg")},
+                    timeout=45,
+                )
+            if r_photo.status_code == 200:
+                photo_id = str(r_photo.json().get("id") or "").strip()
+            else:
+                img_err = f" (upload /photos HTTP {r_photo.status_code}: {r_photo.text[:80]})"
+        except Exception as e_img:
+            img_err = f" (upload /photos lỗi: {str(e_img)[:60]})"
+
+    targets = _resolve_reels_comment_targets(video_id, page_id, tok) if "_resolve_reels_comment_targets" in globals() else [str(video_id)]
+    last_err = ""
+
+    for tid in targets:
+        # Chien luoc A: Ban comment kem attachment_id (neu da co photo_id)
+        if photo_id:
+            payload_a: dict[str, str] = {"access_token": tok, "attachment_id": photo_id}
+            if comment_text:
+                payload_a["message"] = comment_text
+            try:
+                r_a = requests.post(f"{graph_base}/{tid}/comments", data=payload_a, timeout=30)
+                if r_a.status_code == 200:
+                    return True, f"Đã bình luận gắn link + ảnh sản phẩm thành công (ID: {tid})"
+                last_err = f"ID {tid} (attachment_id) -> HTTP {r_a.status_code}: {r_a.text[:120]}"
+            except Exception as ex_a:
+                last_err = f"ID {tid} -> {str(ex_a)[:90]}"
+
+        # Chien luoc B: Fallback upload truc tiep file anh vao /{tid}/comments (khong qua /photos)
+        if clean_jpg is not None:
+            payload_b: dict[str, str] = {"access_token": tok}
+            if comment_text:
+                payload_b["message"] = comment_text
+            try:
+                with clean_jpg.open("rb") as f_img2:
+                    r_b = requests.post(
+                        f"{graph_base}/{tid}/comments",
+                        data=payload_b,
+                        files={"source": ("comment_product.jpg", f_img2, "image/jpeg")},
+                        timeout=45,
+                    )
+                if r_b.status_code == 200:
+                    return True, f"Đã bình luận gắn link + ảnh sản phẩm thành công (upload trực tiếp, ID: {tid})"
+                last_err = f"ID {tid} (direct source) -> HTTP {r_b.status_code}: {r_b.text[:120]}"
+            except Exception as ex_b:
+                last_err = f"ID {tid} -> {str(ex_b)[:90]}"
+
+        # Chien luoc C: Chi text + link (neu khong co anh hoac ca 2 cach gui anh deu bi Meta tu choi)
+        if comment_text:
+            payload_c: dict[str, str] = {"access_token": tok, "message": comment_text}
+            try:
+                r_c = requests.post(f"{graph_base}/{tid}/comments", data=payload_c, timeout=30)
+                if r_c.status_code == 200:
+                    if clean_jpg is not None:
+                        return True, f"Đã bình luận gắn link (không kèm được ảnh: {img_err or last_err})"
+                    return True, f"Đã bình luận gắn link thành công (ID: {tid})"
+                last_err = f"ID {tid} (text) -> HTTP {r_c.status_code}: {r_c.text[:120]}"
+            except Exception as ex_c:
+                last_err = f"ID {tid} -> {str(ex_c)[:90]}"
+
+    return False, f"Không bắn được bình luận ({last_err})"
+# === REELS_COMMENT_IMG_V2_END ===
