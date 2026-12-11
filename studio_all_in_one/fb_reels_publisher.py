@@ -484,6 +484,26 @@ def publish_video_to_facebook_reels(
 
     state_clean = _reels_pub_state
     if state_clean in ("DRAFT", "SCHEDULED"):
+        _meta_chk_note = ""
+        _sched_ts_disp = int(locals().get("_reels_sched_ts") or scheduled_publish_time or 0)
+        _sched_vn_lbl = ""
+        if state_clean == "SCHEDULED" and _sched_ts_disp > 0:
+            from datetime import datetime as _dt_f, timedelta as _td_f, timezone as _tz_f
+            _sched_vn_lbl = _dt_f.fromtimestamp(_sched_ts_disp, _tz_f(_td_f(hours=7))).strftime("%H:%M ngày %d/%m/%Y")
+        try:
+            time.sleep(2.5)
+            _r_st = requests.get(
+                f"{graph_base}/{video_id}",
+                params={"fields": "status,permalink_url", "access_token": _extract_valid_ea_token(_strict_sanitize_fb_token(tok))},
+                timeout=15,
+            )
+            if _r_st.status_code == 200:
+                _st_d = (_r_st.json() or {}).get("status") or {}
+                _errs = ((_st_d.get("processing_phase") or {}).get("errors") or []) + ((_st_d.get("publishing_phase") or {}).get("errors") or [])
+                if _errs:
+                    _meta_chk_note = f" ⚠️ Meta báo lỗi: {str(_errs[0])[:120]}"
+        except Exception:
+            pass
         if enable_comment and (cmt_txt or has_img):
             queue_draft_auto_comment(
                 video_id=video_id,
@@ -494,13 +514,15 @@ def publish_video_to_facebook_reels(
                 comment_image_local=str(comment_image_path) if has_img and comment_image_path else "",
             )
             ensure_draft_watcher_running()
-            comment_note = (
-                "Đã lên lịch đăng Reels trên Fanpage + Đã hẹn tự động bình luận Link khi đến giờ xuất bản!"
-                if state_clean == "SCHEDULED"
-                else "Đã lưu Bản nháp + Đã hẹn tự động bình luận Link & Ảnh ngay khi bạn bấm Đăng!"
-            )
+            if state_clean == "SCHEDULED":
+                comment_note = f"⏰ Đã lên lịch đăng Reels lúc {_sched_vn_lbl} (Video ID: {video_id}) + Đã hẹn tự động bình luận gắn Link!{_meta_chk_note}"
+            else:
+                comment_note = f"Đã lưu Bản nháp (Video ID: {video_id}) + Đã hẹn tự động bình luận Link & Ảnh ngay khi bạn bấm Đăng!{_meta_chk_note}"
         else:
-            comment_note = "Đã lưu vào Bản nháp (Drafts) Fanpage — mở Meta Business Suite / Facebook để gắn thẻ Link trực tiếp lên video và bấm Đăng."
+            if state_clean == "SCHEDULED":
+                comment_note = f"⏰ Đã lên lịch đăng Reels lúc {_sched_vn_lbl} (Video ID: {video_id}) — mở Meta Business Suite máy tính → Nội dung → Đã lên lịch.{_meta_chk_note}"
+            else:
+                comment_note = f"Đã lưu vào Bản nháp (Video ID: {video_id}) — mở Meta Business Suite máy tính → Nội dung → Bản nháp để chỉnh và bấm Đăng.{_meta_chk_note}"
     elif enable_comment and (cmt_txt or has_img):
         time.sleep(4.0)
         try:
@@ -516,9 +538,13 @@ def publish_video_to_facebook_reels(
             comment_note = f"Đăng Reels OK nhưng lỗi bình luận: {str(e_cmt)[:90]}"
 
     reel_url = (
-        "https://business.facebook.com/latest/reels_composer"
-        if state_clean in ("DRAFT", "SCHEDULED")
-        else f"https://www.facebook.com/reel/{video_id}"
+        f"https://business.facebook.com/latest/posts/scheduled_posts?asset_id={pid}"
+        if state_clean == "SCHEDULED"
+        else (
+            f"https://business.facebook.com/latest/posts/draft_posts?asset_id={pid}"
+            if state_clean == "DRAFT"
+            else f"https://www.facebook.com/reel/{video_id}"
+        )
     )
     return {
         "video_id": video_id,
@@ -679,6 +705,26 @@ def _fb_worker_entry(
                 sharpen=bool(params.get("sharpen", True)),
                 crop_gemini_logo=bool(params.get("crop_gemini_logo", False)),
             )
+            # === FB_WORKER_AUTO_RENAME_PRODUCT_START ===
+            try:
+                from studio_all_in_one.gdrive_sync import rename_video_by_product_name as _fb_rn_prod
+                _jb_rn_ref = globals().get("_FB_JOBS", {}).get(job_id)
+                _subs_rn_txt = "\n".join(subs_to_use) if ("subs_to_use" in locals() and isinstance(subs_to_use, list)) else "\n".join(params.get("new_subs") or [])
+                out_mp4 = _fb_rn_prod(out_mp4, {
+                    "script_or_sub": _subs_rn_txt,
+                    "existing_title": str(params.get("hook_title") or ""),
+                    "existing_caption": str(locals().get("caption_to_use") or params.get("custom_caption") or ""),
+                    "matched_rule": str(getattr(_jb_rn_ref, "matched_rule", "") or ""),
+                    "folder_tag": str(getattr(_jb_rn_ref, "folder_tag", "") or ""),
+                    "gemini_api_key": str(params.get("gemini_api_key") or ""),
+                })
+                if out_mp4 and Path(out_mp4).exists():
+                    _update_fb_job(job_id, out_mp4=str(out_mp4))
+                    if _jb_rn_ref is not None and hasattr(_jb_rn_ref, "title"):
+                        _jb_rn_ref.title = Path(out_mp4).name
+            except Exception:
+                pass
+            # === FB_WORKER_AUTO_RENAME_PRODUCT_END ===
 
             reel_url = ""
             cmt_note = ""

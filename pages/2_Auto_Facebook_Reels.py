@@ -822,7 +822,7 @@ if _fb_jobs:
                 c2.download_button(
                     "⬇️ Tải MP4",
                     data=Path(jb.out_mp4).read_bytes(),
-                    file_name=f"{_master_prod_stem()}.mp4",
+                    file_name=(Path(_out_f).name if ("_out_f" in locals() and _out_f and Path(_out_f).exists()) else (Path(jb.out_mp4).name if (getattr(jb, "out_mp4", "") and Path(jb.out_mp4).exists()) else f"{_master_prod_stem()}.mp4")),
                     mime="video/mp4",
                     key=f"fb7_dl_{_top_jid}",
                     use_container_width=True,
@@ -2080,7 +2080,7 @@ def _render_detail_fb_jobs_fragment() -> None:
                 c2.download_button(
                     "⬇️ Tải MP4",
                     data=Path(_out_f).read_bytes(),
-                    file_name=f"{_master_prod_stem()}.mp4",
+                    file_name=(Path(_out_f).name if ("_out_f" in locals() and _out_f and Path(_out_f).exists()) else (Path(jb.out_mp4).name if (getattr(jb, "out_mp4", "") and Path(jb.out_mp4).exists()) else f"{_master_prod_stem()}.mp4")),
                     mime="video/mp4",
                     key=f"dl_fb_{_jid_val}",
                     use_container_width=True,

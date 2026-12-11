@@ -2148,3 +2148,151 @@ def smart_rename_and_index_video(video_path: str | Path, ctx: dict | None = None
     save_video_meta_record(new_vp, rich)
     return new_vp
 # === AI_SUB_PRODUCT_DETECTOR_ALL_TABS_END ===
+
+# === SMART_PRODUCT_FILE_NAMING_V2_START ===
+import unicodedata as _ud_nm2
+from datetime import datetime as _dt_nm2, timedelta as _td_nm2, timezone as _tz_nm2
+
+_VN_TZ_NM2 = _tz_nm2(_td_nm2(hours=7))
+_BAD_STEM_RE_V2 = re.compile(
+    r"^(?:\d{1,6}|v\d+|vid_?\d+|clip_?\d+|raw_?\d+|img_?\d+|pxl_?\d+|zalo_?\d+|"
+    r"fbreel_[a-z0-9]+|remix_[a-z0-9]+|shopee_[a-z0-9]+|douyin_[a-z0-9]+|tiktok_[a-z0-9]+|"
+    r"output(?:_fix)?|final(?:_\d+)?|temp|tmp|video(?:_\d+)?|download(?:_\d+)?|untitled)$",
+    flags=re.IGNORECASE,
+)
+
+
+def _is_generic_stem_v2(val: str) -> bool:
+    s = re.sub(r"[^a-zA-Z0-9_]+", "", str(val or "").strip())
+    if not s or len(s) < 3 or s.isdigit():
+        return True
+    return bool(_BAD_STEM_RE_V2.match(s))
+
+
+def _slugify_vi_v2(text: str, max_len: int = 42) -> str:
+    s = str(text or "").strip().replace("đ", "d").replace("Đ", "D")
+    s = _ud_nm2.normalize("NFKD", s).encode("ascii", "ignore").decode("ascii")
+    s = re.sub(r"[^a-zA-Z0-9]+", "_", s).strip("_")
+    return s[:max_len].strip("_")
+
+
+def _extract_product_from_text_v2(raw_text: str) -> str:
+    """Trich ten san pham tieng Viet tu sub/caption: uu tien cum danh tu, fallback 5 tu dau sach."""
+    if "_extract_vi_product_phrase" in globals():
+        p1 = str(globals()["_extract_vi_product_phrase"](raw_text) or "").strip()
+        if p1 and not _is_generic_stem_v2(_slugify_vi_v2(p1)):
+            return p1
+
+    # Fallback: lay dong dau tien sach (bo hashtag, link, emoji, tu cam than dau cau)
+    for ln in str(raw_text or "").splitlines():
+        s = re.sub(r"https?://\S+|#\S+", "", ln).strip()
+        s = re.sub(r"[^\w\sÀ-ỹà-ỹ-]", " ", s)
+        s = re.sub(r"\s+", " ", s).strip()
+        if len(s) < 4:
+            continue
+        words = s.split()
+        lead_junk = {
+            "mọi", "người", "ơi", "các", "bác", "nhà", "mình", "xem", "này", "nè",
+            "trời", "ui", "trời", "chị", "em", "anh", "cô", "chú", "hôm", "nay",
+            "review", "unbox", "đập", "hộp", "siêu", "phẩm", "deal", "hời", "săn",
+        }
+        while len(words) > 2 and words[0].lower() in lead_junk:
+            words.pop(0)
+        cand = " ".join(words[:5]).strip()
+        if len(cand) >= 4 and not _is_generic_stem_v2(_slugify_vi_v2(cand)):
+            return cand
+    return ""
+
+
+def _infer_product_name_ai_fast_v2(text_blob: str, api_key: str = "") -> str:
+    """Goi nhanh Gemini trich dung 2-5 tu ten san pham tieng Viet (timeout 8s, khong lam treo render)."""
+    blob = re.sub(r"\s+", " ", str(text_blob or "")).strip()[:900]
+    if len(blob) < 8:
+        return ""
+    key = str(api_key or "").strip()
+    if not key:
+        try:
+            from studio_all_in_one.admin_config import get_secret
+            key = str(get_secret("GEMINI_API_KEY") or "").strip()
+        except Exception:
+            key = ""
+    if not key:
+        return ""
+    try:
+        import requests as _rq_ai
+        prompt = (
+            "Đọc đoạn phụ đề/mô tả video bán hàng sau và trả về DUY NHẤT tên sản phẩm chính "
+            "(2 đến 5 từ tiếng Việt ngắn gọn, không dấu câu, không giải thích, VD: Nồi chiên không dầu, Đèn lồng trung thu):\n"
+            + blob
+        )
+        r = _rq_ai.post(
+            f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key={key}",
+            json={"contents": [{"parts": [{"text": prompt}]}], "generationConfig": {"temperature": 0.1, "maxOutputTokens": 24}},
+            timeout=8,
+        )
+        if r.status_code == 200:
+            cands = (r.json() or {}).get("candidates") or []
+            if cands:
+                parts = ((cands[0].get("content") or {}).get("parts") or [])
+                if parts:
+                    ans = str(parts[0].get("text") or "").splitlines()[0].strip(" .,:;\"'*#-")
+                    if 3 <= len(ans) <= 45 and not _is_generic_stem_v2(_slugify_vi_v2(ans)):
+                        return ans
+    except Exception:
+        pass
+    return ""
+
+
+def rename_video_by_product_name(video_path: str | Path, ctx: dict | None = None) -> Path:
+    """Doi ten file MP4 theo ten san pham (bo qua ten so 01/02, fbreel_xxx, output_fix)."""
+    vp = Path(video_path)
+    if not vp.exists() or not vp.is_file():
+        return vp
+    rich_ctx = _read_nearby_sub_and_meta(vp, ctx) if "_read_nearby_sub_and_meta" in globals() else dict(ctx or {})
+
+    prod_cand = ""
+    # 1. Uu tien product_name / matched_rule / folder_tag NEU khong phai ten so/ky thuat
+    skip_labels = {
+        "tự động", "tu dong", "default", "không gắn link", "khong gan link",
+        "nhập tay trực tiếp", "nhap tay truc tiep", "(tự dò theo tên file video)",
+    }
+    for k_hint in ("product_name", "matched_rule", "folder_tag"):
+        v_h = str(rich_ctx.get(k_hint) or "").strip()
+        if v_h and v_h.lower() not in skip_labels and not _is_generic_stem_v2(_slugify_vi_v2(v_h)):
+            prod_cand = v_h.replace("_", " ").strip()
+            break
+
+    # 2. Doc tu sub / hook / caption (uu tien AI Gemini -> trich cum danh tu -> 5 tu dau)
+    combined_text = "\n".join(
+        str(rich_ctx.get(k) or "").strip()
+        for k in ("existing_title", "script_or_sub", "existing_caption")
+        if str(rich_ctx.get(k) or "").strip()
+    )
+    if not prod_cand and combined_text:
+        prod_cand = _infer_product_name_ai_fast_v2(combined_text, str(rich_ctx.get("gemini_api_key") or ""))
+    if not prod_cand and combined_text:
+        prod_cand = _extract_product_from_text_v2(combined_text)
+
+    # 3. Chi dung ten file goc neu khong phai ten so / ten ky thuat
+    if not prod_cand and not _is_generic_stem_v2(vp.stem):
+        prod_cand = vp.stem.replace("_", " ").strip()
+
+    slug = _slugify_vi_v2(prod_cand, max_len=40)
+    if not slug or _is_generic_stem_v2(slug):
+        return vp
+
+    ts_tag = _dt_nm2.now(_VN_TZ_NM2).strftime("%H%M")
+    new_name = f"{slug}{vp.suffix}" if slug.endswith(f"_{ts_tag}") else f"{slug}_{ts_tag}{vp.suffix}"
+    new_path = vp.with_name(new_name)
+    if new_path == vp:
+        return vp
+    try:
+        shutil.move(str(vp), str(new_path))
+        return new_path
+    except Exception:
+        try:
+            shutil.copy2(str(vp), str(new_path))
+            return new_path
+        except Exception:
+            return vp
+# === SMART_PRODUCT_FILE_NAMING_V2_END ===
