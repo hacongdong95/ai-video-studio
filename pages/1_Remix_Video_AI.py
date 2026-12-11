@@ -469,8 +469,8 @@ def _resolve_and_render_bgm_preview(selected_val, fallback_path=None):
         if _pend_cr is None:
             _pend_cr = st.session_state.pop(f"_rmx_pending_def_crop", None)
         if isinstance(_pend_cr, (tuple, list)) and len(_pend_cr) == 2:
-            _p_s = max(0.0, min(float(_pend_cr[0]), max(0.0, float(_total_dur) - 2.0)))
-            _p_e = max(_p_s + 1.0, min(float(_pend_cr[1]), float(_total_dur)))
+            _p_s = max(0.0, min(float(_pend_cr[0]), max(0.0, float(float(round(total_dur, 1))) - 2.0)))
+            _p_e = max(_p_s + 1.0, min(float(_pend_cr[1]), float(float(round(total_dur, 1)))))
             st.session_state[f"slider_{range_key}"] = (_p_s, _p_e)
         _climax_banner = st.session_state.pop(f"_climax_msg_{_uid_b}", "")
         if _climax_banner:
