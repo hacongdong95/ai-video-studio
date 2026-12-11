@@ -1,4 +1,6 @@
 # _FORCE_PRO_OAUTH_HOOK_
+import json
+import shutil
 import re
 def _get_google_one_pro_credentials():
     cid = csec = rt = ""
