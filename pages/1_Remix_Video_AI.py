@@ -198,6 +198,11 @@ try:
             st.session_state["rmx_wm_logo_saved_bytes"] = _def_logo_rst_top.read_bytes()
         st.session_state["rmx_wm_logo_w"] = 10
         st.session_state["rmx_wm_logo_opacity"] = 35
+    if not st.session_state.get("rmx_wm_moving_logo_default_v2"):
+        st.session_state["rmx_wm_moving_logo_default_v2"] = True
+        st.session_state.setdefault("rmx_wm_mode", "Chạy xung quanh viền")
+        if str(st.session_state.get("rmx_wm_mode") or "").strip().lower() in ("", "góc dưới phải", "goc duoi phai"):
+            st.session_state["rmx_wm_mode"] = "Chạy xung quanh viền"
     if not st.session_state.get("rmx_wm_dual_v1_init"):
         st.session_state["rmx_wm_dual_v1_init"] = True
         st.session_state["rmx_wm_type"] = "Cả 2 (Logo góc dưới phải + Chữ chạy)"
@@ -1088,14 +1093,14 @@ with t_wm:
             st.session_state["rmx_wm_logo_saved_bytes"] = wm_logo_bytes
 
     if wm_type == "Cả 2 (Logo góc dưới phải + Chữ chạy)":
-        st.caption("✅ **Logo** cố định nhỏ gọn ở góc dưới phải (đè đúng vị trí logo Gemini, độ mờ 35%) + **Chữ** chạy random theo kiểu chuyển động đã chọn.")
+        st.caption("✅ **Logo & Chữ** mặc định tự động chạy vòng quanh màn hình (lệch pha nhau, không đè nhau) để chống lấy cắp video. Chọn vị trí cố định nếu muốn ghim góc.")
         wl1, wl2, wl3 = st.columns([2.0, 1.0, 1.0])
         wm_logo_up = wl1.file_uploader(
             "Tải ảnh logo (.png nền trong suốt, <= 2MB)",
             type=["png", "jpg", "jpeg", "webp"],
             key="remix_wm_logo",
         )
-        wl2.slider("Rộng logo góc phải (%)", 5, 30, step=1, key="rmx_wm_logo_w")
+        wl2.slider("Rộng logo (% khung)", 5, 30, step=1, key="rmx_wm_logo_w")
         wl3.slider("Độ mờ Logo (%)", 10, 100, step=5, key="rmx_wm_logo_opacity")
         if wm_logo_up is not None:
             wm_logo_bytes = wm_logo_up.getvalue()

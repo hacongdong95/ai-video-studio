@@ -1070,7 +1070,7 @@ def render_style_preview_png(
         _draw_sub_styled(base, disp, sub_cfg, t_local=1.0)
     _fix_lg, (_flx, _fly), wm_patch = _prepare_dual_watermark_layers(wm_cfg, out_size)
     if _fix_lg is not None:
-        _paste_rgba_clipped(base, _fix_lg, _flx, _fly)
+        _paste_logo_layer_smart(base, _fix_lg, (_flx, _fly), str(wm_cfg.get("mode", "Chạy xung quanh viền")), t_preview, 0, out_size, wm_cfg)
     if wm_patch is not None:
         wx, wy = _compute_wm_xy(str(wm_cfg.get("mode", "Chạy xung quanh viền")), t_preview, 0, out_size, wm_patch.size, wm_cfg)
         _paste_rgba_clipped(base, wm_patch, wx, wy)
@@ -1397,7 +1397,7 @@ def remix_videos_auto(
                                 _draw_sub_styled(rgba, active_txt, s_cfg, t_local=t_in_c)
 
                         if _wm_fixed_logo is not None:
-                            _paste_rgba_clipped(rgba, _wm_fixed_logo, _wm_flx, _wm_fly)
+                            _paste_logo_layer_smart(rgba, _wm_fixed_logo, (_wm_flx, _wm_fly), wm_mode, gs + t, s_idx, out_size, w_cfg)
                         if wm_patch is not None:
                             wx, wy = _compute_wm_xy(wm_mode, gs + t, s_idx, out_size, wm_patch.size, w_cfg)
                             _paste_rgba_clipped(rgba, wm_patch, wx, wy)
@@ -1984,3 +1984,108 @@ def _prepare_dual_watermark_layers(
     cfg_txt["type"] = "Chữ (Text)"
     return None, (0, 0), _prepare_watermark_patch(cfg_txt, out_size)
 # === USER_LOGO_POS_OVERRIDE_END ===
+
+# === MOVING_LOGO_ENGINE_V2_START ===
+_STATIC_WM_MODE_KEYS = (
+    "tùy chỉnh", "tuy chinh", "x%", "kéo tay", "keo tay", "custom",
+    "trên trái", "tren trai", "trên phải", "tren phai",
+    "dưới trái", "duoi trai", "dưới phải", "duoi phai",
+    "giữa", "giua", "cố định", "co dinh",
+)
+
+
+def _is_static_wm_mode(mode_str: str) -> bool:
+    m_low = str(mode_str or "").strip().lower()
+    if not m_low:
+        return False
+    return any(k in m_low for k in _STATIC_WM_MODE_KEYS)
+
+
+def _prepare_clean_moving_logo_patch(wm_cfg: dict, out_size: tuple[int, int]) -> Optional[Image.Image]:
+    """Tao patch Anh Logo da cat vien trong suot thua, dung chuan co % & do mo cho che do chay quanh man hinh."""
+    logo_bytes = wm_cfg.get("logo_bytes")
+    if not logo_bytes and "_load_default_sudo_logo_bytes" in globals():
+        logo_bytes = _load_default_sudo_logo_bytes()
+    if not logo_bytes:
+        return None
+    try:
+        logo = Image.open(BytesIO(logo_bytes)).convert("RGBA")
+        bbox = logo.getbbox()
+        if bbox:
+            logo = logo.crop(bbox)
+    except Exception:
+        return None
+
+    ow, _ = out_size
+    pct_w = max(5, min(60, int(wm_cfg.get("logo_width_pct", 12))))
+    tw = max(24, int(round(ow * pct_w / 100.0)))
+    th = max(16, int(round(logo.height * (tw / max(1, logo.width)))))
+    patch = logo.resize((tw, th), Image.Resampling.LANCZOS)
+
+    op_val = int(wm_cfg.get("logo_opacity", wm_cfg.get("opacity", 45)))
+    alpha_scale = max(5, min(100, op_val)) / 100.0
+    r, g, b, a = patch.split()
+    patch = Image.merge("RGBA", (r, g, b, a.point(lambda v: int(v * alpha_scale))))
+
+    angle = float(wm_cfg.get("angle", 0) or 0)
+    if abs(angle) > 0.1:
+        patch = patch.rotate(angle, expand=True, resample=Image.Resampling.BICUBIC)
+    return patch
+
+
+def _paste_logo_layer_smart(
+    canvas: Image.Image,
+    logo_patch: Image.Image,
+    fixed_xy: tuple[int, int],
+    wm_mode: str,
+    t_val: float,
+    seg_idx: int,
+    out_size: tuple[int, int],
+    w_cfg: dict,
+) -> None:
+    """Neu chon che do chuyen dong (Chay quanh vien / Nay DVD...) -> Logo chay quanh man hinh lech pha voi Text."""
+    eff_mode = str(wm_mode or "Chạy xung quanh viền").strip() or "Chạy xung quanh viền"
+    if _is_static_wm_mode(eff_mode):
+        _paste_rgba_clipped(canvas, logo_patch, fixed_xy[0], fixed_xy[1])
+        return
+    lx, ly = _compute_wm_xy(eff_mode, float(t_val) + 6.5, int(seg_idx) + 1, out_size, logo_patch.size, w_cfg)
+    _paste_rgba_clipped(canvas, logo_patch, lx, ly)
+
+
+def _prepare_dual_watermark_layers(
+    wm_cfg: dict, out_size: tuple[int, int]
+) -> tuple[Optional[Image.Image], tuple[int, int], Optional[Image.Image]]:
+    """Logo mac dinh chay quanh man hinh nhu text GiaDinhSuDo; van ton trong vi tri co dinh neu nguoi dung chon."""
+    w_type_raw = str(wm_cfg.get("type", "")).strip()
+    w_low = w_type_raw.lower()
+    if not w_type_raw or w_low in ("tắt", "tat", "off", "none"):
+        return None, (0, 0), None
+
+    is_dual = ("cả 2" in w_low) or ("ca 2" in w_low) or ("+" in w_low)
+    is_logo_only = ("logo" in w_low) and not is_dual
+    eff_mode = str(wm_cfg.get("mode", "Chạy xung quanh viền")).strip() or "Chạy xung quanh viền"
+
+    if is_dual:
+        if _is_static_wm_mode(eff_mode):
+            logo_layer, logo_xy = _build_corner_logo_patch(wm_cfg, out_size)
+        else:
+            logo_layer = _prepare_clean_moving_logo_patch(wm_cfg, out_size)
+            logo_xy = (0, 0)
+        txt_val = str(wm_cfg.get("text") or "GiaDinhSuDo").strip() or "GiaDinhSuDo"
+        txt_cfg = dict(wm_cfg)
+        txt_cfg["type"] = "Chữ (Text)"
+        txt_cfg["text"] = txt_val
+        moving_txt = _prepare_watermark_patch(txt_cfg, out_size)
+        return logo_layer, logo_xy, moving_txt
+
+    if is_logo_only:
+        if _is_static_wm_mode(eff_mode):
+            fixed_logo, fixed_xy = _build_corner_logo_patch(wm_cfg, out_size)
+            return fixed_logo, fixed_xy, None
+        moving_logo = _prepare_clean_moving_logo_patch(wm_cfg, out_size)
+        return None, (0, 0), moving_logo
+
+    cfg_txt = dict(wm_cfg)
+    cfg_txt["type"] = "Chữ (Text)"
+    return None, (0, 0), _prepare_watermark_patch(cfg_txt, out_size)
+# === MOVING_LOGO_ENGINE_V2_END ===
