@@ -443,6 +443,7 @@ def publish_video_to_facebook_reels(
             "upload_phase": "finish",
             "video_id": video_id,
             "video_state": state_clean,
+        **({"scheduled_publish_time": int(scheduled_publish_time)} if state_clean == "SCHEDULED" and int(scheduled_publish_time or 0) > 0 else {}),
             "description": (description or "").strip(),
             "access_token": _extract_valid_ea_token(_strict_sanitize_fb_token(tok)),
         },
@@ -464,7 +465,7 @@ def publish_video_to_facebook_reels(
             break
     has_img = bool(comment_image_path and Path(comment_image_path).exists() and Path(comment_image_path).stat().st_size > 100)
 
-    if state_clean == "DRAFT":
+    if state_clean in ("DRAFT", "SCHEDULED"):
         if enable_comment and (cmt_txt or has_img):
             queue_draft_auto_comment(
                 video_id=video_id,
@@ -475,7 +476,11 @@ def publish_video_to_facebook_reels(
                 comment_image_local=str(comment_image_path) if has_img and comment_image_path else "",
             )
             ensure_draft_watcher_running()
-            comment_note = "Đã lưu Bản nháp + Đã hẹn tự động bình luận Link & Ảnh ngay khi bạn bấm Đăng!"
+            comment_note = (
+                "Đã lên lịch đăng Reels trên Fanpage + Đã hẹn tự động bình luận Link khi đến giờ xuất bản!"
+                if state_clean == "SCHEDULED"
+                else "Đã lưu Bản nháp + Đã hẹn tự động bình luận Link & Ảnh ngay khi bạn bấm Đăng!"
+            )
         else:
             comment_note = "Đã lưu vào Bản nháp (Drafts) Fanpage — mở Meta Business Suite / Facebook để gắn thẻ Link trực tiếp lên video và bấm Đăng."
     elif enable_comment and (cmt_txt or has_img):
@@ -698,6 +703,7 @@ def _fb_worker_entry(
                     comment_with_link=str(params.get("comment_with_link") or ""),
                     comment_image_path=cmt_img_p,
                     video_state=str(params.get("fb_video_state") or "PUBLISHED"),
+                    scheduled_publish_time=int(params.get("fb_scheduled_ts") or 0),
                     enable_comment=bool(params.get("fb_enable_comment", True)),
                 )
 
