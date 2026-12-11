@@ -1,4 +1,5 @@
 # _FORCE_PRO_OAUTH_HOOK_
+import re
 def _get_google_one_pro_credentials():
     cid = csec = rt = ""
     try:
