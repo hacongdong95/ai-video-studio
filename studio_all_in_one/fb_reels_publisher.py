@@ -1,18 +1,18 @@
-def _normalize_fb_comment_image(img_path_str: str) -> str:
+def _valid_comment_image_or_empty(img_val) -> str:
     try:
-        from pathlib import Path as _PImg
-        p = _PImg(str(img_path_str or "").strip())
-        if not p.exists() or not p.is_file() or p.stat().st_size < 256:
+        from pathlib import Path as _PChk
+        s = str(img_val or "").strip()
+        if not s or s.lower() in ("none", "null", "false", "0"):
             return ""
-        from PIL import Image as _PilImg
-        out_jpg = p.with_name(f"{p.stem}_fb_clean.jpg")
-        with _PilImg.open(p) as im:
-            im = im.convert("RGB")
-            im.thumbnail((1080, 1080))
-            im.save(out_jpg, format="JPEG", quality=88, optimize=True)
-        return str(out_jpg) if out_jpg.exists() else ""
+        p = _PChk(s)
+        if not p.exists() or not p.is_file() or p.stat().st_size < 1024:
+            return ""
+        if p.suffix.lower() not in (".jpg", ".jpeg", ".png", ".webp", ".gif"):
+            return ""
+        return str(p)
     except Exception:
         return ""
+
 
 
 
@@ -954,7 +954,7 @@ def queue_draft_auto_comment(
     pid = str(page_id or "").strip()
     tok = _extract_valid_ea_token(_strict_sanitize_fb_token(access_token))
     cmt_txt = str(comment_with_link or kwargs.get("comment_text") or "").strip()
-    img_path = str(comment_image_local or "").strip()
+    img_path = _valid_comment_image_or_empty(str(comment_image_local or "").strip())
 
     if not vid or not tok or (not cmt_txt and not img_path):
         return {"ok": False, "reason": "Thieu video_id, token hoac noi dung binh luan"}
@@ -963,7 +963,7 @@ def queue_draft_auto_comment(
     if img_path and Path(img_path).exists():
         _norm_cimg = _normalize_fb_comment_image(str(locals().get("comment_image") or locals().get("img_path") or locals().get("image_path") or ""))
         if not _norm_cimg:
-            comment_image = ""
+            comment_image = _valid_comment_image_or_empty("")
         p_src = Path(img_path)
         p_dst = _LOCAL_DIR / f"draft_cmt_{vid}{p_src.suffix or '.jpg'}"
         try:
@@ -1082,7 +1082,7 @@ def check_and_flush_published_drafts(target_video_id: Optional[str] = None) -> l
                 page_id=pid,
                 access_token=tok,
                 comment_text=str(item.get("comment_with_link") or ""),
-                image_path=str(item.get("comment_image_local") or ""),
+                image_path = _valid_comment_image_or_empty(str(item.get("comment_image_local") or ""),)
             )
             title_lbl = item.get("title") or vid
             if ok_cmt:
@@ -1325,7 +1325,7 @@ def check_and_flush_published_drafts(target_video_id: Optional[str] = None) -> l
                 page_id=pid,
                 access_token=tok,
                 comment_text=str(item.get("comment_with_link") or "").strip(),
-                image_path=str(item.get("comment_image_local") or "").strip(),
+                image_path = _valid_comment_image_or_empty(str(item.get("comment_image_local") or "").strip(),)
             )
             title_lbl = item.get("title") or vid
             if ok_c:
