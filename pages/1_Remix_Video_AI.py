@@ -1065,7 +1065,7 @@ with t_voice:
         _saved_def_banner = st.session_state.pop(f"_saved_def_bgm_msg_{_uid_b}", "")
         if _saved_def_banner:
             st.success(_saved_def_banner)
-        elif st.session_state.get("_confirmed_bgm_path") == str(_out_play) and st.session_state.get("_confirmed_bgm_label"):
+        elif ("_out_play" in locals() and st.session_state.get("_confirmed_bgm_path") == str(locals().get("_out_play"))) and st.session_state.get("_confirmed_bgm_label"):
             st.success(f"Đã chốt nhạc nền cho video: **{st.session_state['_confirmed_bgm_label']}**")
         else:
             st.caption("💡 Bấm **Xác nhận** để dùng cho video này, hoặc **💾 Lưu làm Nhạc nền Mặc định** để giữ cố định sau khi F5.")
