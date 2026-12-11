@@ -27,6 +27,128 @@ from pathlib import Path
 from urllib.parse import quote
 
 import streamlit as st
+# === BGM_CLIMAX_AND_DEFAULT_HELPERS_START ===
+def _get_default_bgm_cfg_path() -> Path:
+    p = ROOT_DIR / "presets" / "default_bgm_config.json"
+    p.parent.mkdir(parents=True, exist_ok=True)
+    return p
+
+
+def _load_saved_default_bgm_cfg() -> dict:
+    try:
+        p = _get_default_bgm_cfg_path()
+        if p.exists():
+            data = json.loads(p.read_text(encoding="utf-8"))
+            if isinstance(data, dict):
+                return data
+    except Exception:
+        pass
+    return {}
+
+
+def _save_default_bgm_cfg(cfg: dict) -> bool:
+    try:
+        p = _get_default_bgm_cfg_path()
+        raw_txt = json.dumps(cfg, ensure_ascii=False, indent=2)
+        p.write_text(raw_txt, encoding="utf-8")
+        try:
+            import base64 as _b64_bgm, requests as _rq_bgm
+            from studio_all_in_one.admin_config import get_secret as _gs_bgm
+            gh_tok = _gs_bgm("GITHUB_PRESET_TOKEN")
+            gh_repo = _gs_bgm("GITHUB_PRESET_REPO") or "hacongdong95/ai-video-studio"
+            gh_branch = _gs_bgm("GITHUB_PRESET_BRANCH") or "main"
+            if gh_tok and gh_repo:
+                api_u = f"https://api.github.com/repos/{gh_repo}/contents/presets/default_bgm_config.json"
+                hdrs = {"Authorization": f"Bearer {gh_tok}", "Accept": "application/vnd.github+json"}
+                sha = None
+                rg = _rq_bgm.get(f"{api_u}?ref={gh_branch}", headers=hdrs, timeout=8)
+                if rg.status_code == 200:
+                    sha = rg.json().get("sha")
+                pl = {
+                    "message": "Save default BGM configuration",
+                    "content": _b64_bgm.b64encode(raw_txt.encode("utf-8")).decode("ascii"),
+                    "branch": gh_branch,
+                }
+                if sha:
+                    pl["sha"] = sha
+                _rq_bgm.put(api_u, headers=hdrs, json=pl, timeout=10)
+        except Exception:
+            pass
+        return True
+    except Exception:
+        return False
+
+
+def _detect_bgm_climax_window(audio_path: Path, window_sec: float = 28.0) -> tuple[float, float, float]:
+    """Quet nang luong RMS tung 0.5s bang PCM de bat dung doan cao trao / drop nhac."""
+    import array as _arr_c, math as _math_c, shutil as _sh_c, subprocess as _sp_c
+    ff_bin = _sh_c.which("ffmpeg")
+    if not ff_bin:
+        try:
+            import imageio_ffmpeg
+            ff_bin = imageio_ffmpeg.get_ffmpeg_exe()
+        except Exception:
+            ff_bin = "ffmpeg"
+
+    dur = 60.0
+    try:
+        cmd = [
+            ff_bin, "-v", "error",
+            "-i", str(audio_path),
+            "-vn", "-ac", "1", "-ar", "8000",
+            "-f", "s16le", "pipe:1",
+        ]
+        pr = _sp_c.run(cmd, capture_output=True, timeout=15)
+        raw_pcm = pr.stdout or b""
+        if len(raw_pcm) >= 8000:
+            samples = _arr_c.array("h")
+            samples.frombytes(raw_pcm[: len(raw_pcm) - (len(raw_pcm) % 2)])
+            sr = 8000
+            dur = round(len(samples) / float(sr), 1)
+            step_n = sr // 2
+            rms_frames: list[float] = []
+            for off in range(0, len(samples) - step_n + 1, step_n):
+                chunk = samples[off : off + step_n]
+                sq = sum(int(x) * int(x) for x in chunk)
+                rms_frames.append(_math_c.sqrt(sq / float(step_n)))
+
+            if len(rms_frames) >= 8:
+                req_w = float(window_sec or 28.0)
+                if req_w > dur * 0.65:
+                    req_w = max(15.0, min(28.0, dur * 0.45))
+                win = min(max(12.0, req_w), max(10.0, dur - 2.0))
+                win_frames = max(4, int(round(win / 0.5)))
+
+                prefix = [0.0]
+                for v in rms_frames:
+                    prefix.append(prefix[-1] + v)
+
+                best_i = 0
+                best_score = -1.0
+                skip_intro = 2 if dur >= 18.0 else 0
+                max_i = max(skip_intro, len(rms_frames) - win_frames)
+                for i in range(skip_intro, max_i + 1):
+                    win_mean = (prefix[i + win_frames] - prefix[i]) / float(win_frames)
+                    prev_i = max(0, i - 4)
+                    prev_mean = (prefix[i] - prefix[prev_i]) / float(max(1, i - prev_i)) if i > prev_i else win_mean
+                    onset_boost = max(0.0, win_mean - prev_mean) * 0.45
+                    score = win_mean + onset_boost
+                    if score > best_score:
+                        best_score = score
+                        best_i = i
+
+                st_sec = round(best_i * 0.5, 1)
+                en_sec = round(min(dur, st_sec + win), 1)
+                if en_sec - st_sec >= 5.0:
+                    return st_sec, en_sec, dur
+    except Exception:
+        pass
+
+    win_fb = min(25.0, max(10.0, dur * 0.45))
+    st_fb = round(min(dur * 0.25, max(0.0, dur - win_fb)), 1)
+    return st_fb, round(min(dur, st_fb + win_fb), 1), dur
+# === BGM_CLIMAX_AND_DEFAULT_HELPERS_END ===
+
 
 
 
@@ -1292,8 +1414,51 @@ with t_voice:
                     st.session_state[f"_pending_crop_range_{_uid_b}"] = (float(_cs), float(_ce))
                     st.session_state[f"_climax_msg_{_uid_b}"] = f"🔥 Đã bắt trúng đoạn cao trào: **{_cs:.1f}s → {_ce:.1f}s** (Tổng bài: {_cdur:.0f}s)"
                     st.rerun()
+    
+            _cs, _ce = st.session_state[_rng_k]
+            _cs = max(0.0, min(float(_cs), max(0.0, _tot_sec - 1.0)))
+            _ce = max(_cs + 1.0, min(float(_ce), _tot_sec))
+    
+            _pend_cr = st.session_state.pop(f"_pending_crop_range_{_uid_b}", None)
+            if _pend_cr is None:
+                _pend_cr = st.session_state.pop(f"_fb7_pending_def_crop", None)
+            if isinstance(_pend_cr, (tuple, list)) and len(_pend_cr) == 2:
+                _p_s = max(0.0, min(float(_pend_cr[0]), max(0.0, float(_total_dur) - 2.0)))
+                _p_e = max(_p_s + 1.0, min(float(_pend_cr[1]), float(_total_dur)))
+                st.session_state[f"_sld_sec_{_uid_b}"] = (_p_s, _p_e)
+            _climax_banner = st.session_state.pop(f"_climax_msg_{_uid_b}", "")
+            if _climax_banner:
+                st.info(_climax_banner)
+            _s_t, _e_t = st.slider(
+                "✂️ Crop khoảng thời gian nhạc muốn lấy (giây):",
+                min_value=0.0,
+                max_value=_tot_sec,
+                value=(round(_cs, 1), round(_ce, 1)),
+                step=0.5,
+                key=f"_sld_sec_{_uid_b}",
+            )
+            st.session_state[_rng_k] = (_s_t, _e_t)
+    
+            _out_play = _bgm_f
+            if _s_t > 0.2 or _e_t < _tot_sec - 0.3:
+                _cd = Path("data/bgm_trimmed_cache")
+                _cd.mkdir(parents=True, exist_ok=True)
+                _cm = _cd / f"crop_{_uid_b}_{_s_t:.1f}_{_e_t:.1f}.mp3"
+                if not _cm.exists() or _cm.stat().st_size < 2000:
+                    _sp_b.run(
+                        ["ffmpeg", "-y", "-ss", f"{_s_t:.2f}", "-to", f"{_e_t:.2f}", "-i", str(_bgm_f), "-vn", "-acodec", "libmp3lame", "-q:a", "4", str(_cm)],
+                        stdout=_sp_b.DEVNULL, stderr=_sp_b.DEVNULL, timeout=15,
+                    )
+                if _cm.exists() and _cm.stat().st_size > 2000:
+                    _out_play = _cm
+    
+            st.session_state["_active_trimmed_bgm_path"] = str(_out_play)
+            _m1, _s1 = divmod(int(_s_t), 60)
+            _m2, _s2 = divmod(int(_e_t), 60)
+            st.caption(f"🎧 Nghe thử đoạn đã crop: **{_m1:02d}:{_s1:02d} → {_m2:02d}:{_s2:02d}** *({_e_t - _s_t:.1f}s)*")
+            st.audio(_out_play.read_bytes(), format="audio/mp3")
 
-        _bc1, _bc2 = st.columns([1.35, 1.0])
+        _bc1, _bc2 = st.columns([1.3, 1.0])
         if _bc1.button("✅ Xác nhận dùng bài & đoạn crop này", key=f"_btn_confirm_bgm_{_uid_b}", type="primary", use_container_width=True):
             st.session_state["_confirmed_bgm_path"] = str(_out_play)
             st.session_state["_confirmed_bgm_label"] = f"{_bgm_f.name} ({_s_t:.1f}s → {_e_t:.1f}s)"
@@ -2155,131 +2320,6 @@ if hist:
                 f"- `{item.get('time')}` | **{item.get('title')}** (`{item.get('folder_tag')}`) "
                 f"→ [Xem Reels]({item.get('reel_url')}) | Link gắn: `{item.get('product_url') or 'Không'}` ({item.get('comment_note', '')})"
             )
-
-
-def _get_default_bgm_cfg_path() -> Path:
-    p = ROOT_DIR / "presets" / "default_bgm_config.json"
-    p.parent.mkdir(parents=True, exist_ok=True)
-    return p
-
-
-def _load_saved_default_bgm_cfg() -> dict:
-    try:
-        p = _get_default_bgm_cfg_path()
-        if p.exists():
-            data = json.loads(p.read_text(encoding="utf-8"))
-            if isinstance(data, dict):
-                return data
-    except Exception:
-        pass
-    return {}
-
-
-def _save_default_bgm_cfg(cfg: dict) -> bool:
-    try:
-        p = _get_default_bgm_cfg_path()
-        raw_txt = json.dumps(cfg, ensure_ascii=False, indent=2)
-        p.write_text(raw_txt, encoding="utf-8")
-        # Dong bo them len GitHub Vault neu da cau hinh token
-        try:
-            import base64 as _b64_bgm, requests as _rq_bgm
-            from studio_all_in_one.admin_config import get_secret as _gs_bgm
-            gh_tok = _gs_bgm("GITHUB_PRESET_TOKEN")
-            gh_repo = _gs_bgm("GITHUB_PRESET_REPO") or "hacongdong95/ai-video-studio"
-            gh_branch = _gs_bgm("GITHUB_PRESET_BRANCH") or "main"
-            if gh_tok and gh_repo:
-                api_u = f"https://api.github.com/repos/{gh_repo}/contents/presets/default_bgm_config.json"
-                hdrs = {"Authorization": f"Bearer {gh_tok}", "Accept": "application/vnd.github+json"}
-                sha = None
-                rg = _rq_bgm.get(f"{api_u}?ref={gh_branch}", headers=hdrs, timeout=8)
-                if rg.status_code == 200:
-                    sha = rg.json().get("sha")
-                pl = {
-                    "message": "Save default BGM configuration",
-                    "content": _b64_bgm.b64encode(raw_txt.encode("utf-8")).decode("ascii"),
-                    "branch": gh_branch,
-                }
-                if sha:
-                    pl["sha"] = sha
-                _rq_bgm.put(api_u, headers=hdrs, json=pl, timeout=10)
-        except Exception:
-            pass
-        return True
-    except Exception:
-        return False
-
-
-def _detect_bgm_climax_window(audio_path: Path, window_sec: float = 28.0) -> tuple[float, float, float]:
-    """Quet nang luong RMS tung 0.5s bang PCM de bat dung doan cao trao / drop nhac."""
-    import array as _arr_c, math as _math_c, shutil as _sh_c, subprocess as _sp_c
-    ff_bin = _sh_c.which("ffmpeg")
-    if not ff_bin:
-        try:
-            import imageio_ffmpeg
-            ff_bin = imageio_ffmpeg.get_ffmpeg_exe()
-        except Exception:
-            ff_bin = "ffmpeg"
-
-    dur = 60.0
-    try:
-        cmd = [
-            ff_bin, "-v", "error",
-            "-i", str(audio_path),
-            "-vn", "-ac", "1", "-ar", "8000",
-            "-f", "s16le", "pipe:1",
-        ]
-        pr = _sp_c.run(cmd, capture_output=True, timeout=15)
-        raw_pcm = pr.stdout or b""
-        if len(raw_pcm) >= 8000:
-            samples = _arr_c.array("h")
-            samples.frombytes(raw_pcm[: len(raw_pcm) - (len(raw_pcm) % 2)])
-            sr = 8000
-            dur = round(len(samples) / float(sr), 1)
-            step_n = sr // 2  # moi khung 0.5 giay
-            rms_frames: list[float] = []
-            for off in range(0, len(samples) - step_n + 1, step_n):
-                chunk = samples[off : off + step_n]
-                sq = sum(int(x) * int(x) for x in chunk)
-                rms_frames.append(_math_c.sqrt(sq / float(step_n)))
-
-            if len(rms_frames) >= 8:
-                # Chon do dai cua so cao trao hop ly (15s - 30s, khong lay ca bai 60s)
-                req_w = float(window_sec or 28.0)
-                if req_w > dur * 0.65:
-                    req_w = max(15.0, min(28.0, dur * 0.45))
-                win = min(max(12.0, req_w), max(10.0, dur - 2.0))
-                win_frames = max(4, int(round(win / 0.5)))
-
-                # Tinh tong nang luong cua so truot + uu tien diem bung no (drop onset)
-                prefix = [0.0]
-                for v in rms_frames:
-                    prefix.append(prefix[-1] + v)
-
-                best_i = 0
-                best_score = -1.0
-                skip_intro = 2 if dur >= 18.0 else 0  # bo qua 1s dau neu bai dai
-                max_i = max(skip_intro, len(rms_frames) - win_frames)
-                for i in range(skip_intro, max_i + 1):
-                    win_mean = (prefix[i + win_frames] - prefix[i]) / float(win_frames)
-                    # Diem cong neu tai vi tri i nang luong tang vot so voi 2s truoc do (bat dung nhip drop)
-                    prev_i = max(0, i - 4)
-                    prev_mean = (prefix[i] - prefix[prev_i]) / float(max(1, i - prev_i)) if i > prev_i else win_mean
-                    onset_boost = max(0.0, win_mean - prev_mean) * 0.45
-                    score = win_mean + onset_boost
-                    if score > best_score:
-                        best_score = score
-                        best_i = i
-
-                st_sec = round(best_i * 0.5, 1)
-                en_sec = round(min(dur, st_sec + win), 1)
-                if en_sec - st_sec >= 5.0:
-                    return st_sec, en_sec, dur
-    except Exception:
-        pass
-
-    win_fb = min(25.0, max(10.0, dur * 0.45))
-    st_fb = round(min(dur * 0.25, max(0.0, dur - win_fb)), 1)
-    return st_fb, round(min(dur, st_fb + win_fb), 1), dur
 
 
 
