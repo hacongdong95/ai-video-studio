@@ -294,6 +294,24 @@ if "_t9_videos" in globals():
         _c_vid, _c_act = st.columns([2, 1])
         with _c_vid:
             st.video(str(_sel_vp))
+            # === TAB5_SHOW_SELECTED_VIDEO_META_START ===
+            try:
+                from studio_all_in_one.gdrive_sync import get_video_meta_record as _t5_get_meta
+                _cur_v_target = locals().get("_sel_vid") or locals().get("_picked_vid") or locals().get("picked_vid") or locals().get("_vf")
+                if _cur_v_target:
+                    _vmeta = _t5_get_meta(_cur_v_target)
+                    with st.container(border=True):
+                        st.markdown("#### 📋 Thông tin nội dung đi kèm video đã chọn")
+                        _mc1, _mc2 = st.columns([1.2, 1])
+                        _mc1.markdown("**🏷️ Tiêu đề / Hook:**")
+                        _mc1.code(_vmeta.get("title") or "(Chưa có tiêu đề)", language=None)
+                        _mc2.markdown("**🛒 Tên / Mã sản phẩm:**")
+                        _mc2.code(_vmeta.get("product_ref") or _vmeta.get("product_name") or "(Chưa gắn mã SP)", language=None)
+                        st.markdown("**📝 Caption & Hashtag:**")
+                        st.code(_vmeta.get("caption") or "(Chưa có caption)", language=None)
+            except Exception:
+                pass
+            # === TAB5_SHOW_SELECTED_VIDEO_META_END ===
         with _c_act:
             st.markdown(f"**File:** `{_sel_vp.name}`")
             st.markdown(f"**Nguồn:** {_sel_src}")

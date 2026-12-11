@@ -274,7 +274,15 @@ with col_src2:
 
 _active_vid_key = str(selected_video_path.resolve()) if (selected_video_path and selected_video_path.exists()) else ""
 if _active_vid_key and st.session_state.get("sh8_last_loaded_vid") != _active_vid_key:
-    _meta = lookup_video_metadata(selected_video_path)
+    _meta = lookup_video_metadata(selected_video_path) or {}
+    try:
+        from studio_all_in_one.gdrive_sync import get_video_meta_record as _p3_gm
+        _gd_m = _p3_gm(selected_video_path) or {}
+        for _mk in ("title", "caption", "product_ref"):
+            if not _meta.get(_mk) and _gd_m.get(_mk):
+                _meta[_mk] = _gd_m[_mk]
+    except Exception:
+        pass
     st.session_state["sh8_form_title"] = _meta.get("title", "")
     st.session_state["sh8_form_caption"] = _meta.get("caption", "")
     st.session_state["sh8_form_product"] = _meta.get("product_ref", "")

@@ -1624,3 +1624,108 @@ if "save_auto_ai_product_bundle_to_gdrive" in globals() and callable(globals()["
         vp_renamed = rename_video_by_product_name(vp_in, merged_ctx)
         return _orig_save_bundle_nm(str(vp_renamed), source_tab=source_tab, extra_ctx=merged_ctx)
 # === SMART_PRODUCT_FILE_NAMING_END ===
+
+# === VIDEO_META_INDEX_BRIDGE_START ===
+_META_INDEX_FILE = Path("data") / "video_meta_index.json"
+
+
+def save_video_meta_record(video_path: str | Path, ctx: dict | None = None) -> None:
+    """Luu kem Tieu de, Caption, Ten/Ma san pham theo ten file video de Tab 5 & Tab 3 tu dong hien thi."""
+    try:
+        vp = Path(video_path)
+        rich = _read_nearby_sub_and_meta(vp, ctx) if "_read_nearby_sub_and_meta" in globals() else dict(ctx or {})
+        prod_name = str(rich.get("product_name") or rich.get("matched_rule") or rich.get("folder_tag") or "").strip()
+        if not prod_name and "_extract_vi_product_phrase" in globals():
+            prod_name = _extract_vi_product_phrase(
+                " . ".join(str(rich.get(k) or "") for k in ("existing_title", "script_or_sub", "existing_caption"))
+            )
+        title_val = str(rich.get("existing_title") or rich.get("title") or prod_name or vp.stem).strip()
+        caption_val = str(rich.get("existing_caption") or rich.get("caption") or "").strip()
+        if not caption_val and rich.get("script_or_sub"):
+            caption_val = str(rich["script_or_sub"]).strip()[:400]
+        prod_url = str(rich.get("product_url") or "").strip()
+        prod_ref = prod_name
+        if prod_url and prod_url not in prod_ref:
+            prod_ref = f"{prod_name} | {prod_url}".strip(" |")
+
+        _META_INDEX_FILE.parent.mkdir(parents=True, exist_ok=True)
+        db = {}
+        if _META_INDEX_FILE.exists():
+            try:
+                db = json.loads(_META_INDEX_FILE.read_text(encoding="utf-8"))
+            except Exception:
+                db = {}
+        if not isinstance(db, dict):
+            db = {}
+
+        rec = {
+            "filename": vp.name,
+            "product_name": prod_name,
+            "product_ref": prod_ref,
+            "title": title_val,
+            "caption": caption_val,
+            "product_url": prod_url,
+            "updated_at": _dt_nm.now(_VN_TZ_NM).strftime("%d/%m/%Y %H:%M") if "_dt_nm" in globals() else "",
+        }
+        db[vp.name] = rec
+        db[str(vp.resolve())] = rec
+        # Giu toi da 200 ban ghi gan nhat
+        if len(db) > 400:
+            for old_k in list(db.keys())[:-300]:
+                db.pop(old_k, None)
+        _META_INDEX_FILE.write_text(json.dumps(db, ensure_ascii=False, indent=2), encoding="utf-8")
+
+        # Dong bo them vao hang cho Shopee Video neu module ton tai
+        try:
+            from studio_all_in_one.shopee_video_scheduler import add_publish_item
+            add_publish_item(
+                video_path=str(vp),
+                title=title_val,
+                caption=caption_val,
+                product_ref=prod_ref,
+                dedupe_by_filename=True,
+            )
+        except Exception:
+            pass
+    except Exception:
+        pass
+
+
+def get_video_meta_record(video_path: str | Path) -> dict:
+    """Doc lai Tieu de, Caption, Ten/Ma san pham cua 1 file video."""
+    vp = Path(video_path)
+    db = {}
+    if _META_INDEX_FILE.exists():
+        try:
+            db = json.loads(_META_INDEX_FILE.read_text(encoding="utf-8"))
+        except Exception:
+            db = {}
+    if isinstance(db, dict):
+        for k in (str(vp.resolve()), vp.name):
+            if isinstance(db.get(k), dict):
+                return db[k]
+    # Fallback doc tu job.json / file .srt cung thu muc
+    rich = _read_nearby_sub_and_meta(vp, {}) if "_read_nearby_sub_and_meta" in globals() else {}
+    prod_name = str(rich.get("matched_rule") or rich.get("folder_tag") or "").strip()
+    if not prod_name and "_extract_vi_product_phrase" in globals():
+        prod_name = _extract_vi_product_phrase(
+            " . ".join(str(rich.get(k) or "") for k in ("existing_title", "script_or_sub", "existing_caption"))
+        )
+    return {
+        "filename": vp.name,
+        "product_name": prod_name,
+        "product_ref": prod_name,
+        "title": str(rich.get("existing_title") or prod_name or vp.stem).strip(),
+        "caption": str(rich.get("existing_caption") or rich.get("script_or_sub") or "").strip()[:500],
+        "product_url": "",
+    }
+
+
+if "rename_video_by_product_name" in globals() and callable(globals()["rename_video_by_product_name"]):
+    _orig_rename_meta = globals()["rename_video_by_product_name"]
+
+    def rename_video_by_product_name(video_path: str | Path, ctx: dict | None = None) -> Path:
+        res_p = _orig_rename_meta(video_path, ctx)
+        save_video_meta_record(res_p, ctx)
+        return res_p
+# === VIDEO_META_INDEX_BRIDGE_END ===
