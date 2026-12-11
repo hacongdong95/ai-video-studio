@@ -25,128 +25,6 @@ from pathlib import Path
 from urllib.parse import quote
 
 import streamlit as st
-# === BGM_CLIMAX_AND_DEFAULT_HELPERS_START ===
-def _get_default_bgm_cfg_path() -> Path:
-    p = ROOT_DIR / "presets" / "default_bgm_config.json"
-    p.parent.mkdir(parents=True, exist_ok=True)
-    return p
-
-
-def _load_saved_default_bgm_cfg() -> dict:
-    try:
-        p = _get_default_bgm_cfg_path()
-        if p.exists():
-            data = json.loads(p.read_text(encoding="utf-8"))
-            if isinstance(data, dict):
-                return data
-    except Exception:
-        pass
-    return {}
-
-
-def _save_default_bgm_cfg(cfg: dict) -> bool:
-    try:
-        p = _get_default_bgm_cfg_path()
-        raw_txt = json.dumps(cfg, ensure_ascii=False, indent=2)
-        p.write_text(raw_txt, encoding="utf-8")
-        try:
-            import base64 as _b64_bgm, requests as _rq_bgm
-            from studio_all_in_one.admin_config import get_secret as _gs_bgm
-            gh_tok = _gs_bgm("GITHUB_PRESET_TOKEN")
-            gh_repo = _gs_bgm("GITHUB_PRESET_REPO") or "hacongdong95/ai-video-studio"
-            gh_branch = _gs_bgm("GITHUB_PRESET_BRANCH") or "main"
-            if gh_tok and gh_repo:
-                api_u = f"https://api.github.com/repos/{gh_repo}/contents/presets/default_bgm_config.json"
-                hdrs = {"Authorization": f"Bearer {gh_tok}", "Accept": "application/vnd.github+json"}
-                sha = None
-                rg = _rq_bgm.get(f"{api_u}?ref={gh_branch}", headers=hdrs, timeout=8)
-                if rg.status_code == 200:
-                    sha = rg.json().get("sha")
-                pl = {
-                    "message": "Save default BGM configuration",
-                    "content": _b64_bgm.b64encode(raw_txt.encode("utf-8")).decode("ascii"),
-                    "branch": gh_branch,
-                }
-                if sha:
-                    pl["sha"] = sha
-                _rq_bgm.put(api_u, headers=hdrs, json=pl, timeout=10)
-        except Exception:
-            pass
-        return True
-    except Exception:
-        return False
-
-
-def _detect_bgm_climax_window(audio_path: Path, window_sec: float = 28.0) -> tuple[float, float, float]:
-    """Quet nang luong RMS tung 0.5s bang PCM de bat dung doan cao trao / drop nhac."""
-    import array as _arr_c, math as _math_c, shutil as _sh_c, subprocess as _sp_c
-    ff_bin = _sh_c.which("ffmpeg")
-    if not ff_bin:
-        try:
-            import imageio_ffmpeg
-            ff_bin = imageio_ffmpeg.get_ffmpeg_exe()
-        except Exception:
-            ff_bin = "ffmpeg"
-
-    dur = 60.0
-    try:
-        cmd = [
-            ff_bin, "-v", "error",
-            "-i", str(audio_path),
-            "-vn", "-ac", "1", "-ar", "8000",
-            "-f", "s16le", "pipe:1",
-        ]
-        pr = _sp_c.run(cmd, capture_output=True, timeout=15)
-        raw_pcm = pr.stdout or b""
-        if len(raw_pcm) >= 8000:
-            samples = _arr_c.array("h")
-            samples.frombytes(raw_pcm[: len(raw_pcm) - (len(raw_pcm) % 2)])
-            sr = 8000
-            dur = round(len(samples) / float(sr), 1)
-            step_n = sr // 2
-            rms_frames: list[float] = []
-            for off in range(0, len(samples) - step_n + 1, step_n):
-                chunk = samples[off : off + step_n]
-                sq = sum(int(x) * int(x) for x in chunk)
-                rms_frames.append(_math_c.sqrt(sq / float(step_n)))
-
-            if len(rms_frames) >= 8:
-                req_w = float(window_sec or 28.0)
-                if req_w > dur * 0.65:
-                    req_w = max(15.0, min(28.0, dur * 0.45))
-                win = min(max(12.0, req_w), max(10.0, dur - 2.0))
-                win_frames = max(4, int(round(win / 0.5)))
-
-                prefix = [0.0]
-                for v in rms_frames:
-                    prefix.append(prefix[-1] + v)
-
-                best_i = 0
-                best_score = -1.0
-                skip_intro = 2 if dur >= 18.0 else 0
-                max_i = max(skip_intro, len(rms_frames) - win_frames)
-                for i in range(skip_intro, max_i + 1):
-                    win_mean = (prefix[i + win_frames] - prefix[i]) / float(win_frames)
-                    prev_i = max(0, i - 4)
-                    prev_mean = (prefix[i] - prefix[prev_i]) / float(max(1, i - prev_i)) if i > prev_i else win_mean
-                    onset_boost = max(0.0, win_mean - prev_mean) * 0.45
-                    score = win_mean + onset_boost
-                    if score > best_score:
-                        best_score = score
-                        best_i = i
-
-                st_sec = round(best_i * 0.5, 1)
-                en_sec = round(min(dur, st_sec + win), 1)
-                if en_sec - st_sec >= 5.0:
-                    return st_sec, en_sec, dur
-    except Exception:
-        pass
-
-    win_fb = min(25.0, max(10.0, dur * 0.45))
-    st_fb = round(min(dur * 0.25, max(0.0, dur - win_fb)), 1)
-    return st_fb, round(min(dur, st_fb + win_fb), 1), dur
-# === BGM_CLIMAX_AND_DEFAULT_HELPERS_END ===
-
 
 # === SAFE_LOGO_CACHE_HELPER_START ===
 from pathlib import Path as _McPath
@@ -304,34 +182,6 @@ pass  # [Da chuyen giao dien Google Drive sang Tab 9]
 st.caption("Tải 1 hoặc nhiều video → AI tự lấy lời thoại cũ viết sub & caption mới → Đồng bộ 1–1 giọng TTS, sub & cảnh quay → Lưu/dùng lại mẫu tùy biến.")
 
 BGM_SOURCES = ["Không dùng", "Thư mục có sẵn (bgm/)", "Tải file nhạc lên", "Tìm CC0 (Freesound API)"]
-# === DEFAULT_BGM_AUTOLOAD_RMX ===
-try:
-    if not st.session_state.get("_rmx_default_bgm_loaded"):
-        st.session_state["_rmx_default_bgm_loaded"] = True
-        _def_bgm = _load_saved_default_bgm_cfg()
-        if _def_bgm:
-            _d_src = str(_def_bgm.get("bgm_source") or "").strip()
-            if _d_src in BGM_SOURCES:
-                st.session_state["rmx_bgm_source"] = _d_src
-            if _def_bgm.get("bgm_vol") is not None:
-                st.session_state["rmx_bgm_vol"] = float(_def_bgm["bgm_vol"])
-            _d_name = str(_def_bgm.get("bgm_local_name") or "").strip()
-            if _d_name:
-                st.session_state["rmx_bgm_local_name"] = _d_name
-                st.session_state["rmx_bgm_repo_pick"] = _d_name
-            _d_orig = str(_def_bgm.get("orig_path") or "").strip()
-            _d_path = str(_def_bgm.get("confirmed_path") or "").strip()
-            _d_st = float(_def_bgm.get("start_sec") or 0.0)
-            _d_en = float(_def_bgm.get("end_sec") or 0.0)
-            if _d_orig and Path(_d_orig).exists():
-                st.session_state["_selected_bgm_file_path"] = _d_orig
-                st.session_state[f"_rmx_pending_def_crop"] = (_d_st, _d_en)
-            if _d_path and Path(_d_path).exists():
-                st.session_state["_confirmed_bgm_path"] = _d_path
-                st.session_state["_active_trimmed_bgm_path"] = _d_path
-                st.session_state["_confirmed_bgm_label"] = str(_def_bgm.get("confirmed_label") or f"{_d_name} ({_d_st:.1f}s → {_d_en:.1f}s)")
-except Exception:
-    pass
 SUB_ALIGNS = ["Giữa", "Trái", "Phải"]
 SUB_ANIMS = ["Tĩnh", "Hiện dần (Fade-in)", "Nhún nhẹ (Pop)"]
 WM_TYPES = ["Tắt", "Chữ (Text)", "Ảnh Logo", "Cả 2 (Logo góc dưới phải + Chữ chạy)"]
@@ -348,11 +198,6 @@ try:
             st.session_state["rmx_wm_logo_saved_bytes"] = _def_logo_rst_top.read_bytes()
         st.session_state["rmx_wm_logo_w"] = 10
         st.session_state["rmx_wm_logo_opacity"] = 35
-    if not st.session_state.get("rmx_wm_moving_logo_default_v2"):
-        st.session_state["rmx_wm_moving_logo_default_v2"] = True
-        st.session_state.setdefault("rmx_wm_mode", "Chạy xung quanh viền")
-        if str(st.session_state.get("rmx_wm_mode") or "").strip().lower() in ("", "góc dưới phải", "goc duoi phai"):
-            st.session_state["rmx_wm_mode"] = "Chạy xung quanh viền"
     if not st.session_state.get("rmx_wm_dual_v1_init"):
         st.session_state["rmx_wm_dual_v1_init"] = True
         st.session_state["rmx_wm_type"] = "Cả 2 (Logo góc dưới phải + Chữ chạy)"
@@ -373,6 +218,59 @@ v_labels = get_voice_labels()
 def _safe_choice(val, options: list, fallback_idx: int = 0):
     return val if val in options else options[fallback_idx]
 
+
+def _detect_bgm_climax_window(audio_path: Path, window_sec: float = 45.0) -> tuple[float, float, float]:
+    """Quet nang luong am thanh (RMS) bang ffmpeg de tim doan cao trao/soi dong nhat trong bai nhac."""
+    import subprocess
+    dur = 60.0
+    try:
+        pr = subprocess.run(
+            ["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "default=noprint_wrappers=1:nokey=1", str(audio_path)],
+            capture_output=True, text=True, timeout=8
+        )
+        if pr.stdout.strip():
+            dur = max(5.0, float(pr.stdout.strip()))
+    except Exception:
+        pass
+
+    win = min(float(window_sec), dur)
+    if dur <= win + 1.0:
+        return 0.0, round(dur, 1), round(dur, 1)
+
+    best_start = round(min(dur * 0.28, max(0.0, dur - win)), 1)
+    try:
+        # Lay muc am luong RMS moi 2 giay bang astats
+        cmd = [
+            "ffmpeg", "-i", str(audio_path),
+            "-af", "asetnsamples=n=44100:p=0,astats=metadata=1:reset=1,ametadata=print:key=lavfi.astats.Overall.RMS_level",
+            "-f", "null", "-"
+        ]
+        res = subprocess.run(cmd, capture_output=True, text=True, timeout=15)
+        rms_vals = []
+        for line in (res.stderr or "").splitlines():
+            if "RMS_level=" in line:
+                val_s = line.split("RMS_level=")[-1].strip()
+                try:
+                    v = float(val_s)
+                    rms_vals.append(v if v > -90.0 else -90.0)
+                except Exception:
+                    pass
+        w_int = max(1, int(round(win)))
+        if len(rms_vals) > w_int:
+            best_score = -1e9
+            for idx_s in range(0, len(rms_vals) - w_int + 1):
+                # Uu tien doan co nang luong cao va khong nam sat giay 0 (doan dao dau)
+                slice_avg = sum(rms_vals[idx_s : idx_s + w_int]) / w_int
+                if idx_s >= 5:
+                    slice_avg += 0.8
+                if slice_avg > best_score:
+                    best_score = slice_avg
+                    best_start = float(idx_s)
+    except Exception:
+        pass
+
+    best_end = round(min(dur, best_start + win), 1)
+    return round(best_start, 1), best_end, round(dur, 1)
 
 
 def _slice_bgm_clip_for_preview(audio_path: Path, start_sec: float, end_sec: float) -> Path:
@@ -455,31 +353,15 @@ def _resolve_and_render_bgm_preview(selected_val, fallback_path=None):
         with c_title:
             st.caption(f"🎵 Bài đang chọn: **{target_file.name}** *(Tổng: {int(total_dur)}s)*")
         with c_climax:
-            if st.button("🔥 Tự tìm đoạn cao trào", key=f"_btn_climax_{_uid_b}", use_container_width=True):
-                _cs, _ce, _cdur = _detect_bgm_climax_window(_bgm_f, window_sec=28.0)
-                st.session_state[f"_pending_crop_range_{_uid_b}"] = (float(_cs), float(_ce))
-                st.session_state[f"_climax_msg_{_uid_b}"] = f"🔥 Đã bắt trúng đoạn cao trào: **{_cs:.1f}s → {_ce:.1f}s** (Tổng bài: {_cdur:.0f}s)"
+            if st.button("🔥 Tự tìm đoạn cao trào", key=f"btn_climax_{track_uid}", use_container_width=True):
+                c_start, c_end, _ = _detect_bgm_climax_window(target_file, window_sec=min(45.0, total_dur))
+                st.session_state[range_key] = (c_start, c_end)
                 st.rerun()
 
         cur_s, cur_e = st.session_state[range_key]
         cur_s = max(0.0, min(float(cur_s), max(0.0, total_dur - 1.0)))
         cur_e = max(cur_s + 1.0, min(float(cur_e), total_dur))
 
-        _pend_cr = st.session_state.pop(f"_pending_crop_range_{_uid_b}", None)
-        if _pend_cr is None:
-            _pend_cr = st.session_state.pop(f"_rmx_pending_def_crop", None)
-        if isinstance(_pend_cr, (tuple, list)) and len(_pend_cr) == 2:
-            _cr_max = float(float(round(total_dur, 1)))
-            _p_s = min(round(max(0.0, float(_pend_cr[0])), 1), max(0.0, _cr_max - 1.0))
-            _p_e = min(_cr_max, max(_p_s + 0.5, round(float(_pend_cr[1]), 1)))
-            if _p_e > _cr_max:
-                _p_e = _cr_max
-            if _p_s >= _p_e:
-                _p_s = max(0.0, _p_e - 1.0)
-            st.session_state[f'slider_{range_key}'] = (float(_p_s), float(_p_e))
-        _climax_banner = st.session_state.pop(f"_climax_msg_{_uid_b}", "")
-        if _climax_banner:
-            st.info(_climax_banner)
         sel_s, sel_e = st.slider(
             "✂️ Crop khoảng thời gian nhạc muốn lấy (giây):",
             min_value=0.0,
@@ -1041,46 +923,15 @@ with t_voice:
             st.caption(f"🎧 Nghe thử đoạn đã crop: **{_m1:02d}:{_s1:02d} → {_m2:02d}:{_s2:02d}** *({_e_t - _s_t:.1f}s)*")
             st.audio(_out_play.read_bytes(), format="audio/mp3")
 
-        _bc1, _bc2 = st.columns([1.3, 1.0])
-        if _bc1.button("✅ Xác nhận dùng bài & đoạn crop này", key=f"_btn_confirm_bgm_{_uid_b}", type="primary", use_container_width=True):
+        if st.button("✅ Xác nhận dùng bài & đoạn crop này", key=f"_btn_confirm_bgm_{_uid_b}", type="primary", use_container_width=True):
             st.session_state["_confirmed_bgm_path"] = str(_out_play)
             st.session_state["_confirmed_bgm_label"] = f"{_bgm_f.name} ({_s_t:.1f}s → {_e_t:.1f}s)"
-            try:
-                _cfg_act = ROOT_DIR / "studio_all_in_one" / "bgm" / "_active_confirmed_bgm.json"
-                _cfg_act.parent.mkdir(parents=True, exist_ok=True)
-                _cfg_act.write_text(json.dumps({"path": str(_out_play), "orig_path": str(_bgm_f), "start_sec": float(_s_t), "end_sec": float(_e_t)}, ensure_ascii=False), encoding="utf-8")
-            except Exception:
-                pass
-        if _bc2.button("💾 Lưu làm Nhạc nền Mặc định", key=f"_btn_save_def_bgm_{_uid_b}", use_container_width=True):
-            st.session_state["_confirmed_bgm_path"] = str(_out_play)
-            st.session_state["_confirmed_bgm_label"] = f"{_bgm_f.name} ({_s_t:.1f}s → {_e_t:.1f}s)"
-            _cur_v_save = float(st.session_state.get("rmx_bgm_vol") or 0.24)
-            _def_payload = {
-                "bgm_source": "Thư mục có sẵn (bgm/)",
-                "bgm_local_name": _bgm_f.name,
-                "orig_path": str(_bgm_f),
-                "confirmed_path": str(_out_play),
-                "confirmed_label": f"{_bgm_f.name} ({_s_t:.1f}s → {_e_t:.1f}s)",
-                "start_sec": float(_s_t),
-                "end_sec": float(_e_t),
-                "bgm_vol": _cur_v_save,
-            }
-            try:
-                (ROOT_DIR / "studio_all_in_one" / "bgm" / "_active_confirmed_bgm.json").write_text(
-                    json.dumps({"path": str(_out_play), "orig_path": str(_bgm_f), "start_sec": float(_s_t), "end_sec": float(_e_t)}, ensure_ascii=False),
-                    encoding="utf-8",
-                )
-            except Exception:
-                pass
-            if _save_default_bgm_cfg(_def_payload):
-                st.session_state[f"_saved_def_bgm_msg_{_uid_b}"] = f"💾 Đã lưu mặc định: **{_bgm_f.name}** ({_s_t:.1f}s → {_e_t:.1f}s | Âm lượng: {_cur_v_save:.2f}) — tự động áp dụng mỗi lần mở app!"
-        _saved_def_banner = st.session_state.pop(f"_saved_def_bgm_msg_{_uid_b}", "")
-        if _saved_def_banner:
-            st.success(_saved_def_banner)
-        elif ("_out_play" in locals() and st.session_state.get("_confirmed_bgm_path") == str(locals().get("_out_play"))) and st.session_state.get("_confirmed_bgm_label"):
+            (ROOT_DIR/"studio_all_in_one/bgm/_active_confirmed_bgm.json").write_text(__import__("json").dumps({"path": str(_out_play), "orig_path": str(_bgm_f), "start_sec": float(_s_t)}), encoding="utf-8")
+
+        if st.session_state.get("_confirmed_bgm_path") == str(_out_play) and st.session_state.get("_confirmed_bgm_label"):
             st.success(f"Đã chốt nhạc nền cho video: **{st.session_state['_confirmed_bgm_label']}**")
         else:
-            st.caption("💡 Bấm **Xác nhận** để dùng cho video này, hoặc **💾 Lưu làm Nhạc nền Mặc định** để giữ cố định sau khi F5.")
+            st.caption("💡 Bấm **Xác nhận dùng bài & đoạn crop này** để khóa đoạn nhạc này trước khi xuất video.")
     bgm_vol = float(bm2.slider("Âm lượng nhạc nền", min_value=0.0, max_value=0.45, step=0.02, key="rmx_bgm_vol"))
 
     selected_bgm_bytes: bytes | None = None
@@ -1237,14 +1088,14 @@ with t_wm:
             st.session_state["rmx_wm_logo_saved_bytes"] = wm_logo_bytes
 
     if wm_type == "Cả 2 (Logo góc dưới phải + Chữ chạy)":
-        st.caption("✅ **Logo & Chữ** mặc định tự động chạy vòng quanh màn hình (lệch pha nhau, không đè nhau) để chống lấy cắp video. Chọn vị trí cố định nếu muốn ghim góc.")
+        st.caption("✅ **Logo** cố định nhỏ gọn ở góc dưới phải (đè đúng vị trí logo Gemini, độ mờ 35%) + **Chữ** chạy random theo kiểu chuyển động đã chọn.")
         wl1, wl2, wl3 = st.columns([2.0, 1.0, 1.0])
         wm_logo_up = wl1.file_uploader(
             "Tải ảnh logo (.png nền trong suốt, <= 2MB)",
             type=["png", "jpg", "jpeg", "webp"],
             key="remix_wm_logo",
         )
-        wl2.slider("Rộng logo (% khung)", 5, 30, step=1, key="rmx_wm_logo_w")
+        wl2.slider("Rộng logo góc phải (%)", 5, 30, step=1, key="rmx_wm_logo_w")
         wl3.slider("Độ mờ Logo (%)", 10, 100, step=5, key="rmx_wm_logo_opacity")
         if wm_logo_up is not None:
             wm_logo_bytes = wm_logo_up.getvalue()
