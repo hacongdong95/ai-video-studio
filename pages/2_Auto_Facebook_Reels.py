@@ -1703,6 +1703,7 @@ with st.container(border=True):
         [
             "DRAFT — Lưu vào Bản nháp (Để bạn bấm 'Thêm liên kết' gắn thẳng lên video & hẹn giờ Đăng)",
             "PUBLISHED — Đăng công khai ngay lập tức (Tự động 100%)",
+            "SCHEDULED — ⏰ Hẹn lịch đăng tự động (Tự xuất bản & tự bình luận gắn link đúng giờ)",
         ],
         disabled=not auto_pub_chk,
         key="fb7_pub_mode",
@@ -1983,7 +1984,8 @@ if st.button("🚀 Bắt đầu Dựng Video & Đẩy Facebook Reels (Chạy ng�
                     "extra_note": extra_note,
                     "similarity_pct": similarity_pct,
                     "auto_publish_fb": bool(auto_pub_chk),
-                    "fb_video_state": "DRAFT" if is_draft_mode else "PUBLISHED",
+                    "fb_video_state": ("SCHEDULED" if is_scheduled_mode else ("DRAFT" if is_draft_mode else "PUBLISHED")),
+                    "fb_scheduled_ts": int(scheduled_unix_ts),
                     "fb_enable_comment": bool(auto_cmt_chk),
                     "fb_page_id": resolved_fb_pid,
                     "fb_access_token": resolved_fb_tok,
