@@ -2023,3 +2023,132 @@ def _deep_lookup_video_metadata(video_path: str | Path) -> dict:
 
 get_video_meta_record = _deep_lookup_video_metadata
 # === CROSS_TAB_META_LOOKUP_END ===
+
+# === AI_SUB_PRODUCT_DETECTOR_ALL_TABS_START ===
+import urllib.request as _ureq_ai
+import urllib.error as _uerr_ai
+
+_AI_PROD_CACHE: dict[str, dict] = {}
+
+
+def _ai_guess_product_from_sub(sub_and_text: str, fallback_title: str = "") -> dict:
+    """Dung Gemini AI doc noi dung sub/loi thoai de doan chinh xac ten san pham & tao tieu de/caption."""
+    cleaned = re.sub(r"\s+", " ", str(sub_and_text or "")).strip()
+    if len(cleaned) < 8:
+        return {}
+    cache_k = cleaned[:300]
+    if cache_k in _AI_PROD_CACHE:
+        return dict(_AI_PROD_CACHE[cache_k])
+
+    api_key = ""
+    if "_resolve_gemini_api_key_safe" in globals() and callable(globals()["_resolve_gemini_api_key_safe"]):
+        api_key = str(globals()["_resolve_gemini_api_key_safe"]() or "").strip()
+    if not api_key:
+        try:
+            from studio_all_in_one.admin_config import get_secret
+            api_key = str(get_secret("GEMINI_API_KEY") or "").strip()
+        except Exception:
+            api_key = ""
+    if not api_key:
+        return {}
+
+    models = ["gemini-2.5-flash", "gemini-2.0-flash", "gemini-flash-latest"]
+    if "_list_available_gemini_models" in globals() and callable(globals()["_list_available_gemini_models"]):
+        try:
+            avail = globals()["_list_available_gemini_models"](api_key)
+            if avail:
+                models = [m for m in avail if "flash" in m][:3] or avail[:2]
+        except Exception:
+            pass
+
+    prompt = (
+        "Ban la chuyen gia thuong mai dien tu Viet Nam. Hay doc doan phu de / loi thoai video duoi day "
+        "va xac dinh CHINH XAC ten san pham dang duoc review/gioi thieu trong video.\n"
+        "Yeu cau:\n"
+        "- product_name: Ten san pham tieng Viet co dau, ngan gon 2-6 tu (VD: 'Den long Hoi An', 'May hut bui giuong nem', 'Ke gia vi xoay 360'). Tuyet doi khong tra ve ma file hay cau dai.\n"
+        "- title: Tieu de hook thu hut 6-12 tu.\n"
+        "- caption: Caption ngan gon 1-2 cau kem 3-4 hashtag lien quan.\n\n"
+        f"Tieu de goi y: {fallback_title}\n"
+        f"Noi dung phu de / loi thoai:\n{cleaned[:1800]}"
+    )
+
+    payload = {
+        "contents": [{"parts": [{"text": prompt}]}],
+        "generationConfig": {
+            "temperature": 0.2,
+            "maxOutputTokens": 350,
+            "responseMimeType": "application/json",
+            "responseSchema": {
+                "type": "OBJECT",
+                "properties": {
+                    "product_name": {"type": "STRING"},
+                    "title": {"type": "STRING"},
+                    "caption": {"type": "STRING"},
+                },
+                "required": ["product_name", "title", "caption"],
+            },
+        },
+    }
+
+    for mdl in models:
+        try:
+            url = f"https://generativelanguage.googleapis.com/v1beta/models/{mdl}:generateContent?key={api_key}"
+            req = _ureq_ai.Request(
+                url,
+                data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            with _ureq_ai.urlopen(req, timeout=14) as resp:
+                raw_resp = json.loads(resp.read().decode("utf-8", errors="ignore"))
+            cands = raw_resp.get("candidates") or []
+            if not cands:
+                continue
+            parts = ((cands[0].get("content") or {}).get("parts")) or []
+            txt_json = "".join(str(p.get("text") or "") for p in parts).strip()
+            if txt_json.startswith("```"):
+                txt_json = re.sub(r"^```(?:json)?\s*|\s*```$", "", txt_json).strip()
+            parsed = json.loads(txt_json)
+            if isinstance(parsed, dict) and str(parsed.get("product_name") or "").strip():
+                p_clean = str(parsed["product_name"]).strip(" .,;:!?\"'")
+                if len(p_clean) >= 2 and not _TECH_STEM_RE_NM.match(p_clean):
+                    res_obj = {
+                        "product_name": p_clean[0].upper() + p_clean[1:],
+                        "title": str(parsed.get("title") or "").strip(),
+                        "caption": str(parsed.get("caption") or "").strip(),
+                    }
+                    _AI_PROD_CACHE[cache_k] = res_obj
+                    return dict(res_obj)
+        except Exception:
+            continue
+    return {}
+
+
+def smart_rename_and_index_video(video_path: str | Path, ctx: dict | None = None) -> Path:
+    """Ham dung chung cho MOI TAB: Doc sub -> Goi AI doan ten san pham -> Doi ten file .mp4 -> Luu metadata."""
+    vp = Path(video_path)
+    if not vp.exists() or not vp.is_file():
+        return vp
+
+    rich = _read_nearby_sub_and_meta(vp, ctx)
+    sub_blob = " . ".join(
+        str(rich.get(k) or "") for k in ("script_or_sub", "existing_title", "existing_caption")
+    ).strip(" .")
+
+    # 1. Neu chua co product_name ro rang -> goi AI doc sub de doan ten san pham
+    cur_prod = str(rich.get("product_name") or "").strip()
+    if not cur_prod or _TECH_STEM_RE_NM.match(cur_prod) or cur_prod.lower().startswith("video_"):
+        ai_res = _ai_guess_product_from_sub(sub_blob, fallback_title=str(rich.get("existing_title") or ""))
+        if ai_res.get("product_name"):
+            rich["product_name"] = ai_res["product_name"]
+            if not rich.get("existing_title") and ai_res.get("title"):
+                rich["existing_title"] = ai_res["title"]
+            if not rich.get("existing_caption") and ai_res.get("caption"):
+                rich["existing_caption"] = ai_res["caption"]
+
+    # 2. Doi ten file .mp4 theo ten san pham AI vua doan (VD: Den_long_Hoi_An_0945.mp4)
+    new_vp = rename_video_by_product_name(vp, rich)
+    # 3. Luu day du Tieu de, Caption, Ten/Ma SP vao video_meta_index.json
+    save_video_meta_record(new_vp, rich)
+    return new_vp
+# === AI_SUB_PRODUCT_DETECTOR_ALL_TABS_END ===

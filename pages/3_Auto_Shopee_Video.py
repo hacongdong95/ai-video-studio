@@ -300,7 +300,14 @@ if st.button("➕ Lưu / Cập nhật vào Trạm Đồng Bộ Điện Thoại",
     if selected_video_path is None or not selected_video_path.exists():
         st.error("Vui lòng chọn hoặc tải lên một file video hợp lệ trước khi lưu.")
     else:
-        add_publish_item(str(selected_video_path), title=f_title or selected_video_path.stem, caption=f_caption, product_ref=f_product, schedule_str=f_sched, dedupe_by_filename=True)
+        try:
+            from studio_all_in_one.gdrive_sync import smart_rename_and_index_video as _p3_ai_rn
+            selected_video_path = _p3_ai_rn(selected_video_path, {'existing_title': f_title, 'existing_caption': f_caption, 'product_name': f_product})
+        except Exception:
+            pass
+        add_publish_item(
+                # Tu dong doi ten theo AI sub neu dang la ten ky thuat
+str(selected_video_path), title=f_title or selected_video_path.stem, caption=f_caption, product_ref=f_product, schedule_str=f_sched, dedupe_by_filename=True)
         st.success("Đã cập nhật video & thông tin đăng lên đầu danh sách!")
         st.rerun()
 

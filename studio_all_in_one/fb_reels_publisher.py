@@ -624,6 +624,18 @@ def _fb_worker_entry(
 
             _update_fb_job(job_id, progress_pct=42, stage="Đang lồng tiếng TTS & render video chuẩn Reels...")
             out_mp4 = Path(params["out_mp4"])
+            try:
+                from studio_all_in_one.gdrive_sync import smart_rename_and_index_video as _fb_ai_rn
+                _fb_ctx = {
+                    'script_or_sub': '\n'.join(subs_to_use) if 'subs_to_use' in locals() and isinstance(subs_to_use, list) else '',
+                    'existing_title': str(params.get('hook_title') or '') if 'params' in locals() and isinstance(params, dict) else '',
+                    'existing_caption': str(params.get('custom_caption') or '') if 'params' in locals() and isinstance(params, dict) else '',
+                    'matched_rule': str(getattr(job, 'matched_rule', '') or '') if 'job' in locals() else '',
+                }
+                if 'final_mp4' in locals() and Path(str(final_mp4)).exists(): final_mp4 = _fb_ai_rn(final_mp4, _fb_ctx)
+                if 'out_mp4' in locals() and Path(str(out_mp4)).exists(): out_mp4 = _fb_ai_rn(out_mp4, _fb_ctx)
+            except Exception:
+                pass
             remix_videos_auto(
                 video_paths=src_paths,
                 new_subs=subs_to_use,
