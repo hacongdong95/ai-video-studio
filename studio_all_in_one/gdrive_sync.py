@@ -1625,7 +1625,11 @@ if "save_auto_ai_product_bundle_to_gdrive" in globals() and callable(globals()["
                 merged_ctx["product_name"] = str(merged_ctx["folder_tag"]).replace("_", " ").strip()
 
         vp_renamed = rename_video_by_product_name(vp_in, merged_ctx)
-        return _orig_save_bundle_nm(str(vp_renamed), source_tab=source_tab, extra_ctx=merged_ctx)
+        import inspect as _insp_nm
+        _orig_params = _insp_nm.signature(_orig_save_bundle_nm).parameters
+        if "extra_ctx" in _orig_params or any(p.kind == _insp_nm.Parameter.VAR_KEYWORD for p in _orig_params.values()):
+            return _orig_save_bundle_nm(str(vp_renamed), source_tab=source_tab, extra_ctx=merged_ctx)
+        return _orig_save_bundle_nm(str(vp_renamed), source_tab=source_tab)
 # === SMART_PRODUCT_FILE_NAMING_END ===
 
 # === VIDEO_META_INDEX_BRIDGE_START ===
