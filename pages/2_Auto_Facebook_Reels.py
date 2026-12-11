@@ -1719,13 +1719,24 @@ with st.container(border=True):
     is_scheduled_mode = _pub_mode_cur.startswith("SCHEDULED")
     scheduled_unix_ts = 0
     if is_scheduled_mode:
-        from datetime import datetime as _dt_sc, timedelta as _td_sc, timezone as _tz_sc
+        from datetime import datetime as _dt_sc, time as _tm_sc, timedelta as _td_sc, timezone as _tz_sc
+        import re as _re_sc
         _vn_now = _dt_sc.now(_tz_sc(_td_sc(hours=7)))
-        _def_dt = _vn_now + _td_sc(hours=1)
-        _sc1, _sc2 = st.columns(2)
+        _def_dt = _vn_now + _td_sc(minutes=30)
+        _def_min_5 = (_def_dt.minute // 5) * 5
+        _def_t_clean = _def_dt.time().replace(minute=_def_min_5, second=0, microsecond=0)
+        _sc1, _sc2, _sc3 = st.columns([1.15, 1.05, 1.15])
         _pick_d = _sc1.date_input("📅 Ngày đăng (Giờ VN)", value=_def_dt.date(), min_value=_vn_now.date(), key="fb7_sched_date")
-        _pick_t = _sc2.time_input("⏰ Giờ đăng (Tối thiểu sau hiện tại 12 phút)", value=_def_dt.time().replace(second=0, microsecond=0), key="fb7_sched_time")
-        _target_vn = _dt_sc.combine(_pick_d, _pick_t).replace(tzinfo=_tz_sc(_td_sc(hours=7)))
+        _pick_t = _sc2.time_input("⏰ Chọn giờ (bước 5 phút)", value=_def_t_clean, step=300, key="fb7_sched_time")
+        _manual_t_raw = _sc3.text_input("⌨️ Hoặc nhập tay giờ (HH:MM)", value="", placeholder="VD: 15:35 hoặc 1535", key="fb7_sched_time_manual").strip()
+        _final_t = _pick_t
+        if _manual_t_raw:
+            _m_hm = _re_sc.match(r"^(\d(1, 2))\s*[:hH\.\-]?\s*(\d2)$", _manual_t_raw)
+            if _m_hm and 0 <= int(_m_hm.group(1)) <= 23 and 0 <= int(_m_hm.group(2)) <= 59:
+                _final_t = _tm_sc(int(_m_hm.group(1)), int(_m_hm.group(2)))
+            else:
+                st.warning("⚠️ Giờ nhập tay chưa đúng định dạng (nhập dạng 15:35 hoặc 1535). Đang tạm lấy theo ô Chọn giờ.")
+        _target_vn = _dt_sc.combine(_pick_d, _final_t).replace(tzinfo=_tz_sc(_td_sc(hours=7)))
         _min_vn = _vn_now + _td_sc(minutes=11)
         if _target_vn < _min_vn:
             st.warning("⚠️ Facebook yêu cầu giờ hẹn lịch cách hiện tại ít nhất 10–15 phút. Hệ thống sẽ tự đặt tối thiểu +12 phút.")
