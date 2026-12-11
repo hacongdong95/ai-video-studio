@@ -1020,6 +1020,12 @@ def check_and_flush_published_drafts(target_video_id: Optional[str] = None) -> l
 
         tok = _extract_valid_ea_token(_strict_sanitize_fb_token(item.get("access_token") or ""))
         pid = str(item.get("page_id") or "").strip()
+        try:
+            _def_pid, _def_tok = get_fb_credentials()
+            if _def_tok and (not pid or pid == str(_def_pid or "").strip()):
+                tok = _extract_valid_ea_token(_strict_sanitize_fb_token(_def_tok)) or tok
+        except Exception:
+            pass
         is_ready = bool(target_video_id == vid)
 
         if not is_ready:
