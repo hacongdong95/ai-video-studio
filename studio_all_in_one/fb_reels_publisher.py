@@ -1,3 +1,20 @@
+def _normalize_fb_comment_image(img_path_str: str) -> str:
+    try:
+        from pathlib import Path as _PImg
+        p = _PImg(str(img_path_str or "").strip())
+        if not p.exists() or not p.is_file() or p.stat().st_size < 256:
+            return ""
+        from PIL import Image as _PilImg
+        out_jpg = p.with_name(f"{p.stem}_fb_clean.jpg")
+        with _PilImg.open(p) as im:
+            im = im.convert("RGB")
+            im.thumbnail((1080, 1080))
+            im.save(out_jpg, format="JPEG", quality=88, optimize=True)
+        return str(out_jpg) if out_jpg.exists() else ""
+    except Exception:
+        return ""
+
+
 
 def _extract_valid_ea_token(val) -> str:
     if isinstance(val, dict):
@@ -944,6 +961,9 @@ def queue_draft_auto_comment(
 
     persisted_img = ""
     if img_path and Path(img_path).exists():
+        _norm_cimg = _normalize_fb_comment_image(str(locals().get("comment_image") or locals().get("img_path") or locals().get("image_path") or ""))
+        if not _norm_cimg:
+            comment_image = ""
         p_src = Path(img_path)
         p_dst = _LOCAL_DIR / f"draft_cmt_{vid}{p_src.suffix or '.jpg'}"
         try:
