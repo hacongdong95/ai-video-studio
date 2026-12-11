@@ -171,6 +171,9 @@ with _t9_tab_prev:
         _T9Path("studio_all_in_one/output"),
         _T9Path("studio_all_in_one/outputs"),
         _T9Path("data/output"),
+        _T9Path(__import__("tempfile").gettempdir()) / "ai_video_studio_bg_jobs",
+        _T9Path(__import__("tempfile").gettempdir()) / "fb_reels_bg_jobs",
+        _T9Path(__import__("tempfile").gettempdir()) / "shopee_video_bg_jobs",
     ]
     _t9_videos = []
     _t9_seen = set()
@@ -216,6 +219,9 @@ _EXTRA_T5_DIRS = [
     _T5Path("output/douyin_out"),
     _T5Path("studio_all_in_one/output"),
     _T5Path("studio_all_in_one/outputs"),
+    _T5Path(__import__("tempfile").gettempdir()) / "ai_video_studio_bg_jobs",
+    _T5Path(__import__("tempfile").gettempdir()) / "fb_reels_bg_jobs",
+    _T5Path(__import__("tempfile").gettempdir()) / "shopee_video_bg_jobs",
 ]
 for _d5 in _EXTRA_T5_DIRS:
     if _d5.exists() and _d5.is_dir():
@@ -251,7 +257,22 @@ if "_t9_videos" in globals():
 
 
     if not _t9_videos:
-        st.info("Chưa có video thành quả nào trên máy (hoặc chưa khớp bộ lọc).")
+        st.info("Chưa có video thành quả nào trên bộ nhớ tạm hiện tại — đang kiểm tra thêm trên Google Drive Pro...")
+        try:
+            from studio_all_in_one.gdrive_sync import list_gdrive_videos as _t5_gd_fb, download_gdrive_video as _t5_dl_fb
+            _gd_fb_items = _t5_gd_fb(limit=10)
+            if _gd_fb_items:
+                st.success(f"☁️ Tìm thấy {len(_gd_fb_items)} video thành quả đã lưu trên Google Drive Pro:")
+                for _gi, _gitem in enumerate(_gd_fb_items[:6]):
+                    _gc1, _gc2, _gc3 = st.columns([3.2, 1.1, 1.2])
+                    _gc1.markdown(f"🎬 **{_gitem.get('name', 'video.mp4')}** ({_gitem.get('size_mb', 0)} MB)")
+                    if _gitem.get("view_url"):
+                        _gc2.link_button("🔗 Mở Drive", _gitem["view_url"], use_container_width=True)
+                    if _gc3.button("⬇️ Nạp xem trước", key=f"t5_fb_pull_{_gi}_{_gitem.get('id','')}", use_container_width=True):
+                        _t5_dl_fb(_gitem["id"], dest_dir="shared_videos")
+                        st.rerun()
+        except Exception:
+            pass
     else:
         _t9_opts = list(range(len(_t9_videos[:50])))
         _t9_sel_idx = st.selectbox(
