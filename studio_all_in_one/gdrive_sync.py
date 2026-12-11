@@ -1861,3 +1861,161 @@ def retry_background_gdrive_job(job_id: str) -> bool:
     th.start()
     return True
 # === BACKGROUND_GDRIVE_WORKER_END ===
+
+# === CROSS_TAB_META_LOOKUP_START ===
+import tempfile as _tf_meta
+
+
+def _deep_lookup_video_metadata(video_path: str | Path) -> dict:
+    """Truy xuat Tieu de, Caption, Ten/Ma san pham tu moi nguon (index, FB history, drafts, Shopee queue, bg jobs)."""
+    vp = Path(video_path)
+    stem_low = vp.stem.lower()
+    name_low = vp.name.lower()
+
+    out = {
+        "filename": vp.name,
+        "product_name": "",
+        "product_ref": "",
+        "title": "",
+        "caption": "",
+        "product_url": "",
+    }
+
+    def _fill_from_dict(d: dict):
+        if not isinstance(d, dict):
+            return
+        params = d.get("params") if isinstance(d.get("params"), dict) else {}
+        cand_prod = str(
+            d.get("product_name")
+            or d.get("product_ref")
+            or d.get("matched_rule")
+            or d.get("rule_name")
+            or d.get("folder_tag")
+            or params.get("product_name")
+            or ""
+        ).strip()
+        if cand_prod and cand_prod.lower() not in ("tự động", "tu dong", "default", "(tự dò theo tên file video)"):
+            if not out["product_name"]:
+                out["product_name"] = cand_prod.split("|")[0].strip()
+            if not out["product_ref"]:
+                out["product_ref"] = cand_prod
+
+        cand_url = str(d.get("product_url") or d.get("affiliate_url") or d.get("link") or "").strip()
+        if cand_url and not out["product_url"]:
+            out["product_url"] = cand_url
+
+        cand_title = str(
+            d.get("title")
+            or d.get("existing_title")
+            or d.get("hook_title")
+            or params.get("hook_title")
+            or ""
+        ).strip()
+        if cand_title and cand_title.lower() != stem_low and not out["title"]:
+            out["title"] = cand_title
+
+        cand_cap = str(
+            d.get("caption")
+            or d.get("existing_caption")
+            or d.get("custom_caption")
+            or d.get("message")
+            or params.get("custom_caption")
+            or ""
+        ).strip()
+        if cand_cap and not out["caption"]:
+            out["caption"] = cand_cap
+
+        if not out["caption"] and isinstance(params.get("new_subs"), list) and params["new_subs"]:
+            out["caption"] = " ".join(str(x) for x in params["new_subs"] if x).strip()[:450]
+
+    # 1. Kiem tra video_meta_index.json
+    if "_META_INDEX_FILE" in globals() and _META_INDEX_FILE.exists():
+        try:
+            db = json.loads(_META_INDEX_FILE.read_text(encoding="utf-8"))
+            if isinstance(db, dict):
+                for k in (str(vp.resolve()), vp.name, vp.stem):
+                    if isinstance(db.get(k), dict):
+                        _fill_from_dict(db[k])
+        except Exception:
+            pass
+
+    # 2. Quet cac file JSON lich su & hang cho trong studio_all_in_one/ va data/
+    cand_json_files = [
+        Path("studio_all_in_one/fb_post_history.json"),
+        Path("studio_all_in_one/pending_draft_comments.json"),
+        Path("studio_all_in_one/shopee_publish_queue.json"),
+        Path("data/fb_post_history.json"),
+        Path("data/pending_draft_comments.json"),
+        Path("data/shopee_publish_queue.json"),
+    ]
+    for jf in cand_json_files:
+        if not jf.exists():
+            continue
+        try:
+            raw_j = json.loads(jf.read_text(encoding="utf-8", errors="ignore"))
+            items = raw_j if isinstance(raw_j, list) else (list(raw_j.values()) if isinstance(raw_j, dict) else [])
+            for it in items:
+                if not isinstance(it, dict):
+                    continue
+                blob_s = json.dumps(it, ensure_ascii=False).lower()
+                if name_low in blob_s or (len(stem_low) >= 6 and stem_low in blob_s):
+                    _fill_from_dict(it)
+        except Exception:
+            pass
+
+    # 3. Quet job.json & file .srt/.txt trong thu muc cha va thu muc tam bg_jobs
+    search_dirs = [vp.parent]
+    tmp_base = Path(_tf_meta.gettempdir())
+    for sub_tmp in ("fb_reels_bg_jobs", "ai_video_studio_bg_jobs", "shopee_video_bg_jobs"):
+        d_t = tmp_base / sub_tmp
+        if d_t.exists():
+            search_dirs.append(d_t)
+
+    for sdir in search_dirs:
+        if not sdir.exists():
+            continue
+        for jf in sdir.rglob("job.json"):
+            try:
+                raw_txt = jf.read_text(encoding="utf-8", errors="ignore")
+                if name_low in raw_txt.lower() or (len(stem_low) >= 6 and stem_low in raw_txt.lower()) or jf.parent == vp.parent:
+                    _fill_from_dict(json.loads(raw_txt))
+            except Exception:
+                pass
+
+    # 4. Doc file .srt / .txt cung ten hoac cung thu muc
+    sub_text = ""
+    for sf in [vp.with_suffix(".srt"), vp.with_suffix(".txt"), vp.parent / "subs.srt", vp.parent / "script.txt"]:
+        if sf.exists() and sf.is_file():
+            try:
+                lines_s = [
+                    ln.strip() for ln in sf.read_text(encoding="utf-8", errors="ignore").splitlines()
+                    if ln.strip() and not ln.strip().isdigit() and "-->" not in ln
+                ]
+                if lines_s:
+                    sub_text = " ".join(lines_s)
+                    break
+            except Exception:
+                pass
+
+    if not out["caption"] and sub_text:
+        out["caption"] = sub_text[:450]
+
+    # 5. Loc cum danh tu san pham (VD: 'Den long...') neu product_name van trong
+    if not out["product_name"] and "_extract_vi_product_phrase" in globals():
+        extracted_p = _extract_vi_product_phrase(f"{out['title']} . {sub_text} . {out['caption']}")
+        if extracted_p:
+            out["product_name"] = extracted_p
+
+    if out["product_name"] and not out["product_ref"]:
+        out["product_ref"] = out["product_name"]
+    if out["product_url"] and out["product_url"] not in out["product_ref"]:
+        out["product_ref"] = f"{out['product_ref']} | {out['product_url']}".strip(" |")
+
+    if not out["title"]:
+        out["title"] = out["product_name"] or vp.stem
+
+    return out
+
+
+get_video_meta_record = _deep_lookup_video_metadata
+# === CROSS_TAB_META_LOOKUP_END ===
