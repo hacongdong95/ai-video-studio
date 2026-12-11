@@ -3,6 +3,8 @@ from pathlib import Path
 
 import requests
 import streamlit as st
+st.session_state["_t5_gd_prog_shown_ids"] = set()
+st.session_state["_t5_meta_shown_files"] = set()
 
 # _HYDRATE_SECRETS_HOOK_
 try:
@@ -311,7 +313,9 @@ if "_t9_videos" in globals():
                         _matched_job = _jb
                         break
 
-                if _matched_job:
+                _shown_set = st.session_state.setdefault("_t5_gd_prog_shown_ids", set())
+                if _matched_job and _matched_job.get("id") not in _shown_set:
+                    _shown_set.add(_matched_job.get("id"))
                     _j_stat = str(_matched_job.get("status") or "")
                     _j_pct = int(_matched_job.get("progress") or (100 if _j_stat == "done" else 20))
                     _j_msg = str(_matched_job.get("message") or "")
@@ -339,54 +343,13 @@ if "_t9_videos" in globals():
             except Exception:
                 pass
             # === TAB5_INLINE_GDRIVE_PROGRESS_END ===
-            # === TAB5_INLINE_GDRIVE_PROGRESS_START ===
-            try:
-                from studio_all_in_one.gdrive_sync import list_background_gdrive_jobs as _t5_list_bg_j
-                _bg_jobs_now = _t5_list_bg_j(limit=10)
-                _cur_v_obj = locals().get("_sel_vid") or locals().get("_picked_vid") or locals().get("picked_vid") or locals().get("_vf")
-                _cur_v_name = Path(str(_cur_v_obj)).name if _cur_v_obj else ""
-                _tracked_id = str(st.session_state.get("t5_active_bg_gd_job_id") or "").strip()
-                _matched_job = None
-                for _jb in _bg_jobs_now:
-                    if _tracked_id and _jb.get("id") == _tracked_id:
-                        _matched_job = _jb
-                        break
-                    if _cur_v_name and _jb.get("filename") == _cur_v_name:
-                        _matched_job = _jb
-                        break
-                if _matched_job:
-                    _j_stat = str(_matched_job.get("status") or "")
-                    _j_pct = int(_matched_job.get("progress") or (100 if _j_stat == "done" else 20))
-                    _j_msg = str(_matched_job.get("message") or "")
-                    with st.container(border=True):
-                        _p_c1, _p_c2 = st.columns([3.2, 1.1])
-                        if _j_stat in ("queued", "running"):
-                            _p_c1.markdown(f"⏳ **Tiến độ đẩy Google Drive:** `{_j_pct}%` — {_j_msg}")
-                            _p_c1.progress(max(5, min(99, _j_pct)))
-                            if _p_c2.button("🔄 Cập nhật %", key=f"t5_poll_gd_{_matched_job.get('id','')}", use_container_width=True):
-                                st.rerun()
-                            import time as _t5_tm
-                            _t5_tm.sleep(1.5)
-                            st.rerun()
-                        elif _j_stat == "done":
-                            _p_c1.success(f"✅ **100% Hoàn tất!** {_j_msg}")
-                            _p_c1.progress(100)
-                            if _matched_job.get("folder_url"):
-                                _p_c2.link_button("📂 Mở Drive", _matched_job["folder_url"], use_container_width=True)
-                        elif _j_stat == "error":
-                            _p_c1.error(f"❌ **Lỗi đẩy Drive:** {_j_msg}")
-                            if _p_c2.button("🔁 Thử lại", key=f"t5_retry_gd_{_matched_job.get('id','')}", use_container_width=True):
-                                from studio_all_in_one.gdrive_sync import retry_background_gdrive_job as _t5_rt
-                                _t5_rt(_matched_job["id"])
-                                st.rerun()
-            except Exception:
-                pass
-            # === TAB5_INLINE_GDRIVE_PROGRESS_END ===
-            # === TAB5_SHOW_SELECTED_VIDEO_META_START ===
+                        # === TAB5_SHOW_SELECTED_VIDEO_META_START ===
             try:
                 from studio_all_in_one.gdrive_sync import get_video_meta_record as _t5_get_meta
                 _cur_v_target = locals().get("_sel_vid") or locals().get("_picked_vid") or locals().get("picked_vid") or locals().get("_vf")
-                if _cur_v_target:
+                _m_shown = st.session_state.setdefault("_t5_meta_shown_files", set())
+                if _cur_v_target and str(_cur_v_target) not in _m_shown:
+                    _m_shown.add(str(_cur_v_target))
                     _vmeta = _t5_get_meta(_cur_v_target)
                     with st.container(border=True):
                         st.markdown("#### 📋 Thông tin nội dung đi kèm video đã chọn")
