@@ -1730,3 +1730,125 @@ if "rename_video_by_product_name" in globals() and callable(globals()["rename_vi
         save_video_meta_record(res_p, ctx)
         return res_p
 # === VIDEO_META_INDEX_BRIDGE_END ===
+
+# === BACKGROUND_GDRIVE_WORKER_START ===
+import threading as _bg_gd_th
+import uuid as _bg_gd_uuid
+from datetime import datetime as _bg_gd_dt, timedelta as _bg_gd_td, timezone as _bg_gd_tz
+
+_BG_GD_TZ = _bg_gd_tz(_bg_gd_td(hours=7))
+_BG_GD_STATE_FILE = Path("data") / "gdrive_bg_jobs.json"
+_BG_GD_LOCK = _bg_gd_th.Lock()
+
+
+def _load_bg_gd_jobs() -> list[dict]:
+    if not _BG_GD_STATE_FILE.exists():
+        return []
+    try:
+        data = json.loads(_BG_GD_STATE_FILE.read_text(encoding="utf-8"))
+        return data if isinstance(data, list) else []
+    except Exception:
+        return []
+
+
+def _save_bg_gd_jobs(jobs: list[dict]) -> None:
+    _BG_GD_STATE_FILE.parent.mkdir(parents=True, exist_ok=True)
+    _BG_GD_STATE_FILE.write_text(json.dumps(jobs[:80], ensure_ascii=False, indent=2), encoding="utf-8")
+
+
+def list_background_gdrive_jobs(limit: int = 30) -> list[dict]:
+    with _BG_GD_LOCK:
+        return _load_bg_gd_jobs()[:limit]
+
+
+def _run_bg_gdrive_job_thread(job_id: str) -> None:
+    with _BG_GD_LOCK:
+        jobs = _load_bg_gd_jobs()
+        target = next((j for j in jobs if j.get("id") == job_id), None)
+        if not target:
+            return
+        target["status"] = "running"
+        target["progress"] = 25
+        target["message"] = "Đang lọc tên sản phẩm & tạo thư mục trên Google Drive Pro..."
+        _save_bg_gd_jobs(jobs)
+        v_path = str(target.get("video_path") or "")
+        src_tab = str(target.get("source_tab") or "tab1")
+        ctx = dict(target.get("extra_ctx") or {})
+
+    try:
+        res = save_auto_ai_product_bundle_to_gdrive(v_path, source_tab=src_tab, extra_ctx=ctx)
+        with _BG_GD_LOCK:
+            jobs = _load_bg_gd_jobs()
+            target = next((j for j in jobs if j.get("id") == job_id), None)
+            if target:
+                if res.get("ok"):
+                    target["status"] = "done"
+                    target["progress"] = 100
+                    target["folder_name"] = res.get("folder_name", "")
+                    target["folder_url"] = res.get("folder_url", "")
+                    target["file_url"] = res.get("view_url", "")
+                    target["message"] = f"Đã đẩy xong vào {res.get('folder_name', 'Google Drive Pro')}"
+                else:
+                    target["status"] = "error"
+                    target["progress"] = 100
+                    target["message"] = str(res.get("error") or "Lỗi đẩy lên Google Drive")
+                _save_bg_gd_jobs(jobs)
+    except Exception as exc:
+        with _BG_GD_LOCK:
+            jobs = _load_bg_gd_jobs()
+            target = next((j for j in jobs if j.get("id") == job_id), None)
+            if target:
+                target["status"] = "error"
+                target["progress"] = 100
+                target["message"] = str(exc)
+                _save_bg_gd_jobs(jobs)
+
+
+def enqueue_background_gdrive_sync(
+    video_path: str,
+    source_tab: str = "tab1",
+    extra_ctx: dict | None = None,
+) -> dict:
+    vp = Path(str(video_path or "").strip())
+    if not vp.exists():
+        raise FileNotFoundError(f"Không tìm thấy tệp video: {vp}")
+    job_id = _bg_gd_uuid.uuid4().hex[:10]
+    now_str = _bg_gd_dt.now(_BG_GD_TZ).strftime("%H:%M:%S %d/%m/%Y")
+    job_rec = {
+        "id": job_id,
+        "filename": vp.name,
+        "video_path": str(vp.resolve()),
+        "source_tab": source_tab,
+        "extra_ctx": dict(extra_ctx or {}),
+        "status": "queued",
+        "progress": 10,
+        "created_at": now_str,
+        "message": "Đang xếp hàng đẩy lên Google Drive Pro...",
+        "folder_name": "",
+        "folder_url": "",
+        "file_url": "",
+    }
+    with _BG_GD_LOCK:
+        jobs = _load_bg_gd_jobs()
+        jobs.insert(0, job_rec)
+        _save_bg_gd_jobs(jobs)
+
+    th = _bg_gd_th.Thread(target=_run_bg_gdrive_job_thread, args=(job_id,), daemon=True)
+    th.start()
+    return job_rec
+
+
+def retry_background_gdrive_job(job_id: str) -> bool:
+    with _BG_GD_LOCK:
+        jobs = _load_bg_gd_jobs()
+        target = next((j for j in jobs if j.get("id") == job_id), None)
+        if not target:
+            return False
+        target["status"] = "queued"
+        target["progress"] = 10
+        target["message"] = "Đang thử đẩy lại..."
+        _save_bg_gd_jobs(jobs)
+    th = _bg_gd_th.Thread(target=_run_bg_gdrive_job_thread, args=(job_id,), daemon=True)
+    th.start()
+    return True
+# === BACKGROUND_GDRIVE_WORKER_END ===
