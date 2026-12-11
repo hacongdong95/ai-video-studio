@@ -405,3 +405,163 @@ def import_preset_json(raw_bytes: bytes) -> tuple[str, dict[str, Any], str]:
     name = str(obj.get("name") or f"Imported_{datetime.now().strftime('%H%M')}").strip()[:60]
     owner = str(obj.get("owner") or "").strip()[:40]
     return name, merged, owner
+
+# === GDRIVE_PRESET_PERSIST_START ===
+import io as _io_pm
+import threading as _th_pm
+
+_GDRIVE_PRESET_FILENAME = "remix_presets.json"
+_GDRIVE_PRESET_LOCK = _th_pm.Lock()
+_GDRIVE_PRESET_BOOT_DONE = False
+
+
+def _gdrive_preset_get_folder():
+    try:
+        from studio_all_in_one.gdrive_sync import _build_service, _get_or_create_subfolder
+        service, raw_root_id = _build_service()
+        if not service or not raw_root_id:
+            return None, None
+        cfg_fid = _get_or_create_subfolder(service, raw_root_id, "05_Backup_Configs")
+        return service, cfg_fid
+    except Exception:
+        return None, None
+
+
+def _gdrive_pull_presets() -> dict:
+    service, cfg_fid = _gdrive_preset_get_folder()
+    if not service or not cfg_fid:
+        return {}
+    try:
+        from googleapiclient.http import MediaIoBaseDownload
+        q = f"name = '{_GDRIVE_PRESET_FILENAME}' and '{cfg_fid}' in parents and trashed = false"
+        files = service.files().list(q=q, fields="files(id, modifiedTime)").execute().get("files", [])
+        if not files:
+            return {}
+        req = service.files().get_media(fileId=files[0]["id"])
+        buf = _io_pm.BytesIO()
+        dl = MediaIoBaseDownload(buf, req)
+        done = False
+        while not done:
+            _, done = dl.next_chunk()
+        data = json.loads(buf.getvalue().decode("utf-8"))
+        return data if isinstance(data, dict) else {}
+    except Exception:
+        return {}
+
+
+def _gdrive_push_presets(store: dict) -> tuple[bool, str]:
+    service, cfg_fid = _gdrive_preset_get_folder()
+    if not service or not cfg_fid:
+        return False, "Chua ket noi Google Drive Pro"
+    try:
+        from googleapiclient.http import MediaIoBaseUpload
+        raw_bytes = json.dumps(store, ensure_ascii=False, indent=2).encode("utf-8")
+        media = MediaIoBaseUpload(_io_pm.BytesIO(raw_bytes), mimetype="application/json", resumable=False)
+        q = f"name = '{_GDRIVE_PRESET_FILENAME}' and '{cfg_fid}' in parents and trashed = false"
+        ex = service.files().list(q=q, fields="files(id)").execute().get("files", [])
+        if ex:
+            service.files().update(fileId=ex[0]["id"], media_body=media).execute()
+        else:
+            service.files().create(
+                body={"name": _GDRIVE_PRESET_FILENAME, "parents": [cfg_fid]},
+                media_body=media,
+                fields="id",
+            ).execute()
+        return True, "OK"
+    except Exception as exc:
+        return False, str(exc)
+
+
+def _sync_presets_from_gdrive_once() -> None:
+    global _GDRIVE_PRESET_BOOT_DONE
+    if _GDRIVE_PRESET_BOOT_DONE:
+        return
+    with _GDRIVE_PRESET_LOCK:
+        if _GDRIVE_PRESET_BOOT_DONE:
+            return
+        _GDRIVE_PRESET_BOOT_DONE = True
+        remote_store = _gdrive_pull_presets()
+        if not remote_store or not isinstance(remote_store.get("presets"), dict):
+            return
+        local_store = {}
+        if PRESETS_FILE.exists():
+            try:
+                local_store = json.loads(PRESETS_FILE.read_text(encoding="utf-8"))
+            except Exception:
+                local_store = {}
+        if not isinstance(local_store, dict):
+            local_store = {}
+        merged_presets = dict(remote_store.get("presets") or {})
+        merged_presets.update(local_store.get("presets") or {})
+        merged_store = {
+            "default_preset": local_store.get("default_preset") or remote_store.get("default_preset") or "",
+            "presets": merged_presets,
+        }
+        PRESETS_DIR.mkdir(parents=True, exist_ok=True)
+        PRESETS_FILE.write_text(json.dumps(merged_store, ensure_ascii=False, indent=2), encoding="utf-8")
+
+
+_orig_list_presets_pm = list_presets
+_orig_get_preset_pm = get_preset
+_orig_get_default_preset_pm = get_default_preset
+_orig_save_preset_pm = save_preset
+_orig_delete_preset_pm = delete_preset
+_orig_set_default_preset_pm = set_default_preset
+_orig_preset_storage_status_pm = preset_storage_status
+
+
+def list_presets(*args, **kwargs):
+    _sync_presets_from_gdrive_once()
+    return _orig_list_presets_pm(*args, **kwargs)
+
+
+def get_preset(*args, **kwargs):
+    _sync_presets_from_gdrive_once()
+    return _orig_get_preset_pm(*args, **kwargs)
+
+
+def get_default_preset(*args, **kwargs):
+    _sync_presets_from_gdrive_once()
+    return _orig_get_default_preset_pm(*args, **kwargs)
+
+
+def _push_current_local_presets_to_gdrive() -> None:
+    if PRESETS_FILE.exists():
+        try:
+            cur = json.loads(PRESETS_FILE.read_text(encoding="utf-8"))
+            if isinstance(cur, dict):
+                _gdrive_push_presets(cur)
+        except Exception:
+            pass
+
+
+def save_preset(*args, **kwargs):
+    _sync_presets_from_gdrive_once()
+    res = _orig_save_preset_pm(*args, **kwargs)
+    _push_current_local_presets_to_gdrive()
+    return res
+
+
+def delete_preset(*args, **kwargs):
+    _sync_presets_from_gdrive_once()
+    res = _orig_delete_preset_pm(*args, **kwargs)
+    _push_current_local_presets_to_gdrive()
+    return res
+
+
+def set_default_preset(*args, **kwargs):
+    _sync_presets_from_gdrive_once()
+    res = _orig_set_default_preset_pm(*args, **kwargs)
+    _push_current_local_presets_to_gdrive()
+    return res
+
+
+def preset_storage_status(*args, **kwargs):
+    ok_gh, msg_gh = _orig_preset_storage_status_pm(*args, **kwargs)
+    if ok_gh:
+        return ok_gh, msg_gh
+    svc, _ = _gdrive_preset_get_folder()
+    if svc is not None:
+        return True, "☁️ Đồng bộ vĩnh viễn: Google Drive Pro (05_Backup_Configs/remix_presets.json)"
+    return ok_gh, msg_gh
+# === GDRIVE_PRESET_PERSIST_END ===
