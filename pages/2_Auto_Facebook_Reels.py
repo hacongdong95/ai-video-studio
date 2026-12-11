@@ -1900,33 +1900,78 @@ with st.container(border=True):
     scheduled_unix_ts = 0
     if is_scheduled_mode:
         from datetime import datetime as _dt_sc, time as _tm_sc, timedelta as _td_sc, timezone as _tz_sc
-        import re as _re_sc
+
+        def _parse_fb7_manual_hm(raw_str: str):
+            import re as _re_hm
+            from datetime import time as _tm_hm
+            s_clean = _re_hm.sub(r"[^0-9:hH.\-\s]", "", str(raw_str or "")).strip()
+            if not s_clean:
+                return None
+            hh_s, mm_s = "", ""
+            m_sep = _re_hm.match(r"^(\d{1,2})\s*[:hH.\-\s]\s*(\d{1,2})$", s_clean)
+            if m_sep:
+                hh_s, mm_s = m_sep.group(1), m_sep.group(2)
+            else:
+                m_h = _re_hm.match(r"^(\d{1,2})\s*[hH]$", s_clean)
+                if m_h:
+                    hh_s, mm_s = m_h.group(1), "00"
+                elif s_clean.isdigit():
+                    if len(s_clean) in (3, 4):
+                        hh_s, mm_s = s_clean[:-2], s_clean[-2:]
+                    elif len(s_clean) in (1, 2):
+                        hh_s, mm_s = s_clean, "00"
+            if hh_s.isdigit() and mm_s.isdigit() and 0 <= int(hh_s) <= 23 and 0 <= int(mm_s) <= 59:
+                return _tm_hm(int(hh_s), int(mm_s))
+            return None
+
+        def _on_fb7_manual_time_change():
+            raw_v = str(st.session_state.get("fb7_sched_time_manual") or "").strip()
+            if not raw_v:
+                st.session_state["_fb7_manual_time_err"] = ""
+                return
+            parsed_t = _parse_fb7_manual_hm(raw_v)
+            if parsed_t is not None:
+                st.session_state["fb7_sched_time"] = parsed_t
+                st.session_state["fb7_sched_time_manual"] = parsed_t.strftime("%H:%M")
+                st.session_state["_fb7_manual_time_err"] = ""
+            else:
+                st.session_state["_fb7_manual_time_err"] = "⚠️ Giờ nhập tay chưa đúng định dạng (nhập dạng 19:25, 1925 hoặc 19h25). Đang giữ theo ô Chọn giờ."
+
+        def _on_fb7_time_picker_change():
+            cur_t = st.session_state.get("fb7_sched_time")
+            if cur_t is not None and hasattr(cur_t, "strftime"):
+                st.session_state["fb7_sched_time_manual"] = cur_t.strftime("%H:%M")
+            st.session_state["_fb7_manual_time_err"] = ""
+
         _vn_now = _dt_sc.now(_tz_sc(_td_sc(hours=7)))
         _def_dt = _vn_now + _td_sc(minutes=30)
         _def_min_5 = (_def_dt.minute // 5) * 5
         _def_t_clean = _def_dt.time().replace(minute=_def_min_5, second=0, microsecond=0)
+        if "fb7_sched_time" not in st.session_state:
+            st.session_state["fb7_sched_time"] = _def_t_clean
+        if "fb7_sched_time_manual" not in st.session_state or not str(st.session_state.get("fb7_sched_time_manual") or "").strip():
+            _init_t = st.session_state.get("fb7_sched_time") or _def_t_clean
+            st.session_state["fb7_sched_time_manual"] = _init_t.strftime("%H:%M")
+
         _sc1, _sc2, _sc3 = st.columns([1.15, 1.05, 1.15])
         _pick_d = _sc1.date_input("📅 Ngày đăng (Giờ VN)", value=_def_dt.date(), min_value=_vn_now.date(), key="fb7_sched_date")
-        _pick_t = _sc2.time_input("⏰ Chọn giờ (bước 5 phút)", value=_def_t_clean, step=300, key="fb7_sched_time")
-        _manual_t_raw = _sc3.text_input("⌨️ Hoặc nhập tay giờ (HH:MM)", value="", placeholder="VD: 15:35 hoặc 1535", key="fb7_sched_time_manual").strip()
+        _pick_t = _sc2.time_input(
+            "⏰ Chọn giờ (bước 5 phút)",
+            step=300,
+            key="fb7_sched_time",
+            on_change=_on_fb7_time_picker_change,
+        )
+        _sc3.text_input(
+            "⌨️ Hoặc nhập tay giờ (HH:MM)",
+            placeholder="VD: 19:25 hoặc 1925",
+            key="fb7_sched_time_manual",
+            on_change=_on_fb7_manual_time_change,
+        )
+        _err_hm = str(st.session_state.get("_fb7_manual_time_err") or "")
+        if _err_hm:
+            st.warning(_err_hm)
+
         _final_t = _pick_t
-        if _manual_t_raw:
-            _raw_hm = _re_sc.sub(r"[^0-9:hH.\-\s]", "", _manual_t_raw).strip()
-            _hh_s, _mm_s = "", ""
-            _m_sep = _re_sc.match(r"^(\d{1,2})\s*[:hH.\-\s]\s*(\d{1,2})$", _raw_hm)
-            if _m_sep:
-                _hh_s, _mm_s = _m_sep.group(1), _m_sep.group(2)
-            elif _re_sc.match(r"^(\d{1,2})\s*[hH]$", _raw_hm):
-                _hh_s, _mm_s = _re_sc.match(r"^(\d{1,2})\s*[hH]$", _raw_hm).group(1), "00"
-            elif _raw_hm.isdigit():
-                if len(_raw_hm) in (3, 4):
-                    _hh_s, _mm_s = _raw_hm[:-2], _raw_hm[-2:]
-                elif len(_raw_hm) in (1, 2):
-                    _hh_s, _mm_s = _raw_hm, "00"
-            if _hh_s.isdigit() and _mm_s.isdigit() and 0 <= int(_hh_s) <= 23 and 0 <= int(_mm_s) <= 59:
-                _final_t = _tm_sc(int(_hh_s), int(_mm_s))
-            else:
-                st.warning("⚠️ Giờ nhập tay chưa đúng định dạng (nhập dạng 19:30, 1930 hoặc 19h30). Đang tạm lấy theo ô Chọn giờ.")
         _target_vn = _dt_sc.combine(_pick_d, _final_t).replace(tzinfo=_tz_sc(_td_sc(hours=7)))
         _min_vn = _vn_now + _td_sc(minutes=11)
         if _target_vn < _min_vn:
