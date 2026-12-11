@@ -147,6 +147,15 @@ def _worker_entry(
 
             if not out_mp4.exists() or out_mp4.stat().st_size < 1000:
                 raise RuntimeError("Không tạo được file MP4 đầu ra hợp lệ.")
+            try:
+                from studio_all_in_one.gdrive_sync import rename_video_by_product_name as _bg_rn
+                out_mp4 = _bg_rn(out_mp4, {
+                    "script_or_sub": "\n".join(subs_to_use) if isinstance(subs_to_use, list) else str(subs_to_use or ""),
+                    "existing_title": str(params.get("hook_title") or ""),
+                    "existing_caption": str(params.get("custom_caption") or ""),
+                })
+            except Exception:
+                pass
 
             _update_job(
                 job_id,

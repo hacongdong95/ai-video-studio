@@ -1424,3 +1424,203 @@ def scan_and_enqueue_recent_tab_video(tab_key: str = "tab2", only_recent_sec: in
         return enqueue_background_gdrive_sync(str(newest_p), tab_key=norm_tab, only_recent_sec=only_recent_sec)
     return {}
 # === MASTER_GDRIVE_V5_END ===
+
+# === SMART_PRODUCT_FILE_NAMING_START ===
+import unicodedata as _ud_nm
+from datetime import datetime as _dt_nm, timedelta as _td_nm, timezone as _tz_nm
+
+_VN_TZ_NM = _tz_nm(_td_nm(hours=7))
+_TECH_STEM_RE_NM = re.compile(
+    r"^(?:fbreel_[a-z0-9]+|remix_[a-z0-9]+|output(?:_fix)?|final|temp|tmp|video(?:_\d+)?|clip_\d+|raw_\d+)$",
+    flags=re.IGNORECASE,
+)
+
+
+def _slugify_vi_filename(text: str, max_len: int = 44) -> str:
+    s = str(text or "").strip()
+    s = s.replace("đ", "d").replace("Đ", "D")
+    s = _ud_nm.normalize("NFKD", s).encode("ascii", "ignore").decode("ascii")
+    s = re.sub(r"[^a-zA-Z0-9]+", "_", s).strip("_")
+    return s[:max_len].strip("_")
+
+
+def _extract_vi_product_phrase(raw_text: str) -> str:
+    """Trich cum danh tu san pham tieng Viet (VD: 'Den long...', 'May hut bui...') tu phu de / tieu de."""
+    txt_clean = re.sub(r"\s+", " ", str(raw_text or "")).strip()
+    if not txt_clean:
+        return ""
+    orig_words = txt_clean.split()
+    norm_words = [
+        _ud_nm.normalize("NFKD", w.replace("đ", "d").replace("Đ", "D")).encode("ascii", "ignore").decode("ascii").lower()
+        for w in orig_words
+    ]
+    norm_words = [re.sub(r"[^a-z0-9]", "", w) for w in norm_words]
+
+    # Cac cum 2 tu khoa san pham pho bien
+    two_word_heads = {
+        ("den", "long"), ("den", "ngu"), ("den", "led"), ("den", "pin"), ("den", "hoc"), ("den", "ban"),
+        ("may", "hut"), ("may", "xay"), ("may", "ep"), ("may", "say"), ("may", "rua"), ("may", "loc"), ("may", "phun"),
+        ("noi", "chien"), ("noi", "com"), ("noi", "ap"), ("noi", "lau"), ("bep", "tu"), ("bep", "hong"), ("bep", "nuong"),
+        ("ke", "gia"), ("ke", "de"), ("ke", "dung"), ("ke", "goc"), ("tu", "nhua"), ("tu", "vai"), ("hop", "dung"),
+        ("tui", "xach"), ("tui", "deo"), ("tui", "dung"), ("ao", "chong"), ("ao", "khoac"), ("ao", "thun"),
+        ("kem", "chong"), ("kem", "duong"), ("sua", "rua"), ("sua", "tam"), ("nuoc", "tay"), ("nuoc", "hoa"),
+        ("sap", "thom"), ("tinh", "dau"), ("ban", "chai"), ("chai", "xit"), ("binh", "giu"), ("coc", "giu"),
+        ("tai", "nghe"), ("loa", "bluetooth"), ("sac", "du"), ("op", "lung"), ("gia", "do"), ("moc", "treo"),
+    }
+    single_heads = {
+        "den", "may", "noi", "bep", "quat", "ke", "tu", "hop", "tui", "balo",
+        "ao", "quan", "vay", "giay", "dep", "mu", "non", "kinh", "kem", "sua",
+        "serum", "son", "sap", "ban", "ghe", "nem", "goi", "chan", "tham", "choi",
+        "binh", "ly", "bat", "dia", "dao", "thot", "loa", "khay", "gio",
+    }
+    stop_words = {
+        "nay", "do", "kia", "day", "chuyen", "sieu", "cuc", "rat", "qua", "nha", "nhe",
+        "luon", "roi", "ma", "thi", "la", "de", "cho", "voi", "va", "hoac", "nhung", "vi",
+        "khi", "luc", "dang", "se", "da", "duoc", "bi", "co", "khong", "chua", "het",
+    }
+
+    best_idx = -1
+    for i in range(len(norm_words) - 1):
+        if (norm_words[i], norm_words[i + 1]) in two_word_heads:
+            best_idx = i
+            break
+    if best_idx < 0:
+        for i, nw in enumerate(norm_words):
+            if nw in single_heads and i + 1 < len(norm_words):
+                best_idx = i
+                break
+
+    if best_idx >= 0:
+        phrase = [orig_words[best_idx]]
+        for j in range(best_idx + 1, min(len(orig_words), best_idx + 6)):
+            w_c = re.sub(r"[,.;:!?\"'()\[\]]+$", "", orig_words[j]).strip()
+            if not w_c:
+                break
+            nw_j = re.sub(
+                r"[^a-z0-9]", "",
+                _ud_nm.normalize("NFKD", w_c.replace("đ", "d").replace("Đ", "D")).encode("ascii", "ignore").decode("ascii").lower(),
+            )
+            if nw_j in stop_words and len(phrase) >= 2:
+                break
+            phrase.append(w_c)
+        if len(phrase) >= 2:
+            cand = " ".join(phrase).strip(" ,.;:!?")
+            return cand[0].upper() + cand[1:]
+    return ""
+
+
+def _read_nearby_sub_and_meta(vp: Path, extra_ctx: dict | None = None) -> dict:
+    ctx = dict(extra_ctx or {})
+    # 1. Doc file .srt / .txt cung thu muc hoac cung ten
+    sub_chunks = []
+    if ctx.get("script_or_sub"):
+        sub_chunks.append(str(ctx["script_or_sub"]))
+    for cand_f in [vp.with_suffix(".srt"), vp.with_suffix(".txt"), vp.parent / "subs.srt", vp.parent / "script.txt"]:
+        if cand_f.exists() and cand_f.is_file():
+            try:
+                raw_s = cand_f.read_text(encoding="utf-8", errors="ignore")
+                # Loai bo so thu tu & timestamp SRT
+                lines_s = [
+                    ln.strip() for ln in raw_s.splitlines()
+                    if ln.strip() and not ln.strip().isdigit() and "-->" not in ln
+                ]
+                if lines_s:
+                    sub_chunks.append(" ".join(lines_s))
+            except Exception:
+                pass
+    # 2. Doc job.json neu nam trong thu muc job ngam
+    job_jf = vp.parent / "job.json"
+    if job_jf.exists():
+        try:
+            jd = json.loads(job_jf.read_text(encoding="utf-8", errors="ignore"))
+            params = jd.get("params") if isinstance(jd.get("params"), dict) else {}
+            if not ctx.get("matched_rule") and jd.get("matched_rule"):
+                ctx["matched_rule"] = str(jd["matched_rule"])
+            if not ctx.get("folder_tag") and jd.get("folder_tag"):
+                ctx["folder_tag"] = str(jd["folder_tag"])
+            if not ctx.get("existing_title") and params.get("hook_title"):
+                ctx["existing_title"] = str(params["hook_title"])
+            if not ctx.get("existing_caption") and params.get("custom_caption"):
+                ctx["existing_caption"] = str(params["custom_caption"])
+            if isinstance(params.get("new_subs"), list) and params["new_subs"]:
+                sub_chunks.append(" ".join(str(x) for x in params["new_subs"] if x))
+        except Exception:
+            pass
+
+    if sub_chunks:
+        ctx["script_or_sub"] = "\n".join(sub_chunks)[:2000]
+    return ctx
+
+
+def rename_video_by_product_name(video_path: str | Path, ctx: dict | None = None) -> Path:
+    """Doi ten file .mp4 theo ten san pham (VD: Den_long_09h15.mp4) thay vi fbreel_xxx / output_fix."""
+    vp = Path(video_path)
+    if not vp.exists() or not vp.is_file():
+        return vp
+    rich_ctx = _read_nearby_sub_and_meta(vp, ctx)
+
+    # Uu tien: product_name -> matched_rule -> folder_tag -> trich tu sub/hook/caption -> ten file goc (neu khong phai ma ky thuat)
+    prod_cand = str(rich_ctx.get("product_name") or "").strip()
+    if not prod_cand or _TECH_STEM_RE_NM.match(prod_cand) or prod_cand.lower().startswith("video_"):
+        for k_hint in ("matched_rule", "folder_tag"):
+            v_h = str(rich_ctx.get(k_hint) or "").strip()
+            if v_h and v_h.lower() not in ("tự động", "tu dong", "default", "(tự dò theo tên file video)") and not _TECH_STEM_RE_NM.match(v_h):
+                prod_cand = v_h.replace("_", " ").strip()
+                break
+
+    if not prod_cand or _TECH_STEM_RE_NM.match(prod_cand) or prod_cand.lower().startswith("video_"):
+        combined_text = " . ".join(
+            str(rich_ctx.get(k) or "") for k in ("existing_title", "script_or_sub", "existing_caption")
+        )
+        prod_cand = _extract_vi_product_phrase(combined_text)
+
+    if not prod_cand and not _TECH_STEM_RE_NM.match(vp.stem) and not vp.stem.lower().startswith("video_"):
+        prod_cand = vp.stem.replace("_", " ").strip()
+
+    if not prod_cand:
+        return vp
+
+    slug = _slugify_vi_filename(prod_cand, max_len=40)
+    if not slug or _TECH_STEM_RE_NM.match(slug):
+        return vp
+
+    ts_tag = _dt_nm.now(_VN_TZ_NM).strftime("%H%M")
+    if slug.endswith(f"_{ts_tag}"):
+        new_name = f"{slug}{vp.suffix}"
+    else:
+        new_name = f"{slug}_{ts_tag}{vp.suffix}"
+    new_path = vp.with_name(new_name)
+    if new_path == vp:
+        return vp
+    try:
+        shutil.move(str(vp), str(new_path))
+        return new_path
+    except Exception:
+        try:
+            shutil.copy2(str(vp), str(new_path))
+            return new_path
+        except Exception:
+            return vp
+
+
+if "save_auto_ai_product_bundle_to_gdrive" in globals() and callable(globals()["save_auto_ai_product_bundle_to_gdrive"]):
+    _orig_save_bundle_nm = globals()["save_auto_ai_product_bundle_to_gdrive"]
+
+    def save_auto_ai_product_bundle_to_gdrive(video_path: str, source_tab: str = "tab1", extra_ctx: dict | None = None):
+        vp_in = Path(str(video_path or "").strip())
+        merged_ctx = _read_nearby_sub_and_meta(vp_in, extra_ctx)
+        # Loc truoc ten san pham cuc bo neu chua co de khong bao gio roi ve Video_output_fix / Video_fbreel_xxx
+        if not merged_ctx.get("product_name"):
+            extracted = _extract_vi_product_phrase(
+                " . ".join(str(merged_ctx.get(k) or "") for k in ("existing_title", "script_or_sub", "existing_caption"))
+            )
+            if extracted:
+                merged_ctx["product_name"] = extracted
+            elif merged_ctx.get("matched_rule") and str(merged_ctx["matched_rule"]).lower() not in ("tự động", "default"):
+                merged_ctx["product_name"] = str(merged_ctx["matched_rule"]).replace("_", " ").strip()
+            elif merged_ctx.get("folder_tag") and not _TECH_STEM_RE_NM.match(str(merged_ctx["folder_tag"])):
+                merged_ctx["product_name"] = str(merged_ctx["folder_tag"]).replace("_", " ").strip()
+
+        vp_renamed = rename_video_by_product_name(vp_in, merged_ctx)
+        return _orig_save_bundle_nm(str(vp_renamed), source_tab=source_tab, extra_ctx=merged_ctx)
+# === SMART_PRODUCT_FILE_NAMING_END ===

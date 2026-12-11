@@ -181,6 +181,8 @@ with _t9_tab_prev:
         if not _d.exists():
             continue
         for _vf in _d.rglob("*.mp4"):
+            if _vf.name.lower() in ("output.mp4", "output_fix.mp4"):
+                continue
             try:
                 _res_p = str(_vf.resolve())
                 if _res_p in _t9_seen:
@@ -226,6 +228,8 @@ _EXTRA_T5_DIRS = [
 for _d5 in _EXTRA_T5_DIRS:
     if _d5.exists() and _d5.is_dir():
         for _vf5 in _d5.rglob("*.mp4"):
+            if _vf5.name.lower() in ("output.mp4", "output_fix.mp4"):
+                continue
             if "_local_trash_backup" in str(_vf5) or _vf5.name.lower().startswith(("dy_src_", "raw_", "in_")):
                 continue
             try:
