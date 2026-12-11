@@ -1911,11 +1911,22 @@ with st.container(border=True):
         _manual_t_raw = _sc3.text_input("⌨️ Hoặc nhập tay giờ (HH:MM)", value="", placeholder="VD: 15:35 hoặc 1535", key="fb7_sched_time_manual").strip()
         _final_t = _pick_t
         if _manual_t_raw:
-            _m_hm = _re_sc.match(r"^(\d(1, 2))\s*[:hH\.\-]?\s*(\d2)$", _manual_t_raw)
-            if _m_hm and 0 <= int(_m_hm.group(1)) <= 23 and 0 <= int(_m_hm.group(2)) <= 59:
-                _final_t = _tm_sc(int(_m_hm.group(1)), int(_m_hm.group(2)))
+            _raw_hm = _re_sc.sub(r"[^0-9:hH.\-\s]", "", _manual_t_raw).strip()
+            _hh_s, _mm_s = "", ""
+            _m_sep = _re_sc.match(r"^(\d{1,2})\s*[:hH.\-\s]\s*(\d{1,2})$", _raw_hm)
+            if _m_sep:
+                _hh_s, _mm_s = _m_sep.group(1), _m_sep.group(2)
+            elif _re_sc.match(r"^(\d{1,2})\s*[hH]$", _raw_hm):
+                _hh_s, _mm_s = _re_sc.match(r"^(\d{1,2})\s*[hH]$", _raw_hm).group(1), "00"
+            elif _raw_hm.isdigit():
+                if len(_raw_hm) in (3, 4):
+                    _hh_s, _mm_s = _raw_hm[:-2], _raw_hm[-2:]
+                elif len(_raw_hm) in (1, 2):
+                    _hh_s, _mm_s = _raw_hm, "00"
+            if _hh_s.isdigit() and _mm_s.isdigit() and 0 <= int(_hh_s) <= 23 and 0 <= int(_mm_s) <= 59:
+                _final_t = _tm_sc(int(_hh_s), int(_mm_s))
             else:
-                st.warning("⚠️ Giờ nhập tay chưa đúng định dạng (nhập dạng 15:35 hoặc 1535). Đang tạm lấy theo ô Chọn giờ.")
+                st.warning("⚠️ Giờ nhập tay chưa đúng định dạng (nhập dạng 19:30, 1930 hoặc 19h30). Đang tạm lấy theo ô Chọn giờ.")
         _target_vn = _dt_sc.combine(_pick_d, _final_t).replace(tzinfo=_tz_sc(_td_sc(hours=7)))
         _min_vn = _vn_now + _td_sc(minutes=11)
         if _target_vn < _min_vn:
