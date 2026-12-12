@@ -2056,14 +2056,6 @@ with st.expander("➕ Thêm / Xóa Fanpage cá nhân vào danh sách (Bảo vệ
             if ok_del:
                 st.rerun()
 
-# --- TUY CHON HEN GIO DANG FACEBOOK REELS (UTC+7) ---
-with st.container(border=True):
-    _enable_sched = st.checkbox(
-        "⏰ Hẹn giờ tự động lên lịch đăng trên Facebook (Meta Scheduled — tối thiểu sau hiện tại 15 phút)",
-        value=False,
-        key="fb7_enable_schedule",
-    )
-    _scheduled_unix_ts: int | None = None
 with st.expander("🏷️ Logo thương hiệu Gia Đình Su Đô (Vị trí, Kích thước, Độ mờ & Lưu mặc định)", expanded=True):
     import json as _lg_json
     _lg_cfg_path = Path("studio_all_in_one/sudo_logo_config.json")
