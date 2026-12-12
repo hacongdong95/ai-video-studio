@@ -1,10 +1,22 @@
 #!/usr/bin/env python3
 """Runner 24/7 cho GitHub Actions: kiem tra Reels hen lich da len song va tu ban binh luan kem link + anh."""
 import sys
+import types
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
+
+if "streamlit" not in sys.modules:
+    try:
+        import streamlit  # noqa: F401
+    except ImportError:
+        _st_stub = types.ModuleType("streamlit")
+        _st_stub.secrets = {}
+        _st_stub.session_state = {}
+        _st_stub.cache_data = lambda *a, **kw: (lambda fn: fn)
+        _st_stub.cache_resource = lambda *a, **kw: (lambda fn: fn)
+        sys.modules["streamlit"] = _st_stub
 
 from studio_all_in_one.fb_reels_publisher import (
     check_and_flush_published_drafts,
