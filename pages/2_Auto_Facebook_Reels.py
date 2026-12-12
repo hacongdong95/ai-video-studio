@@ -2064,23 +2064,6 @@ with st.container(border=True):
         key="fb7_enable_schedule",
     )
     _scheduled_unix_ts: int | None = None
-    if _enable_sched:
-        from datetime import datetime, timedelta, timezone
-        _vn_tz = timezone(timedelta(hours=7))
-        _default_dt = datetime.now(_vn_tz) + timedelta(hours=1)
-        sc1, sc2 = st.columns(2)
-        _sched_date = sc1.date_input("📅 Ngày đăng (Giờ VN)", value=_default_dt.date(), key="fb7_sched_date")
-        _sched_time = sc2.time_input("🕒 Giờ đăng (Giờ VN)", value=_default_dt.time().replace(second=0, microsecond=0), step=300, key="fb7_sched_time")
-        _target_vn = datetime.combine(_sched_date, _sched_time, tzinfo=_vn_tz)
-        _min_vn = datetime.now(_vn_tz) + timedelta(minutes=12)
-        if _target_vn < _min_vn:
-            st.warning(f"⚠️ Meta yêu cầu hẹn trước ít nhất 10–15 phút. Hệ thống sẽ tự động đẩy mốc đăng sang `{_min_vn.strftime('%H:%M %d/%m/%Y')}`.")
-            _target_vn = _min_vn
-        else:
-            st.caption(f"✅ Video sẽ được dựng xong, đẩy lên Meta và tự động công khai vào lúc **{_target_vn.strftime('%H:%M ngày %d/%m/%Y')}** (UTC+7).")
-        _scheduled_unix_ts = int(_target_vn.timestamp())
-
-# _SUDO_LOGO_POS_UI_
 with st.expander("🏷️ Logo thương hiệu Gia Đình Su Đô (Vị trí, Kích thước, Độ mờ & Lưu mặc định)", expanded=True):
     import json as _lg_json
     _lg_cfg_path = Path("studio_all_in_one/sudo_logo_config.json")
