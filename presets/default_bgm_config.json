@@ -1,10 +1,10 @@
 {
   "bgm_source": "Thư mục có sẵn (bgm/)",
-  "bgm_local_name": "TT_Remix_trend_Dynamic_Showcase_09.mp3",
-  "orig_path": "studio_all_in_one/bgm/TT_Remix_trend_Dynamic_Showcase_09.mp3",
-  "confirmed_path": "data/bgm_trimmed_cache/crop_3e094e2525_273.5_301.5.mp3",
-  "confirmed_label": "TT_Remix_trend_Dynamic_Showcase_09.mp3 (273.5s → 301.5s)",
-  "start_sec": 273.5,
-  "end_sec": 301.5,
+  "bgm_local_name": "TT_Remix_Một_Cú_Lừa_-_Huy_PT_Remix_Bản_Chuẩn_Nhạc_H_0x9SzZ.mp3",
+  "orig_path": "studio_all_in_one/bgm/TT_Remix_Một_Cú_Lừa_-_Huy_PT_Remix_Bản_Chuẩn_Nhạc_H_0x9SzZ.mp3",
+  "confirmed_path": "data/bgm_trimmed_cache/crop_86fbdb3f3c_28.0_56.0.mp3",
+  "confirmed_label": "TT_Remix_Một_Cú_Lừa_-_Huy_PT_Remix_Bản_Chuẩn_Nhạc_H_0x9SzZ.mp3 (28.0s → 56.0s)",
+  "start_sec": 28.0,
+  "end_sec": 56.0,
   "bgm_vol": 0.26
 }
