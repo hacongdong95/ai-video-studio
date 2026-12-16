@@ -55,6 +55,8 @@ def _load_vault() -> dict:
         "GITHUB_PRESET_REPO",
         "GITHUB_PRESET_BRANCH",
         "GOOGLE_DRIVE_API_KEY",
+        "GEMINI_API_KEY",
+        "GOOGLE_API_KEY",
     ):
         if os.environ.get(k):
             vault[k] = os.environ[k].strip()
@@ -304,10 +306,10 @@ def _compute_resume_cursor(history_map: dict, fb_latest_dt: datetime | None, min
         next_dt = min_allowed
 
     if skip_night:
-        if next_dt.hour >= 22 and (next_dt.hour > 22 or next_dt.minute >= 30):
-            next_dt = (next_dt + timedelta(days=1)).replace(hour=7, minute=random.randint(5, 45), second=0, microsecond=0)
+        if next_dt.hour >= 22 and (next_dt.hour > 22 or next_dt.minute >= 50):
+            next_dt = (next_dt + timedelta(days=1)).replace(hour=7, minute=random.randint(5, 30), second=0, microsecond=0)
         elif next_dt.hour < 7:
-            next_dt = next_dt.replace(hour=7, minute=random.randint(5, 45), second=0, microsecond=0)
+            next_dt = next_dt.replace(hour=7, minute=random.randint(5, 30), second=0, microsecond=0)
 
     return {
         "max_stt": max_stt,
@@ -317,6 +319,224 @@ def _compute_resume_cursor(history_map: dict, fb_latest_dt: datetime | None, min
         "next_dt": next_dt,
         "total_scheduled": len(nums),
     }
+
+
+
+# ==================== GEMINI AI COMMENT GENERATOR & BACKFILL ====================
+_FALLBACK_CMT_INTROS = [
+    "🛒 Link sản phẩm chính hãng mình để gọn ở đây cho cả nhà tham khảo nhé:",
+    "👇 Ai đang tìm món này thì xem trực tiếp tại link ưu đãi bên dưới nha:",
+    "✨ Deal hời mình tìm được cho mọi người, bấm vào link xem giá hôm nay nhé:",
+    "🎁 Mình gắn sẵn đường dẫn mua hàng chuẩn shop uy tín ở đây cho dễ tìm ạ:",
+    "📌 Chỗ mua mình để ngay dưới bình luận này để cả nhà đỡ phải tìm lâu nha:",
+    "💡 Món này dùng tiện lắm luôn, mọi người bấm xem chi tiết và mã giảm ở đây:",
+    "🔥 Đang có ưu đãi khá tốt, cả nhà vào link kiểm tra còn mã giảm không nhé:",
+    "🏡 Nhà mình ưng món này quá nên để sẵn link mua cho ai cần tham khảo nè:",
+    "👉 Bấm ngay đường dẫn bên dưới để xem đủ phân loại và đánh giá thực tế nha:",
+    "🛍️ Mọi người hỏi chỗ mua nhiều quá, mình ghim sẵn link Shopee ở đây nhé:",
+    "⭐ Hàng chuẩn dùng ổn áp lắm, ai cần chốt đơn nhanh thì vào đây xem ạ:",
+    "💬 Để sẵn link sản phẩm ngay dưới đây cho các bác tiện ghé xem giá tốt nhé:",
+]
+
+_GEMINI_STYLES = [
+    "giọng chia sẻ thân thiện như người trong nhà",
+    "ngắn gọn, súc tích, tập trung vào deal hời",
+    "nhấn mạnh sự tiện lợi cho gia đình hằng ngày",
+    "giọng vui vẻ, gần gũi, tạo cảm giác tò mò nhẹ",
+    "phong cách review chân thật, mộc mạc, không quảng cáo lố",
+    "lời nhắn hữu ích giúp người xem đỡ mất công tìm link",
+    "nhắc nhẹ săn mã giảm giá/ưu đãi hôm nay",
+    "giọng tâm sự nhẹ nhàng của chủ kênh Gia Đình Su Đô",
+    "nhấn mạnh sản phẩm dễ dùng, đáng tiền",
+    "kêu gọi xem chi tiết phân loại và đánh giá thực tế",
+]
+
+
+def _resolve_gemini_api_key(vault: dict) -> str:
+    for k in ("GEMINI_API_KEY", "GOOGLE_API_KEY", "GEMINI_KEY"):
+        v = str(vault.get(k) or os.environ.get(k) or "").strip()
+        if v:
+            return v
+    try:
+        for k in ("GEMINI_API_KEY", "GOOGLE_API_KEY"):
+            if k in st.secrets and str(st.secrets[k]).strip():
+                return str(st.secrets[k]).strip()
+    except Exception:
+        pass
+    for sec_toml in (ROOT / ".streamlit" / "secrets.toml", Path(".streamlit/secrets.toml")):
+        if sec_toml.exists():
+            try:
+                m = re.search(r'GEMINI_API_KEY\s*=\s*["\']([^"\']+)["\']', sec_toml.read_text(encoding="utf-8", errors="ignore"))
+                if m:
+                    return m.group(1).strip()
+            except Exception:
+                pass
+    return ""
+
+
+def _list_gemini_models(api_key: str) -> list[str]:
+    cache_key = f"sd_gem_models_{api_key[:10]}"
+    if st.session_state.get(cache_key):
+        return st.session_state[cache_key]
+    preferred = [
+        "gemini-2.5-flash",
+        "gemini-2.0-flash",
+        "gemini-2.0-flash-001",
+        "gemini-1.5-flash",
+        "gemini-2.5-pro",
+    ]
+    discovered = []
+    try:
+        r = requests.get(
+            "https://generativelanguage.googleapis.com/v1beta/models",
+            params={"key": api_key},
+            timeout=12,
+        )
+        if r.status_code == 200:
+            for m in (r.json() or {}).get("models") or []:
+                if "generateContent" not in (m.get("supportedGenerationMethods") or []):
+                    continue
+                short_name = str(m.get("name") or "").split("/")[-1].strip()
+                low = short_name.lower()
+                if any(x in low for x in ("embedding", "aqa", "imagen", "veo", "tts", "gemma")):
+                    continue
+                if "flash" in low or "pro" in low:
+                    discovered.append(short_name)
+    except Exception:
+        pass
+    ordered = []
+    for c in preferred + discovered:
+        if c and c not in ordered:
+            ordered.append(c)
+    res = ordered[:6]
+    st.session_state[cache_key] = res
+    return res
+
+
+def _generate_unique_ai_comment(
+    caption: str,
+    aff_link: str,
+    fallback_tpl: str,
+    api_key: str,
+    recent_comments: list[str],
+) -> tuple[str, str]:
+    clean_link = str(aff_link or "").strip()
+    clean_cap = re.sub(r"#\S+", "", str(caption or "")).strip()[:220]
+    used_intros = {c.splitlines()[0].strip() for c in recent_comments if c.strip()}
+
+    if api_key:
+        style = random.choice(_GEMINI_STYLES)
+        avoid_txt = "\n".join(f"- {c.splitlines()[0][:100]}" for c in recent_comments[-6:] if c.strip())
+        prompt = (
+            "Viết 1 lời bình luận ngắn bằng tiếng Việt (1 đến 2 câu, tối đa 32 từ) để chủ Fanpage 'Gia Đình Su Đô' "
+            "tự bình luận dưới video Facebook Reels giới thiệu sản phẩm Shopee, dẫn người xem bấm vào link mua hàng bên dưới.\n"
+            f"- Thông tin video/sản phẩm: {clean_cap or 'Sản phẩm gia dụng tiện ích Shopee'}\n"
+            f"- Văn phong lần này: {style}\n"
+            "- Yêu cầu bắt buộc: tự nhiên như người thật, chỉ dùng 1-2 emoji phù hợp, KHÔNG viết URL hay chữ '{link}', "
+            "KHÔNG dùng dấu ngoặc kép bao quanh, KHÔNG dùng markdown, chỉ trả về đúng nội dung lời bình luận.\n"
+        )
+        if avoid_txt:
+            prompt += f"- Tuyệt đối đổi mới câu mở đầu, từ ngữ và emoji, KHÔNG lặp lại các câu đã dùng gần đây:\n{avoid_txt}\n"
+
+        for model in _list_gemini_models(api_key):
+            try:
+                r = requests.post(
+                    f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
+                    params={"key": api_key},
+                    json={
+                        "contents": [{"parts": [{"text": prompt}]}],
+                        "generationConfig": {"temperature": 1.0, "maxOutputTokens": 160},
+                    },
+                    timeout=20,
+                )
+                if r.status_code != 200:
+                    continue
+                jd = r.json() or {}
+                parts = (((jd.get("candidates") or [{}])[0].get("content") or {}).get("parts") or [])
+                ai_txt = "".join(str(pt.get("text") or "") for pt in parts).strip()
+                ai_txt = re.sub(r"https?://\S+", "", ai_txt)
+                ai_txt = ai_txt.replace("{link}", "").strip().strip('"').strip("'").replace("**", "").strip()
+                if len(ai_txt) >= 12:
+                    final_cmt = f"{ai_txt}\n{clean_link}" if clean_link else ai_txt
+                    return final_cmt, f"Gemini ({model})"
+            except Exception:
+                continue
+
+    candidates = [x for x in _FALLBACK_CMT_INTROS if x not in used_intros] or list(_FALLBACK_CMT_INTROS)
+    chosen = random.choice(candidates)
+    final_cmt = f"{chosen}\n{clean_link}" if clean_link else chosen
+    return final_cmt, "Mẫu xoay vòng (chưa gọi được Gemini)"
+
+
+def _enqueue_247_comments_batch(items: list[dict], vault: dict) -> tuple[bool, str]:
+    if not items:
+        return True, "Không có mục cần đưa vào hàng đợi."
+    queue = {}
+    ok_gh_q, raw_gh_q = _github_read_file("presets/pending_fb_comments.dat", vault)
+    if ok_gh_q and raw_gh_q.strip():
+        queue.update(_decode_pending_dat(raw_gh_q))
+    if PENDING_DAT.exists():
+        queue.update(_decode_pending_dat(PENDING_DAT.read_text(encoding="utf-8", errors="ignore")))
+
+    for it in items:
+        vid = str(it["video_id"]).strip()
+        queue[vid] = {
+            "page_id": str(it["page_id"]).strip(),
+            "access_token": _sanitize_token(it["access_token"]),
+            "title": str(it.get("title") or vid)[:120],
+            "comment_with_link": str(it["comment_with_link"]).strip(),
+            "comment_image_b64": "",
+            "created_ts": time.time(),
+        }
+
+    encoded = _encode_pending_dat(queue)
+    PENDING_DAT.write_text(encoded, encoding="utf-8")
+    return _github_upsert_file(
+        "presets/pending_fb_comments.dat",
+        encoded,
+        f"Batch queue {len(items)} AI Shopee comments [skip ci]",
+        vault,
+    )
+
+
+def _fetch_reel_info_and_live(video_id: str, token: str) -> tuple[bool, str, str]:
+    post_id = ""
+    desc = ""
+    try:
+        r = requests.get(
+            f"{GRAPH_BASE}/{video_id}",
+            params={"fields": "status,published,post_id,description", "access_token": token},
+            timeout=15,
+        )
+        if r.status_code == 200:
+            jd = r.json() or {}
+            post_id = str(jd.get("post_id") or "").strip()
+            desc = str(jd.get("description") or "").strip()
+            if jd.get("published") is True:
+                return True, post_id, desc
+            pub_st = str(((jd.get("status") or {}).get("publishing_phase") or {}).get("publish_status") or "").strip().lower()
+            if pub_st == "published":
+                return True, post_id, desc
+    except Exception:
+        pass
+    return False, post_id, desc
+
+
+def _post_comment_now(video_id: str, live_post_id: str, token: str, cmt_text: str) -> tuple[bool, str]:
+    last_err = ""
+    for tid in [x for x in (video_id, live_post_id) if x]:
+        try:
+            r = requests.post(
+                f"{GRAPH_BASE}/{tid}/comments",
+                data={"message": cmt_text, "access_token": token},
+                timeout=20,
+            )
+            if r.status_code == 200 and (r.json() or {}).get("id"):
+                return True, f"Đã bắn bình luận ngay (cmt_id={r.json()['id']})"
+            last_err = f"FB {r.status_code}: {r.text[:140]}"
+        except Exception as e:
+            last_err = str(e)
+    return False, last_err
 
 
 # ==================== GOOGLE DRIVE PARSERS ====================
@@ -738,10 +958,10 @@ def _generate_schedule_times(count: int, start_dt: datetime, min_hours: float, m
         if i > 0:
             cur = cur + timedelta(minutes=random.randint(min_m, max_m))
         if skip_night:
-            if cur.hour >= 22 and (cur.hour > 22 or cur.minute >= 30):
-                cur = (cur + timedelta(days=1)).replace(hour=7, minute=random.randint(5, 45), second=0, microsecond=0)
+            if cur.hour >= 22 and (cur.hour > 22 or cur.minute >= 50):
+                cur = (cur + timedelta(days=1)).replace(hour=7, minute=random.randint(5, 30), second=0, microsecond=0)
             elif cur.hour < 7:
-                cur = cur.replace(hour=7, minute=random.randint(5, 45), second=0, microsecond=0)
+                cur = cur.replace(hour=7, minute=random.randint(5, 30), second=0, microsecond=0)
         times.append(cur)
     return times
 
@@ -768,7 +988,7 @@ cur_tok = st.session_state.get("sd_page_token") or saved_cfg.get("page_token") o
 if "sd_cursor_info" not in st.session_state:
     fb_dt, fb_cnt = _fetch_latest_fb_scheduled_dt(cur_pid, cur_tok)
     st.session_state["sd_fb_sched_count"] = fb_cnt
-    st.session_state["sd_cursor_info"] = _compute_resume_cursor(history_map, fb_dt, 2.0, 3.0, True)
+    st.session_state["sd_cursor_info"] = _compute_resume_cursor(history_map, fb_dt, 1.2, 1.5, True)
 
 cursor_info = st.session_state["sd_cursor_info"]
 
@@ -789,19 +1009,61 @@ b2.metric(
 b3.metric(
     "➡️ Đợt mới tự nối tiếp từ",
     f"STT #{cursor_info['next_stt']} ({cursor_info['next_dt'].strftime('%H:%M %d/%m')})",
-    "Cách mốc cuối 2–3h (né đêm)",
+    "Mặc định 1.2–1.5h (~10–12 bài/ngày, trước 23h)",
 )
 if b4.button("🔄 Check lại mốc lịch FB & GitHub", use_container_width=True, key="sd_refresh_cursor"):
     history_map = _load_merged_history(vault)
     st.session_state["sd_history_map"] = history_map
     fb_dt, fb_cnt = _fetch_latest_fb_scheduled_dt(cur_pid, cur_tok)
     st.session_state["sd_fb_sched_count"] = fb_cnt
-    min_h_now = float(st.session_state.get("sd_min_h", 2.0))
-    max_h_now = float(st.session_state.get("sd_max_h", 3.0))
+    min_h_now = float(st.session_state.get("sd_min_h", 1.2))
+    max_h_now = float(st.session_state.get("sd_max_h", 1.5))
     skip_n_now = bool(st.session_state.get("sd_skip_night", True))
     st.session_state["sd_cursor_info"] = _compute_resume_cursor(history_map, fb_dt, min_h_now, max_h_now, skip_n_now)
     st.session_state["sd_apply_cursor_to_widgets"] = True
     st.rerun()
+
+
+if st.session_state.pop("sd_reset_done_flag", False):
+    st.success("✅ Đã xóa sạch lịch sử cũ & hàng đợi bình luận cũ trên GitHub! Tool đã sẵn sàng quét và lên lịch lại từ **STT #1**.")
+
+with st.expander("🗑️ Reset lịch sử về STT #1 (dùng sau khi bạn đã xóa các video hẹn lịch trên Fanpage)", expanded=False):
+    st.caption(
+        "Xóa lịch sử đã lưu trong `presets/shopee_drive_history.json` và dọn các bình luận đang chờ của Page này trong hàng đợi 24/7 "
+        "để tool quét và lên lịch lại từ **STT #1**."
+    )
+    confirm_rst = st.checkbox(
+        "Tôi đã xóa các video hẹn lịch cũ trên Fanpage Facebook và muốn đặt lại toàn bộ về STT #1",
+        value=False,
+        key="sd_confirm_reset_hist",
+    )
+    if st.button("🗑️ RESET LỊCH SỬ & HÀNG ĐỢI VỀ STT #1", disabled=(not confirm_rst), key="sd_btn_reset_hist"):
+        _save_and_sync_history({}, vault)
+        st.session_state["sd_history_map"] = {}
+
+        q_cur = {}
+        ok_q, raw_q = _github_read_file("presets/pending_fb_comments.dat", vault)
+        if ok_q and raw_q.strip():
+            q_cur.update(_decode_pending_dat(raw_q))
+        if PENDING_DAT.exists():
+            q_cur.update(_decode_pending_dat(PENDING_DAT.read_text(encoding="utf-8", errors="ignore")))
+        q_clean = {k: v for k, v in q_cur.items() if str((v or {}).get("page_id") or "").strip() != str(cur_pid).strip()}
+        enc_q = _encode_pending_dat(q_clean)
+        PENDING_DAT.write_text(enc_q, encoding="utf-8")
+        _github_upsert_file(
+            "presets/pending_fb_comments.dat",
+            enc_q,
+            f"Clear pending Shopee comments for page {cur_pid} after schedule reset [skip ci]",
+            vault,
+        )
+
+        fb_dt_new, fb_cnt_new = _fetch_latest_fb_scheduled_dt(cur_pid, cur_tok)
+        st.session_state["sd_fb_sched_count"] = fb_cnt_new
+        st.session_state["sd_cursor_info"] = _compute_resume_cursor({}, fb_dt_new, 1.2, 1.5, True)
+        st.session_state["sd_apply_cursor_to_widgets"] = True
+        st.session_state["sd_sched_key"] = ""
+        st.session_state["sd_reset_done_flag"] = True
+        st.rerun()
 
 # 1. CẤU HÌNH FANPAGE & 3 NGUỒN GOOGLE DRIVE
 with st.expander("⚙️ 1. Cấu hình Fanpage đích & 3 link Google Drive", expanded=True):
@@ -849,7 +1111,9 @@ with st.expander("⚙️ 1. Cấu hình Fanpage đích & 3 link Google Drive", e
     )
     gdrive_api_key = v_src_col2.text_input(
         "🔑 Google Drive API Key (để đọc đủ 300+ video)",
-        value=saved_cfg.get("gdrive_api_key") or vault.get("GOOGLE_DRIVE_API_KEY", ""),
+        value=saved_cfg.get("gdrive_api_key") or vault.get("GOOGLE_DRIVE_API_KEY",
+        "GEMINI_API_KEY",
+        "GOOGLE_API_KEY", ""),
         type="password",
         key="sd_gdrive_api_key",
         help="Tạo miễn phí tại Google Cloud Console -> APIs & Services -> Google Drive API -> Credentials -> API key.",
@@ -921,7 +1185,7 @@ if uploaded_mp4s:
             video_map[int(m_num.group(1))] = {"source": "upload", "file_obj": uf, "name": uf.name, "size_mb": round(uf.size / (1024 * 1024), 2)}
 
 # 2. CẤU HÌNH WATERMARK & LỊCH ĐĂNG
-st.subheader("🎨 2. Watermark nhảy random & Giờ nối tiếp (2–3 tiếng/video)")
+st.subheader("🎨 2. Watermark nhảy random & Lịch đăng (~10–12 video/ngày trước 23h)")
 col_wm, col_sc = st.columns(2)
 
 with col_wm:
@@ -943,9 +1207,9 @@ with col_sc:
     start_time_str = d2.text_input("⏰ Giờ bắt đầu đợt này (HH:MM)", key="sd_start_time")
 
     h1, h2 = st.columns(2)
-    min_gap_h = h1.number_input("Giãn cách tối thiểu (giờ)", min_value=0.5, max_value=12.0, value=2.0, step=0.5, key="sd_min_h")
-    max_gap_h = h2.number_input("Giãn cách tối đa (giờ)", min_value=0.5, max_value=24.0, value=3.0, step=0.5, key="sd_max_h")
-    skip_night = st.checkbox("🌙 Tự động né giờ đêm (chỉ đăng 07:00 – 22:30)", value=True, key="sd_skip_night")
+    min_gap_h = h1.number_input("Giãn cách tối thiểu (giờ)", min_value=0.3, max_value=12.0, value=1.2, step=0.1, key="sd_min_h")
+    max_gap_h = h2.number_input("Giãn cách tối đa (giờ)", min_value=0.3, max_value=24.0, value=1.5, step=0.1, key="sd_max_h")
+    skip_night = st.checkbox("🌙 Tự động né giờ đêm (chỉ đăng 07:00 – 22:50, luôn trước 23h)", value=True, key="sd_skip_night")
 
 p_col1, p_col2 = st.columns([1.4, 1.6])
 publish_mode = p_col1.selectbox(
@@ -956,14 +1220,31 @@ publish_mode = p_col1.selectbox(
     help="Meta API không hỗ trợ tự gắn thẻ sản phẩm Shopee góc trái. Chọn DRAFT để đẩy sẵn video có watermark + tiêu đề vào Bản nháp rồi gắn thẻ sản phẩm trên FB/Meta Business Suite trong 5 giây.",
 )
 enable_auto_cmt = p_col2.checkbox(
-    "💬 Tự động bình luận kèm Link Shopee AFF (tắt nếu chỉ gắn thẻ sản phẩm góc trái)",
-    value=False,
+    "💬 Tự động bình luận kèm Link Shopee AFF",
+    value=True,
     key="sd_enable_auto_cmt",
 )
+use_gemini_cmt = p_col2.checkbox(
+    "🤖 Dùng Gemini AI tự đổi nội dung bình luận khác nhau mỗi video (tránh spam trùng lặp)",
+    value=True,
+    key="sd_use_gemini_cmt",
+    disabled=(not enable_auto_cmt),
+)
+gemini_api_key_ready = _resolve_gemini_api_key(vault)
+if enable_auto_cmt and use_gemini_cmt:
+    if gemini_api_key_ready:
+        st.caption("✅ **Gemini AI sẵn sàng** — mỗi video sẽ tự sinh 1 câu bình luận tiếng Việt khác nhau theo sản phẩm + gắn chuẩn link Shopee AFF ở dòng cuối.")
+    else:
+        gemini_api_key_ready = st.text_input(
+            "🔑 Nhập Gemini API Key (hoặc lưu sẵn ở tab Admin Cấu Hình)",
+            value="",
+            type="password",
+            key="sd_gemini_key_override",
+        ).strip()
 cmt_template = st.text_area(
-    "💬 Mẫu bình luận tự động (chỉ dùng khi bật ô bình luận ở trên — {link} là vị trí chèn link)",
+    "💬 Mẫu bình luận dự phòng (dùng khi tắt Gemini AI — {link} là vị trí chèn link)",
     value="🛒 Link mua sản phẩm chính hãng ưu đãi tại đây nha cả nhà:\n{link}",
-    height=70,
+    height=68,
     key="sd_cmt_tpl",
     disabled=(not enable_auto_cmt),
 )
@@ -1040,6 +1321,9 @@ else:
         log_box = st.empty()
         logs = []
         done_count = 0
+        recent_ai_cmts: list[str] = []
+        _, resolved_tok_run, _ = _resolve_page_token(target_page_id.strip(), target_page_token.strip())
+        active_gem_key = gemini_api_key_ready or _resolve_gemini_api_key(vault)
 
         with tempfile.TemporaryDirectory(prefix="shopee_reels_") as tmp_dir:
             tmp_path = Path(tmp_dir)
@@ -1095,13 +1379,22 @@ else:
                     prog.progress(step_i / total)
                     continue
 
-                cmt_status = "Đã tắt (gắn thẻ sản phẩm góc trái)"
+                cmt_status = "Đã tắt"
+                cmt_body_saved = ""
+                cmt_is_queued = False
                 if enable_auto_cmt and aff_link:
-                    cmt_body = cmt_template.replace("{link}", aff_link).strip()
+                    if use_gemini_cmt:
+                        cmt_body, ai_src = _generate_unique_ai_comment(caption, aff_link, cmt_template, active_gem_key, recent_ai_cmts)
+                        recent_ai_cmts.append(cmt_body)
+                    else:
+                        cmt_body = cmt_template.replace("{link}", aff_link).strip()
+                        ai_src = "Mẫu cố định"
                     ok_gh, msg_gh = _enqueue_247_comment(
-                        vid_id, target_page_id.strip(), target_page_token.strip(), f"STT {idx} - {caption[:50]}", cmt_body, vault
+                        vid_id, target_page_id.strip(), resolved_tok_run, f"STT {idx} - {caption[:50]}", cmt_body, vault
                     )
-                    cmt_status = "✅ Hàng đợi 24/7 GitHub Actions" if ok_gh else f"⚠️ Lưu local ({msg_gh})"
+                    cmt_body_saved = cmt_body
+                    cmt_is_queued = True
+                    cmt_status = f"✅ Hàng đợi 24/7 [{ai_src}]" if ok_gh else f"⚠️ Lưu local ({msg_gh})"
 
                 rec_item = {
                     "video_id": vid_id,
@@ -1109,6 +1402,8 @@ else:
                     "scheduled_vn": dt_vn.strftime("%d/%m/%Y %H:%M") if publish_mode == "SCHEDULED" else "Bản nháp (DRAFT)",
                     "page_id": target_page_id.strip(),
                     "aff_link": aff_link,
+                    "comment_queued": cmt_is_queued,
+                    "comment_text": cmt_body_saved,
                 }
                 if publish_mode == "SCHEDULED":
                     rec_item["scheduled_unix"] = int(dt_vn.timestamp())
@@ -1139,3 +1434,129 @@ else:
         if copy_lines:
             st.info("📋 Bảng Link Shopee AFF & khung giờ gợi ý 2–3h để bạn copy dán gắn giỏ hàng góc trái trên Facebook / Meta Business Suite:")
             st.code("\n".join(copy_lines), language="text")
+
+
+# 4. BỔ SUNG BÌNH LUẬN GEMINI AI CHO VIDEO ĐÃ LÊN LỊCH / ĐÃ ĐĂNG (QUÊN TÍCH BÌNH LUẬN)
+st.divider()
+with st.expander("🧩 4. Bổ sung bình luận Gemini AI cho các video ĐÃ LÊN LỊCH / ĐÃ ĐĂNG (quên tích bình luận)", expanded=True):
+    st.caption(
+        "Dùng khi bạn đã lên lịch xong nhưng quên tích mục bình luận. "
+        "Tool sẽ dùng Gemini AI viết câu bình luận khác nhau cho từng video: video nào đã lên sóng sẽ bắn bình luận ngay, "
+        "video nào còn đang hẹn lịch sẽ tự xếp vào hàng đợi GitHub Actions 24/7."
+    )
+    hist_nums = sorted(int(k) for k in history_map.keys() if str(k).isdigit() and isinstance(history_map[k], dict) and history_map[k].get("video_id"))
+    if not hist_nums:
+        st.info("Chưa có lịch sử video đã lên lịch trong presets/shopee_drive_history.json. Hãy bấm **🔄 Check lại mốc lịch FB & GitHub** ở đầu trang nếu bạn mới chạy trên máy khác.")
+    else:
+        bf1, bf2, bf3 = st.columns([1, 1, 2])
+        bf_from = bf1.number_input("Bổ sung từ STT", min_value=1, max_value=9999, value=min(hist_nums), key="sd_bf_from")
+        bf_to = bf2.number_input("Đến STT", min_value=1, max_value=9999, value=min(max(hist_nums), min(hist_nums) + 14), key="sd_bf_to")
+        bf_only_missing = bf3.checkbox("🚫 Chỉ chọn video CHƯA có bình luận", value=True, key="sd_bf_only_missing")
+
+        bf_targets = []
+        bf_rows = []
+        for idx in hist_nums:
+            if idx < bf_from or idx > bf_to:
+                continue
+            rec = history_map[str(idx)]
+            already_cmt = bool(rec.get("comment_queued"))
+            if bf_only_missing and already_cmt:
+                continue
+            link_val = str(rec.get("aff_link") or aff_map.get(idx) or "").strip()
+            bf_targets.append((idx, rec, link_val))
+            bf_rows.append(
+                {
+                    "STT": idx,
+                    "Reel ID": str(rec.get("video_id")),
+                    "Lịch / Trạng thái": str(rec.get("scheduled_vn") or rec.get("mode") or ""),
+                    "Link Shopee AFF": link_val if link_val else "❌ Thiếu (hãy bấm Quét dữ liệu ở mục 1)",
+                    "Bình luận": "✅ Đã thêm" if already_cmt else "⏳ Chưa có",
+                }
+            )
+
+        if bf_rows:
+            st.dataframe(bf_rows, use_container_width=True, hide_index=True)
+        else:
+            st.success("Tất cả các video trong khoảng STT này đều đã được bổ sung bình luận.")
+
+        valid_bf = [(idx, rec, lnk) for idx, rec, lnk in bf_targets if lnk]
+        if st.button(
+            f"🤖 TẠO BÌNH LUẬN GEMINI KHÁC NHAU & THÊM CHO {len(valid_bf)} VIDEO ĐÃ CHỌN",
+            type="primary",
+            use_container_width=True,
+            disabled=(len(valid_bf) == 0),
+            key="sd_backfill_btn",
+        ):
+            ok_tok, resolved_bf_tok, msg_tok = _resolve_page_token(target_page_id.strip(), target_page_token.strip())
+            if not ok_tok:
+                st.error(f"Dừng lại — Token/Page ID chưa hợp lệ: {msg_tok}")
+                st.stop()
+
+            bf_gem_key = _resolve_gemini_api_key(vault) or str(st.session_state.get("sd_gemini_key_override") or "").strip()
+            bf_prog = st.progress(0.0)
+            bf_log_box = st.empty()
+            bf_logs = []
+            bf_recent: list[str] = []
+            batch_to_queue: list[dict] = []
+            posted_now_cnt = 0
+
+            for pos_i, (idx, rec, lnk) in enumerate(valid_bf, 1):
+                vid_id = str(rec["video_id"]).strip()
+                pid_item = str(rec.get("page_id") or target_page_id).strip()
+                is_live, live_post_id, fb_desc = _fetch_reel_info_and_live(vid_id, resolved_bf_tok)
+                cap_use = titles_map.get(idx) or fb_desc or f"Sản phẩm Shopee STT {idx}"
+
+                cmt_body, ai_src = _generate_unique_ai_comment(cap_use, lnk, cmt_template, bf_gem_key, bf_recent)
+                bf_recent.append(cmt_body)
+                first_line = cmt_body.splitlines()[0]
+
+                if is_live:
+                    ok_now, msg_now = _post_comment_now(vid_id, live_post_id, resolved_bf_tok, cmt_body)
+                    if ok_now:
+                        posted_now_cnt += 1
+                        bf_logs.append(f"✅ **STT {idx}** (Đã lên sóng → {msg_now}) | [{ai_src}]: *{first_line}*")
+                    else:
+                        batch_to_queue.append(
+                            {
+                                "video_id": vid_id,
+                                "page_id": pid_item,
+                                "access_token": resolved_bf_tok,
+                                "title": f"STT {idx} - {cap_use[:45]}",
+                                "comment_with_link": cmt_body,
+                            }
+                        )
+                        bf_logs.append(f"⏳ **STT {idx}** (Chuyển hàng đợi 24/7) | [{ai_src}]: *{first_line}*")
+                else:
+                    batch_to_queue.append(
+                        {
+                            "video_id": vid_id,
+                            "page_id": pid_item,
+                            "access_token": resolved_bf_tok,
+                            "title": f"STT {idx} - {cap_use[:45]}",
+                            "comment_with_link": cmt_body,
+                        }
+                    )
+                    bf_logs.append(f"⏰ **STT {idx}** (Hẹn lịch → đã xếp hàng đợi 24/7) | [{ai_src}]: *{first_line}*")
+
+                rec["aff_link"] = lnk
+                rec["comment_queued"] = True
+                rec["comment_text"] = cmt_body
+                history_map[str(idx)] = rec
+
+                bf_log_box.markdown("\n\n".join(bf_logs))
+                bf_prog.progress(pos_i / len(valid_bf))
+                if bf_gem_key and pos_i < len(valid_bf):
+                    time.sleep(0.5)
+
+            gh_msg = "Không cần xếp thêm hàng đợi."
+            if batch_to_queue:
+                ok_bq, gh_msg = _enqueue_247_comments_batch(batch_to_queue, vault)
+                if not ok_bq:
+                    st.warning(f"Lưu ý đồng bộ GitHub hàng đợi: {gh_msg}")
+
+            _save_and_sync_history(history_map, vault)
+            st.session_state["sd_history_map"] = history_map
+            st.success(
+                f"🎉 Hoàn tất bổ sung cho **{len(valid_bf)}** video: bắn ngay **{posted_now_cnt}** video đã lên sóng "
+                f"& xếp hàng đợi 24/7 **{len(batch_to_queue)}** video đang hẹn lịch ({gh_msg})."
+            )
