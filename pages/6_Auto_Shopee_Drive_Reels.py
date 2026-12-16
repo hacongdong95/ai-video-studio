@@ -619,7 +619,7 @@ def _verify_fb_page(page_id: str, token: str) -> tuple[bool, str]:
         return False, f"Lỗi kết nối Facebook: {e}"
 
 
-def _upload_scheduled_reel(mp4_path: Path, page_id: str, token: str, description: str, sched_unix: int) -> tuple[bool, str, str]:
+def _upload_scheduled_reel(mp4_path: Path, page_id: str, token: str, description: str, sched_unix: int, video_state: str = "SCHEDULED") -> tuple[bool, str, str]:
     tok = _sanitize_token(token)
     r_start = requests.post(
         f"{GRAPH_BASE}/{page_id}/video_reels",
@@ -645,18 +645,16 @@ def _upload_scheduled_reel(mp4_path: Path, page_id: str, token: str, description
     if r_up.status_code != 200:
         return False, video_id, f"Upload MP4 lỗi ({r_up.status_code}): {r_up.text[:220]}"
 
-    r_fin = requests.post(
-        f"{GRAPH_BASE}/{page_id}/video_reels",
-        data={
-            "upload_phase": "finish",
-            "video_id": video_id,
-            "video_state": "SCHEDULED",
-            "scheduled_publish_time": int(sched_unix),
-            "description": description,
-            "access_token": tok,
-        },
-        timeout=45,
-    )
+    fin_payload = {
+        "upload_phase": "finish",
+        "video_id": video_id,
+        "video_state": video_state,
+        "description": description,
+        "access_token": tok,
+    }
+    if video_state == "SCHEDULED":
+        fin_payload["scheduled_publish_time"] = int(sched_unix)
+    r_fin = requests.post(f"{GRAPH_BASE}/{page_id}/video_reels", data=fin_payload, timeout=45)
     if r_fin.status_code != 200:
         return False, video_id, f"Finish/Schedule lỗi ({r_fin.status_code}): {r_fin.text[:220]}"
     return True, video_id, "Đã lên lịch Reels thành công!"
@@ -880,11 +878,25 @@ with col_sc:
     max_gap_h = h2.number_input("Giãn cách tối đa (giờ)", min_value=0.5, max_value=24.0, value=3.0, step=0.5, key="sd_max_h")
     skip_night = st.checkbox("🌙 Tự động né giờ đêm (chỉ đăng 07:00 – 22:30)", value=True, key="sd_skip_night")
 
+p_col1, p_col2 = st.columns([1.4, 1.6])
+publish_mode = p_col1.selectbox(
+    "📤 Chế độ đẩy lên Fanpage",
+    options=["DRAFT", "SCHEDULED"],
+    format_func=lambda x: "📝 Lưu Bản nháp (DRAFT) — Để gắn giỏ hàng Shopee góc trái trên FB" if x == "DRAFT" else "⏰ Hẹn lịch tự động 2–3h (SCHEDULED)",
+    key="sd_publish_mode",
+    help="Meta API không hỗ trợ tự gắn thẻ sản phẩm Shopee góc trái. Chọn DRAFT để đẩy sẵn video có watermark + tiêu đề vào Bản nháp rồi gắn thẻ sản phẩm trên FB/Meta Business Suite trong 5 giây.",
+)
+enable_auto_cmt = p_col2.checkbox(
+    "💬 Tự động bình luận kèm Link Shopee AFF (tắt nếu chỉ gắn thẻ sản phẩm góc trái)",
+    value=False,
+    key="sd_enable_auto_cmt",
+)
 cmt_template = st.text_area(
-    "💬 Mẫu bình luận tự động gắn Link Shopee Affiliate (dùng {link} làm vị trí chèn link)",
+    "💬 Mẫu bình luận tự động (chỉ dùng khi bật ô bình luận ở trên — {link} là vị trí chèn link)",
     value="🛒 Link mua sản phẩm chính hãng ưu đãi tại đây nha cả nhà:\n{link}",
-    height=75,
+    height=70,
     key="sd_cmt_tpl",
+    disabled=(not enable_auto_cmt),
 )
 
 # 3. CHỌN DANH SÁCH SẢN PHẨM & XEM TRƯỚC LỊCH ĐĂNG
@@ -1006,7 +1018,7 @@ else:
                     continue
 
                 ok_up, vid_id, msg_up = _upload_scheduled_reel(
-                    wm_mp4, target_page_id.strip(), target_page_token.strip(), caption, int(dt_vn.timestamp())
+                    wm_mp4, target_page_id.strip(), target_page_token.strip(), caption, int(dt_vn.timestamp()), video_state=publish_mode
                 )
                 if not ok_up:
                     logs[-1] = f"❌ **STT {idx}**: {msg_up}"
@@ -1014,21 +1026,24 @@ else:
                     prog.progress(step_i / total)
                     continue
 
-                cmt_status = "Không có link AFF"
-                if aff_link:
+                cmt_status = "Đã tắt (gắn thẻ sản phẩm góc trái)"
+                if enable_auto_cmt and aff_link:
                     cmt_body = cmt_template.replace("{link}", aff_link).strip()
                     ok_gh, msg_gh = _enqueue_247_comment(
                         vid_id, target_page_id.strip(), target_page_token.strip(), f"STT {idx} - {caption[:50]}", cmt_body, vault
                     )
                     cmt_status = "✅ Hàng đợi 24/7 GitHub Actions" if ok_gh else f"⚠️ Lưu local ({msg_gh})"
 
-                history_map[str(idx)] = {
+                rec_item = {
                     "video_id": vid_id,
-                    "scheduled_vn": dt_vn.strftime("%d/%m/%Y %H:%M"),
-                    "scheduled_unix": int(dt_vn.timestamp()),
+                    "mode": publish_mode,
+                    "scheduled_vn": dt_vn.strftime("%d/%m/%Y %H:%M") if publish_mode == "SCHEDULED" else "Bản nháp (DRAFT)",
                     "page_id": target_page_id.strip(),
                     "aff_link": aff_link,
                 }
+                if publish_mode == "SCHEDULED":
+                    rec_item["scheduled_unix"] = int(dt_vn.timestamp())
+                history_map[str(idx)] = rec_item
                 _save_and_sync_history(history_map, vault)
                 st.session_state["sd_history_map"] = history_map
                 done_count += 1
@@ -1045,4 +1060,13 @@ else:
         # Tự tính lại mốc tiếp theo ngay sau khi chạy xong đợt
         st.session_state["sd_cursor_info"] = _compute_resume_cursor(history_map, None, min_gap_h, max_gap_h, skip_night)
         st.session_state["sd_apply_cursor_to_widgets"] = True
-        st.success(f"🎉 Hoàn tất! Đã lên lịch thành công **{done_count}/{len(runnable_indices)}** video và đã lưu mốc lịch mới nhất lên GitHub.")
+        st.success(f"🎉 Hoàn tất! Đã đẩy thành công **{done_count}/{len(runnable_indices)}** video ({publish_mode}) và đã lưu mốc STT lên GitHub.")
+        copy_lines = []
+        for list_pos in runnable_indices:
+            idx = selected_items[list_pos]
+            if str(idx) in history_map:
+                dt_lbl = sched_times[list_pos].strftime("%d/%m %H:%M")
+                copy_lines.append(f"STT {idx} (Gợi ý giờ: {dt_lbl}) | {aff_map.get(idx, '')}")
+        if copy_lines:
+            st.info("📋 Bảng Link Shopee AFF & khung giờ gợi ý 2–3h để bạn copy dán gắn giỏ hàng góc trái trên Facebook / Meta Business Suite:")
+            st.code("\n".join(copy_lines), language="text")
