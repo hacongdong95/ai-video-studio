@@ -358,15 +358,24 @@ def _resolve_gemini_api_key(vault: dict) -> str:
         if v:
             return v
     try:
+        from studio_all_in_one.admin_config import get_secret as _adm_get_secret
+        for k in ("GEMINI_API_KEY", "GOOGLE_API_KEY"):
+            v = str(_adm_get_secret(k) or "").strip()
+            if v:
+                return v
+    except Exception:
+        pass
+    try:
         for k in ("GEMINI_API_KEY", "GOOGLE_API_KEY"):
             if k in st.secrets and str(st.secrets[k]).strip():
                 return str(st.secrets[k]).strip()
     except Exception:
         pass
-    for sec_toml in (ROOT / ".streamlit" / "secrets.toml", Path(".streamlit/secrets.toml")):
-        if sec_toml.exists():
+    for fp in (ROOT / ".streamlit" / "secrets.toml", Path(".streamlit/secrets.toml"), ROOT / ".env", Path(".env")):
+        if fp.exists():
             try:
-                m = re.search(r'GEMINI_API_KEY\s*=\s*["\']([^"\']+)["\']', sec_toml.read_text(encoding="utf-8", errors="ignore"))
+                raw = fp.read_text(encoding="utf-8", errors="ignore")
+                m = re.search(r'(?:GEMINI_API_KEY|GOOGLE_API_KEY)\s*=\s*["\']?([A-Za-z0-9_\-]{20,})["\']?', raw)
                 if m:
                     return m.group(1).strip()
             except Exception:
@@ -374,23 +383,18 @@ def _resolve_gemini_api_key(vault: dict) -> str:
     return ""
 
 
-def _list_gemini_models(api_key: str) -> list[str]:
-    cache_key = f"sd_gem_models_{api_key[:10]}"
+def _list_gemini_models(api_key: str) -> tuple[list[str], str]:
+    cache_key = f"sd_gem_models_v2_{api_key[:10]}"
     if st.session_state.get(cache_key):
-        return st.session_state[cache_key]
-    preferred = [
-        "gemini-2.5-flash",
-        "gemini-2.0-flash",
-        "gemini-2.0-flash-001",
-        "gemini-1.5-flash",
-        "gemini-2.5-pro",
-    ]
+        return st.session_state[cache_key], ""
+
     discovered = []
+    disc_err = ""
     try:
         r = requests.get(
             "https://generativelanguage.googleapis.com/v1beta/models",
             params={"key": api_key},
-            timeout=12,
+            timeout=15,
         )
         if r.status_code == 200:
             for m in (r.json() or {}).get("models") or []:
@@ -398,19 +402,55 @@ def _list_gemini_models(api_key: str) -> list[str]:
                     continue
                 short_name = str(m.get("name") or "").split("/")[-1].strip()
                 low = short_name.lower()
-                if any(x in low for x in ("embedding", "aqa", "imagen", "veo", "tts", "gemma")):
+                if any(x in low for x in ("embedding", "aqa", "imagen", "veo", "tts", "gemma", "audio", "robotics", "computer", "image")):
                     continue
                 if "flash" in low or "pro" in low:
                     discovered.append(short_name)
-    except Exception:
-        pass
+        else:
+            disc_err = f"ListModels HTTP {r.status_code}: {r.text[:100]}"
+    except Exception as e:
+        disc_err = f"ListModels err: {e}"
+
+    # Ưu tiên model nhẹ/nhanh và có mặt trong danh sách thực tế trước
+    def _rank(name: str) -> tuple[int, str]:
+        low = name.lower()
+        if "2.5-flash-lite" in low:
+            return (0, name)
+        if "2.5-flash" in low and "preview" not in low:
+            return (1, name)
+        if "2.0-flash-lite" in low:
+            return (2, name)
+        if "2.0-flash" in low:
+            return (3, name)
+        if "flash" in low:
+            return (4, name)
+        return (5, name)
+
+    discovered = sorted(set(discovered), key=_rank)
+    fallback_models = ["gemini-2.5-flash-lite", "gemini-2.5-flash", "gemini-2.0-flash"]
     ordered = []
-    for c in preferred + discovered:
+    for c in discovered + fallback_models:
         if c and c not in ordered:
             ordered.append(c)
     res = ordered[:6]
-    st.session_state[cache_key] = res
-    return res
+    if discovered:
+        st.session_state[cache_key] = res
+    return res, disc_err
+
+
+def _extract_visible_gemini_text(jd: dict) -> str:
+    cands = jd.get("candidates") or []
+    if not cands:
+        return ""
+    parts = ((cands[0].get("content") or {}).get("parts") or [])
+    visible = []
+    for pt in parts:
+        if pt.get("thought") is True:
+            continue
+        t = str(pt.get("text") or "").strip()
+        if t:
+            visible.append(t)
+    return " ".join(visible).strip()
 
 
 def _generate_unique_ai_comment(
@@ -423,6 +463,7 @@ def _generate_unique_ai_comment(
     clean_link = str(aff_link or "").strip()
     clean_cap = re.sub(r"#\S+", "", str(caption or "")).strip()[:220]
     used_intros = {c.splitlines()[0].strip() for c in recent_comments if c.strip()}
+    last_err = "Thiếu GEMINI_API_KEY"
 
     if api_key:
         style = random.choice(_GEMINI_STYLES)
@@ -438,34 +479,55 @@ def _generate_unique_ai_comment(
         if avoid_txt:
             prompt += f"- Tuyệt đối đổi mới câu mở đầu, từ ngữ và emoji, KHÔNG lặp lại các câu đã dùng gần đây:\n{avoid_txt}\n"
 
-        for model in _list_gemini_models(api_key):
-            try:
-                r = requests.post(
-                    f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
-                    params={"key": api_key},
-                    json={
-                        "contents": [{"parts": [{"text": prompt}]}],
-                        "generationConfig": {"temperature": 1.0, "maxOutputTokens": 160},
-                    },
-                    timeout=20,
-                )
-                if r.status_code != 200:
-                    continue
-                jd = r.json() or {}
-                parts = (((jd.get("candidates") or [{}])[0].get("content") or {}).get("parts") or [])
-                ai_txt = "".join(str(pt.get("text") or "") for pt in parts).strip()
-                ai_txt = re.sub(r"https?://\S+", "", ai_txt)
-                ai_txt = ai_txt.replace("{link}", "").strip().strip('"').strip("'").replace("**", "").strip()
-                if len(ai_txt) >= 12:
-                    final_cmt = f"{ai_txt}\n{clean_link}" if clean_link else ai_txt
-                    return final_cmt, f"Gemini ({model})"
-            except Exception:
-                continue
+        models, disc_err = _list_gemini_models(api_key)
+        last_err = disc_err or "Không gọi được model"
+
+        for model in models:
+            for attempt in range(2):
+                try:
+                    gen_cfg = {"temperature": 1.0, "maxOutputTokens": 1024}
+                    r = requests.post(
+                        f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
+                        params={"key": api_key},
+                        json={
+                            "contents": [{"parts": [{"text": prompt}]}],
+                            "generationConfig": gen_cfg,
+                        },
+                        timeout=25,
+                    )
+                    if r.status_code == 429:
+                        last_err = f"{model}: HTTP 429 (quá tốc độ/hết hạn mức)"
+                        if attempt == 0:
+                            time.sleep(2.5)
+                            continue
+                        break
+                    if r.status_code != 200:
+                        try:
+                            emsg = ((r.json() or {}).get("error") or {}).get("message") or r.text[:90]
+                        except Exception:
+                            emsg = r.text[:90]
+                        last_err = f"{model}: HTTP {r.status_code} ({str(emsg)[:85]})"
+                        break
+
+                    jd = r.json() or {}
+                    ai_txt = _extract_visible_gemini_text(jd)
+                    ai_txt = re.sub(r"https?://\S+", "", ai_txt)
+                    ai_txt = ai_txt.replace("{link}", "").strip().strip('"').strip("'").replace("**", "").strip()
+                    ai_txt = re.sub(r"\s+", " ", ai_txt).strip()
+                    if len(ai_txt) >= 12:
+                        final_cmt = f"{ai_txt}\n{clean_link}" if clean_link else ai_txt
+                        return final_cmt, f"Gemini ({model})"
+                    fin_r = ((jd.get("candidates") or [{}])[0]).get("finishReason") or "EMPTY"
+                    last_err = f"{model}: trả về quá ngắn ({fin_r})"
+                    break
+                except Exception as e:
+                    last_err = f"{model}: {str(e)[:75]}"
+                    break
 
     candidates = [x for x in _FALLBACK_CMT_INTROS if x not in used_intros] or list(_FALLBACK_CMT_INTROS)
     chosen = random.choice(candidates)
     final_cmt = f"{chosen}\n{clean_link}" if clean_link else chosen
-    return final_cmt, "Mẫu xoay vòng (chưa gọi được Gemini)"
+    return final_cmt, f"Mẫu xoay vòng — {last_err}"
 
 
 def _enqueue_247_comments_batch(items: list[dict], vault: dict) -> tuple[bool, str]:
@@ -1232,15 +1294,28 @@ use_gemini_cmt = p_col2.checkbox(
 )
 gemini_api_key_ready = _resolve_gemini_api_key(vault)
 if enable_auto_cmt and use_gemini_cmt:
+    g_c1, g_c2 = st.columns([2.4, 1.0])
     if gemini_api_key_ready:
-        st.caption("✅ **Gemini AI sẵn sàng** — mỗi video sẽ tự sinh 1 câu bình luận tiếng Việt khác nhau theo sản phẩm + gắn chuẩn link Shopee AFF ở dòng cuối.")
+        g_c1.caption(f"✅ Đã nạp **Gemini API Key** (`{gemini_api_key_ready[:6]}...{gemini_api_key_ready[-4:]}`).")
     else:
-        gemini_api_key_ready = st.text_input(
-            "🔑 Nhập Gemini API Key (hoặc lưu sẵn ở tab Admin Cấu Hình)",
+        gemini_api_key_ready = g_c1.text_input(
+            "🔑 Nhập Gemini API Key (hoặc lưu ở Admin Cấu Hình)",
             value="",
             type="password",
             key="sd_gemini_key_override",
         ).strip()
+    if g_c2.button("🧪 Test gọi Gemini AI", use_container_width=True, key="sd_btn_test_gemini"):
+        sample_cmt, sample_src = _generate_unique_ai_comment(
+            "Máy hút bụi giường nệm mini lực hút mạnh",
+            "https://s.shopee.vn/test",
+            "",
+            gemini_api_key_ready,
+            [],
+        )
+        if sample_src.startswith("Gemini"):
+            st.success(f"✅ Gọi thành công **{sample_src}**: {sample_cmt.splitlines()[0]}")
+        else:
+            st.error(f"❌ Chưa gọi được Gemini: {sample_src}")
 cmt_template = st.text_area(
     "💬 Mẫu bình luận dự phòng (dùng khi tắt Gemini AI — {link} là vị trí chèn link)",
     value="🛒 Link mua sản phẩm chính hãng ưu đãi tại đây nha cả nhà:\n{link}",
@@ -1451,7 +1526,7 @@ with st.expander("🧩 4. Bổ sung bình luận Gemini AI cho các video ĐÃ L
         bf1, bf2, bf3 = st.columns([1, 1, 2])
         bf_from = bf1.number_input("Bổ sung từ STT", min_value=1, max_value=9999, value=min(hist_nums), key="sd_bf_from")
         bf_to = bf2.number_input("Đến STT", min_value=1, max_value=9999, value=min(max(hist_nums), min(hist_nums) + 14), key="sd_bf_to")
-        bf_only_missing = bf3.checkbox("🚫 Chỉ chọn video CHƯA có bình luận", value=True, key="sd_bf_only_missing")
+        bf_only_missing = bf3.checkbox("🚫 Chỉ chọn video chưa có bình luận (bỏ tích để viết lại bằng Gemini AI cho các bài đã dùng mẫu xoay vòng)", value=True, key="sd_bf_only_missing")
 
         bf_targets = []
         bf_rows = []
@@ -1546,7 +1621,7 @@ with st.expander("🧩 4. Bổ sung bình luận Gemini AI cho các video ĐÃ L
                 bf_log_box.markdown("\n\n".join(bf_logs))
                 bf_prog.progress(pos_i / len(valid_bf))
                 if bf_gem_key and pos_i < len(valid_bf):
-                    time.sleep(0.5)
+                    time.sleep(1.2)
 
             gh_msg = "Không cần xếp thêm hàng đợi."
             if batch_to_queue:
