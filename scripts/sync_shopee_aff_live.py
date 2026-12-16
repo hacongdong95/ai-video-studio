@@ -37,7 +37,7 @@ def _load_vault() -> dict:
 def _load_local_cfg() -> dict:
     if LOCAL_CFG.exists():
         try:
-            return json.loads(LOCAL_CFG.read_text(encoding="utf-8"))
+            return json.loads(LOCAL_CFG.read_text(encoding="utf-8-sig"))
         except Exception:
             pass
     return {}
@@ -100,6 +100,8 @@ def main():
 
     print("=== DONG BO TU DONG LINK AFF SHOPEE ===")
     print(f"File nguon : {SOURCE_TXT}")
+    if webapp_url.endswith("/dev"):
+        print("[CANH BAO] Ban dang dan link duoi /dev (Thu nghiem)! Hay Trien khai moi -> Ung dung web -> Bat ky ai de lay link duoi /exec.")
     print(f"Google Docs: {'DA KET NOI' if webapp_url else 'CHUA DAN GAS_WEBAPP_URL'}")
     print("Dang theo doi thay doi moi 5 giay... (Bam Ctrl+C de dung)\n")
 

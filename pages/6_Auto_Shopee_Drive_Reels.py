@@ -605,29 +605,62 @@ def _apply_random_watermark(
 
 
 # ==================== FACEBOOK REELS UPLOAD ====================
-def _verify_fb_page(page_id: str, token: str) -> tuple[bool, str]:
+def _resolve_page_token(page_id: str, token: str) -> tuple[bool, str, str]:
+    pid = str(page_id or "").strip()
     tok = _sanitize_token(token)
-    if not page_id or not tok:
-        return False, "Thiếu Page ID hoặc Page Access Token."
+    if not pid or not tok:
+        return False, "", "Thiếu Page ID hoặc Page Access Token."
     try:
-        r = requests.get(f"{GRAPH_BASE}/{page_id}", params={"fields": "id,name", "access_token": tok}, timeout=15)
-        if r.status_code == 200:
-            jd = r.json() or {}
-            return True, f"Kết nối thành công: {jd.get('name')} (ID: {jd.get('id')})"
-        return False, f"FB API {r.status_code}: {r.text[:220]}"
+        r_me = requests.get(f"{GRAPH_BASE}/me", params={"fields": "id,name", "access_token": tok}, timeout=15)
+        if r_me.status_code != 200:
+            return False, tok, f"Token không hợp lệ hoặc đã hết hạn ({r_me.status_code}): {r_me.text[:180]}"
+        me = r_me.json() or {}
+        me_id = str(me.get("id") or "").strip()
+        me_name = str(me.get("name") or "Không rõ").strip()
+
+        if me_id == pid:
+            return True, tok, f"✅ Đúng Page Access Token của **{me_name}** (ID: `{me_id}`)."
+
+        # Nếu là User Token quản lý Page đích -> tự động trích xuất Page Access Token của đúng Page đích
+        r_acc = requests.get(
+            f"{GRAPH_BASE}/me/accounts",
+            params={"fields": "id,name,access_token", "limit": 100, "access_token": tok},
+            timeout=15,
+        )
+        if r_acc.status_code == 200:
+            for pg in (r_acc.json() or {}).get("data") or []:
+                if str(pg.get("id") or "").strip() == pid and pg.get("access_token"):
+                    pg_tok = _sanitize_token(pg["access_token"])
+                    pg_name = pg.get("name") or pid
+                    return True, pg_tok, f"✅ Đã tự đổi từ User Token ({me_name}) sang đúng Page Token của **{pg_name}** (ID: `{pid}`)!"
+
+        return (
+            False,
+            tok,
+            f"❌ SAI TOKEN! Token hiện tại thuộc về '{me_name}' (ID: {me_id}), KHÔNG PHẢI Page Access Token của Page {pid}. "
+            f"Hãy vào Graph API Explorer chọn đúng Page {pid} và cấp đủ quyền pages_manage_posts + publish_video.",
+        )
     except Exception as e:
-        return False, f"Lỗi kết nối Facebook: {e}"
+        return False, tok, f"Lỗi kiểm tra Token Facebook: {e}"
+
+
+def _verify_fb_page(page_id: str, token: str) -> tuple[bool, str]:
+    ok, _, msg = _resolve_page_token(page_id, token)
+    return ok, msg
 
 
 def _upload_scheduled_reel(mp4_path: Path, page_id: str, token: str, description: str, sched_unix: int, video_state: str = "SCHEDULED") -> tuple[bool, str, str]:
-    tok = _sanitize_token(token)
+    ok_t, tok, msg_t = _resolve_page_token(page_id, token)
+    if not ok_t:
+        return False, "", msg_t
     r_start = requests.post(
         f"{GRAPH_BASE}/{page_id}/video_reels",
         data={"upload_phase": "start", "access_token": tok},
         timeout=30,
     )
     if r_start.status_code != 200:
-        return False, "", f"Start lỗi ({r_start.status_code}): {r_start.text[:220]}"
+        hint = " (Token đang thiếu quyền pages_manage_posts hoặc publish_video cho Page này — hãy tích đủ quyền rồi tạo lại Token)" if "200" in r_start.text else ""
+        return False, "", f"Start lỗi ({r_start.status_code}): {r_start.text[:220]}{hint}"
     jd_start = r_start.json() or {}
     video_id = str(jd_start.get("video_id") or "").strip()
     upload_url = str(jd_start.get("upload_url") or f"https://rupload.facebook.com/video-upload/v21.0/{video_id}").strip()
