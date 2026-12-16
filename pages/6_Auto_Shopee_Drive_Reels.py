@@ -559,6 +559,19 @@ def _make_watermark_png(text: str, video_w: int, opacity_pct: int, scale_pct: fl
     img.save(out_png, "PNG")
 
 
+def _extract_ffmpeg_error(stderr: str) -> str:
+    lines = []
+    for ln in (stderr or "").splitlines():
+        s = ln.strip()
+        if not s:
+            continue
+        if s.startswith(("[libx264", "[aac", "frame=", "size=", "Press [q]", "Metadata:", "encoder", "Duration:", "Stream #", "Input #", "Output #", "Stream mapping:")):
+            continue
+        lines.append(s)
+    tail = " | ".join(lines[-5:]) if lines else (stderr or "")[-350:]
+    return tail[-400:]
+
+
 def _apply_random_watermark(
     input_mp4: Path,
     output_mp4: Path,
@@ -583,21 +596,44 @@ def _apply_random_watermark(
             fx = f"W*0.06+(W*0.88-w)*(0.5+0.5*sin(floor(t/{step}+{s1})*12.9898+{s2}))"
             fy = f"H*0.12+(H*0.72-h)*(0.5+0.5*cos(floor(t/{step}+{s3})*78.233+{s4}))"
 
-        cmd = [
-            ffmpeg_exe, "-y",
-            "-i", str(input_mp4),
-            "-i", str(wm_png),
-            "-filter_complex", f"[0:v][1:v]overlay=x='{fx}':y='{fy}':format=auto[vout]",
-            "-map", "[vout]", "-map", "0:a?",
-            "-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-pix_fmt", "yuv420p",
-            "-c:a", "aac", "-b:a", "128k",
-            "-map_metadata", "-1", "-movflags", "+faststart",
-            str(output_mp4),
+        f_complex = (
+            f"[0:v]scale=trunc(iw/2)*2:trunc(ih/2)*2,setsar=1[base];"
+            f"[base][1:v]overlay=x='{fx}':y='{fy}':format=auto,format=yuv420p[vout]"
+        )
+
+        # Thử 3 cấu hình audio từ chuẩn -> copy -> tắt audio lỗi nếu file Shopee hỏng track âm thanh
+        audio_variants = [
+            ["-map", "0:a?", "-c:a", "aac", "-ar", "44100", "-ac", "2", "-b:a", "128k"],
+            ["-map", "0:a?", "-c:a", "copy"],
+            ["-an"],
         ]
-        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=300)
-        if proc.returncode != 0 or not output_mp4.exists() or output_mp4.stat().st_size < 10_000:
-            return False, f"FFmpeg lỗi đóng watermark: {(proc.stderr or '')[-350:]}"
-        return True, "OK"
+        last_err = ""
+        for a_args in audio_variants:
+            output_mp4.unlink(missing_ok=True)
+            cmd = [
+                ffmpeg_exe, "-y",
+                "-fflags", "+genpts+discardcorrupt",
+                "-err_detect", "ignore_err",
+                "-i", str(input_mp4),
+                "-i", str(wm_png),
+                "-filter_complex", f_complex,
+                "-map", "[vout]",
+                *a_args,
+                "-c:v", "libx264",
+                "-preset", "ultrafast",
+                "-crf", "24",
+                "-threads", "2",
+                "-pix_fmt", "yuv420p",
+                "-max_muxing_queue_size", "4096",
+                "-map_metadata", "-1",
+                str(output_mp4),
+            ]
+            proc = subprocess.run(cmd, capture_output=True, text=True, timeout=300)
+            if proc.returncode == 0 and output_mp4.exists() and output_mp4.stat().st_size >= 10_000:
+                return True, "OK"
+            last_err = _extract_ffmpeg_error(proc.stderr)
+
+        return False, f"FFmpeg lỗi đóng watermark: {last_err}"
     except Exception as e:
         return False, f"Lỗi đóng watermark: {e}"
     finally:
