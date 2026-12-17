@@ -119,38 +119,67 @@ def _github_read_file(rel_path: str, vault: dict) -> tuple[bool, str]:
     return False, ""
 
 
+_GH_SHA_CACHE: dict[str, str] = {}
+
 def _github_upsert_file(rel_path: str, content_str: str, commit_msg: str, vault: dict) -> tuple[bool, str]:
     tok = str(vault.get("GITHUB_PRESET_TOKEN") or "").strip()
     repo = str(vault.get("GITHUB_PRESET_REPO") or "").strip()
     branch = str(vault.get("GITHUB_PRESET_BRANCH") or "main").strip() or "main"
     if not tok or not repo:
-        return False, "Chưa cấu hình GITHUB_PRESET_TOKEN / GITHUB_PRESET_REPO trong Admin Cấu Hình."
+        return False, "Ch?a c?u h?nh GITHUB_PRESET_TOKEN / GITHUB_PRESET_REPO trong Admin C?u H?nh."
 
     api_url = f"https://api.github.com/repos/{repo}/contents/{rel_path}"
-    headers = {"Authorization": f"Bearer {tok}", "Accept": "application/vnd.github+json"}
-    sha = None
-    try:
-        r_get = requests.get(api_url, headers=headers, params={"ref": branch}, timeout=15)
-        if r_get.status_code == 200:
-            sha = (r_get.json() or {}).get("sha")
-    except Exception:
-        pass
-
-    payload = {
-        "message": commit_msg,
-        "content": base64.b64encode(content_str.encode("utf-8")).decode("ascii"),
-        "branch": branch,
+    headers = {
+        "Authorization": f"Bearer {tok}",
+        "Accept": "application/vnd.github+json",
+        "Cache-Control": "no-cache",
     }
-    if sha:
-        payload["sha"] = sha
+    cache_key = f"{repo}:{branch}:{rel_path}"
+    encoded_b64 = base64.b64encode(content_str.encode("utf-8")).decode("ascii")
 
-    try:
-        r_put = requests.put(api_url, headers=headers, json=payload, timeout=20)
-        if r_put.status_code in (200, 201):
-            return True, "Đã đồng bộ lên GitHub."
-        return False, f"GitHub API {r_put.status_code}: {r_put.text[:160]}"
-    except Exception as e:
-        return False, f"Lỗi mạng GitHub: {e}"
+    last_err = ""
+    for attempt in range(4):
+        sha = _GH_SHA_CACHE.get(cache_key) if attempt == 0 else None
+        if not sha:
+            try:
+                r_get = requests.get(
+                    api_url,
+                    headers=headers,
+                    params={"ref": branch, "_t": f"{time.time():.6f}"},
+                    timeout=15,
+                )
+                if r_get.status_code == 200:
+                    sha = (r_get.json() or {}).get("sha")
+            except Exception:
+                pass
+
+        payload = {
+            "message": commit_msg,
+            "content": encoded_b64,
+            "branch": branch,
+        }
+        if sha:
+            payload["sha"] = sha
+
+        try:
+            r_put = requests.put(api_url, headers=headers, json=payload, timeout=20)
+            if r_put.status_code in (200, 201):
+                new_sha = ((r_put.json() or {}).get("content") or {}).get("sha")
+                if new_sha:
+                    _GH_SHA_CACHE[cache_key] = new_sha
+                return True, "?? ??ng b? l?n GitHub."
+            last_err = f"GitHub API {r_put.status_code}: {r_put.text[:160]}"
+            if r_put.status_code == 409:
+                _GH_SHA_CACHE.pop(cache_key, None)
+                time.sleep(0.8 * (attempt + 1))
+                continue
+            return False, last_err
+        except Exception as e:
+            last_err = f"L?i m?ng GitHub: {e}"
+            time.sleep(0.8)
+
+    return False, last_err
+
 
 
 def _load_merged_history(vault: dict) -> dict:
