@@ -2326,37 +2326,81 @@ if _c_bgm and Path(str(_c_bgm)).exists():
         if _bn in locals(): locals()[_bn] = str(_c_bgm)
 _render_detail_fb_jobs_fragment()
 
-# --- DANH SACH BAN NHAP DANG CHO TU DONG BINH LUAN KHI BAM DANG ---
+# --- DANH SACH BAN NHAP DANG CHO TU DONG BINH LUAN (TOI UU CHONG LAG & CHONG SPAM FB) ---
 pending_drafts = load_pending_draft_comments()
 if pending_drafts:
-    with st.expander(f"⏳ Đang theo dõi {len(pending_drafts)} Bản nháp chờ bạn bấm Đăng (Tự động bình luận Link + Ảnh ngay khi lên sóng)", expanded=True):
-        st.caption(
-            "Hệ thống tự kiểm tra mỗi 90 giây (và ngay khi mở trang). Ngay khi bạn gắn thẻ Affiliate & bấm **Đăng** (hoặc đến giờ hẹn lịch) "
-            "trên Facebook / Meta Business Suite, bình luận kèm Link + Ảnh sẽ tự động nhảy vào bài."
+    with st.expander(f"⏳ Hàng chờ bình luận tự động ({len(pending_drafts)} bản nháp — GitHub Actions 24/7 tự rải mỗi 5 phút)", expanded=False):
+        st.info(
+            "🛡️ **Cơ chế chống chặn spam Facebook:** Không nên bắn ồ ạt toàn bộ bình luận cùng lúc. "
+            "Hệ thống 24/7 đã tự kiểm tra mỗi 5 phút; nút bên dưới chỉ bắn tối đa vài bài đã lên sóng kèm giãn cách an toàn 18 giây."
         )
-        for p_vid, p_item in list(pending_drafts.items()):
-            pc1, pc2 = st.columns([3.2, 1.2])
-            pc1.markdown(
-                f"🎬 **{p_item.get('title') or p_vid}** — Video ID: `{p_vid}`  \n"
-                f""
-                f"💬 _{p_item.get('comment_with_link', '')}_ {'(+ 🖼️ Ảnh)' if p_item.get('comment_image_local') else ''}"
-            )
-            if pc2.button("💬 Vừa đăng xong? Bắn CMT ngay", key=f"flush_cmt_{p_vid}", use_container_width=True):
-                res_logs = check_and_flush_published_drafts(target_video_id=p_vid)
-                for rl in res_logs:
-                    (st.success if rl.startswith("✅") else st.warning)(rl)
-                st.rerun()
+        _pd_items = list(pending_drafts.items())
+        st.dataframe(
+            [
+                {
+                    "Video ID": str(_k),
+                    "Tiêu đề": str((_v or {}).get("title") or _k)[:60],
+                    "Có Link": "✅" if "http" in str((_v or {}).get("comment_with_link") or "") else "—",
+                    "Có Ảnh": "🖼️" if (_v or {}).get("comment_image_local") else "—",
+                    "Tạo lúc": str((_v or {}).get("created_at") or ""),
+                }
+                for _k, _v in reversed(_pd_items[-40:])
+            ],
+            use_container_width=True,
+            hide_index=True,
+        )
+        _sc1, _sc2, _sc3 = st.columns([1.0, 1.3, 1.5])
+        _safe_max = int(_sc1.selectbox("Tối đa bài/lần bấm", [1, 2, 3], index=1, key="fb7_safe_flush_max"))
+        _pick_one = _sc2.selectbox(
+            "Hoặc chọn đúng 1 video",
+            ["(Tự dò bài vừa công khai)"] + [f"{_k} — {str((_v or {}).get('title') or '')[:32]}" for _k, _v in reversed(_pd_items[-40:])],
+            key="fb7_safe_flush_pick",
+        )
+        if _sc3.button("🛡️ Quét & Bắn CMT an toàn (Giãn cách 18s)", key="fb7_safe_flush_btn", use_container_width=True):
+            _target_vids = [x[0] for x in reversed(_pd_items)] if _pick_one.startswith("(") else [_pick_one.split(" — ", 1)[0].strip()]
+            _posted = 0
+            _logs_all = []
+            with st.spinner("Đang kiểm tra video đã lên sóng & bắn bình luận giãn cách an toàn..."):
+                for _vid in _target_vids:
+                    if _posted >= _safe_max:
+                        break
+                    _rl = check_and_flush_published_drafts(target_video_id=_vid)
+                    if not _rl:
+                        continue
+                    _logs_all.extend(_rl)
+                    _joined = " ".join(_rl).lower()
+                    if any(w in _joined for w in ("spam", "giới hạn", "http 400", "368", "rate limit")):
+                        st.error("⛔ Facebook báo giới hạn tần suất — đã dừng ngay để bảo vệ Page!")
+                        break
+                    if any(x.startswith("✅") for x in _rl):
+                        _posted += 1
+                        if _posted < _safe_max:
+                            time.sleep(18)
+            if not _logs_all:
+                st.info("Chưa có bản nháp nào chuyển sang trạng thái công khai (hoặc đã chờ lịch trên Facebook).")
+            else:
+                for _msg in _logs_all:
+                    (st.success if _msg.startswith("✅") else st.warning)(_msg)
 
-# --- NHAT KY CAC BAI REELS DA DANG ---
+# --- NHAT KY CAC BAI REELS DA DANG (BANG NHE CHONG LAG) ---
 hist = load_post_history()
 if hist:
-    with st.expander("📜 Nhật ký Facebook Reels đã đăng tự động", expanded=False):
-        for item in hist[:15]:
-            st.markdown(
-                f"- `{item.get('time')}` | **{item.get('title')}** (`{item.get('folder_tag')}`) "
-                f"→ [Xem Reels]({item.get('reel_url')}) | Link gắn: `{item.get('product_url') or 'Không'}` ({item.get('comment_note', '')})"
-            )
-
+    with st.expander(f"📜 Nhật ký Facebook Reels đã đăng ({len(hist)} bài — xem 20 bài gần nhất)", expanded=False):
+        st.dataframe(
+            [
+                {
+                    "Thời gian": str(item.get("time") or ""),
+                    "Tiêu đề": str(item.get("title") or "")[:55],
+                    "Thư mục": str(item.get("folder_tag") or ""),
+                    "Link Reels": str(item.get("reel_url") or ""),
+                    "Ghi chú CMT": str(item.get("comment_note") or ""),
+                }
+                for item in hist[:20]
+            ],
+            use_container_width=True,
+            hide_index=True,
+            column_config={"Link Reels": st.column_config.LinkColumn("Xem Reels")},
+        )
 
 
 def _slice_bgm_clip_for_preview(audio_path: Path, start_sec: float, end_sec: float) -> Path:

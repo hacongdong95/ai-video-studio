@@ -9,6 +9,7 @@ from studio_all_in_one.gdrive_batch_engine import (
     list_folder_videos,
     load_batch_state,
     preflight_check_drive,
+    render_batch_preview_png,
     request_stop_batch,
     start_batch_worker,
 )
@@ -59,10 +60,10 @@ def _render_live_status_block() -> None:
 
 
 def render_gdrive_batch_page() -> None:
-    st.title("📂 Xử lý Hàng loạt Video Drive (Auto Sub • Watermark • Logo)")
+    st.title("📂 Drive Video Batch (Auto Sub • Logo & Watermark chạy viền)")
     st.caption(
-        "Tab chuyên biệt siêu nhẹ — chỉ nạp đúng luồng xử lý Google Drive → tự tạo phụ đề, đóng Watermark nhảy vị trí, "
-        "gắn Logo Sudo → lưu ngược sang thư mục Đích **giữ nguyên cấu trúc tên gốc (`1.mp4`, `2.mp4`...)**."
+        "Tab chuyên biệt siêu nhẹ — đọc video đánh số từ Google Drive Nguồn → tự tạo Sub, cho **cả Logo lẫn Watermark chạy xung quanh viền** "
+        "→ lưu ngược sang thư mục Đích **giữ nguyên cấu trúc tên gốc (`1.mp4`, `2.mp4`...)**."
     )
 
     with st.sidebar:
@@ -78,31 +79,12 @@ def render_gdrive_batch_page() -> None:
         if is_batch_running():
             st.success("🔄 Đang có tiến trình chạy ngầm")
 
-    # 1. Cau hinh nguon - dich
+    # 1. THU MUC GOOGLE DRIVE NGUON & DICH
     with st.container(border=True):
         st.subheader("1️⃣ Chọn thư mục Google Drive Nguồn & Đích")
         c1, c2 = st.columns(2)
         src_url = c1.text_input("Thư mục Drive NGUỒN (Video sẵn)", value=DEFAULT_SRC_URL, key="gdb_src_url")
         dst_url = c2.text_input("Thư mục Drive ĐÍCH (Lưu kết quả giữ nguyên STT)", value=DEFAULT_DST_URL, key="gdb_dst_url")
-
-        m_col, w_col, l_col = st.columns([1.4, 1.1, 0.9])
-        mode_lbl = m_col.selectbox(
-            "Chế độ xử lý",
-            [
-                "⚡ Hậu kỳ nhanh (Giữ hình/tiếng gốc + Auto Sub Gemini + Watermark + Logo)",
-                "🎬 Full Auto Remix (Cắt cảnh + Sub + Remix tự động)",
-            ],
-            key="gdb_mode_sel",
-        )
-        mode_val = "full_remix" if "Full Auto Remix" in mode_lbl else "fast_postfx"
-        wm_txt = w_col.text_input("Chữ Watermark nhảy chống reup", value="GiaDinhSuDo", key="gdb_wm_txt")
-        logo_scale = int(l_col.slider("Cỡ Logo Sudo (%)", min_value=6, max_value=22, value=12, key="gdb_logo_scale"))
-
-        o1, o2, o3, o4 = st.columns(4)
-        en_sub = o1.checkbox("Tự tạo Phụ đề (Gemini ASR)", value=True, key="gdb_en_sub")
-        en_wm = o2.checkbox("Đóng Watermark nhảy góc", value=True, key="gdb_en_wm")
-        en_logo = o3.checkbox("Gắn Logo tròn Sudo", value=True, key="gdb_en_logo")
-        overwrite_chk = o4.checkbox("Ghi đè nếu Đích đã có", value=False, key="gdb_overwrite")
 
         b1, b2 = st.columns([1, 1.5])
         if b1.button("🧪 Kiểm tra kết nối & Quyền ghi Drive", key="gdb_preflight_btn", use_container_width=True):
@@ -131,12 +113,88 @@ def render_gdrive_batch_page() -> None:
         for w in pf.get("warnings") or []:
             st.warning(f"⚠️ {w}")
 
-    # 2. Bang doi chieu & khoi chay lo
+    # 2. TUY CHINH WATERMARK + LOGO CHAY VIEN & XEM TRUOC 9:16
+    with st.container(border=True):
+        st.subheader("2️⃣ Tùy chỉnh Sub • Watermark • Logo chạy viền & Xem trước 9:16")
+        col_cfg, col_prev = st.columns([1.65, 1.0])
+
+        with col_cfg:
+            mode_lbl = st.selectbox(
+                "Chế độ xử lý video",
+                [
+                    "⚡ Hậu kỳ nhanh (Giữ hình/tiếng gốc + Auto Sub Gemini + Logo & Watermark chạy viền)",
+                    "🎬 Full Auto Remix (Cắt cảnh + Sub + Remix tự động)",
+                ],
+                key="gdb_mode_sel",
+            )
+            mode_val = "full_remix" if "Full Auto Remix" in mode_lbl else "fast_postfx"
+
+            t1, t2, t3, t4 = st.columns(4)
+            en_sub = t1.checkbox("Auto Sub (Gemini)", value=True, key="gdb_en_sub")
+            en_wm = t2.checkbox("Watermark chữ", value=True, key="gdb_en_wm")
+            en_logo = t3.checkbox("Ảnh Logo", value=True, key="gdb_en_logo")
+            overwrite_chk = t4.checkbox("Ghi đè Đích", value=False, key="gdb_overwrite")
+
+            st.markdown("**Quỹ đạo chạy xung quanh viền (dùng chung cho cả Logo & Watermark)**")
+            orb1, orb2, orb3 = st.columns([1.1, 1.0, 1.1])
+            orbit_speed = int(orb1.slider("Tốc độ chạy viền (px/s)", 25, 240, 95, step=5, key="gdb_orbit_speed"))
+            orbit_margin = int(orb2.slider("Cách lề viền (px)", 8, 70, 24, step=2, key="gdb_orbit_margin"))
+            logo_mode_lbl = orb3.selectbox("Chuyển động Logo", ["Chạy xung quanh viền", "Cố định góc dưới phải"], key="gdb_logo_mode")
+            logo_mode = "fixed_br" if "Cố định" in logo_mode_lbl else "orbit"
+
+            st.markdown("**Chỉnh sửa Watermark chữ**")
+            w1, w2, w3 = st.columns([1.5, 0.7, 0.8])
+            wm_txt = w1.text_input("Nội dung Watermark", value="GiaDinhSuDo", key="gdb_wm_txt")
+            wm_color = w2.color_picker("Màu chữ", value="#FFFFFF", key="gdb_wm_color")
+            wm_stroke = int(w3.slider("Viền chữ", 0, 4, 2, key="gdb_wm_stroke"))
+
+            w4, w5, w6 = st.columns(3)
+            wm_font_size = int(w4.slider("Cỡ chữ WM", 14, 64, 28, step=1, key="gdb_wm_fs"))
+            wm_opacity = int(w5.slider("Độ mờ WM (%)", 10, 100, 65, step=5, key="gdb_wm_op"))
+            wm_angle = int(w6.slider("Góc nghiêng (°)", -30, 30, 0, step=2, key="gdb_wm_ang"))
+
+            st.markdown("**Chỉnh sửa Ảnh Logo**")
+            l1, l2, l3 = st.columns([1.1, 1.1, 0.9])
+            logo_scale = int(l1.slider("Cỡ Logo (% chiều rộng)", 5, 32, 13, step=1, key="gdb_logo_scale"))
+            logo_opacity = int(l2.slider("Độ mờ Logo (%)", 15, 100, 88, step=5, key="gdb_logo_op"))
+            logo_circular = l3.checkbox("Bo tròn Logo", value=True, key="gdb_logo_circ")
+
+            up_logo = st.file_uploader("Tải Logo riêng (để trống = dùng Logo Sudo mặc định)", type=["png", "jpg", "jpeg", "webp"], key="gdb_up_logo")
+            logo_bytes = up_logo.getvalue() if up_logo is not None else None
+
+        preview_opts = {
+            "mode": mode_val,
+            "enable_sub": en_sub,
+            "enable_wm": en_wm,
+            "watermark_text": wm_txt,
+            "wm_font_size": wm_font_size,
+            "wm_color": wm_color,
+            "wm_stroke": wm_stroke,
+            "wm_opacity_pct": wm_opacity,
+            "wm_angle": wm_angle,
+            "enable_logo": en_logo,
+            "logo_bytes": logo_bytes,
+            "logo_scale_pct": logo_scale,
+            "logo_opacity_pct": logo_opacity,
+            "logo_circular": logo_circular,
+            "logo_mode": logo_mode,
+            "orbit_margin": orbit_margin,
+            "orbit_speed": orbit_speed,
+            "overwrite_existing": overwrite_chk,
+        }
+
+        with col_prev:
+            st.markdown("**👁️ Xem trước tỷ lệ 9:16**")
+            pv_t = float(st.slider("⏱️ Kéo xem vị trí chạy viền (giây)", 0.0, 20.0, 2.5, step=0.5, key="gdb_pv_t"))
+            pv_bytes = render_batch_preview_png(preview_opts, t_preview=pv_t)
+            st.image(pv_bytes, caption="Đường xanh: quỹ đạo chạy viền • Khung trắng: vùng nút Reels", width=290)
+
+    # 3. BANG DOI CHIEU & KHOI CHAY LO
     src_items = st.session_state.get("gdb_src_list") or []
     dst_map = st.session_state.get("gdb_dst_map") or {}
     if src_items:
         with st.container(border=True):
-            st.subheader("2️⃣ Bảng đối chiếu Nguồn ↔ Đích & Chọn lô chạy")
+            st.subheader("3️⃣ Bảng đối chiếu Nguồn ↔ Đích & Chọn lô chạy")
             stts = [x["stt"] for x in src_items if x.get("stt") is not None]
             min_s = min(stts) if stts else 1
             max_s = max(stts) if stts else len(src_items)
@@ -169,20 +227,10 @@ def render_gdrive_batch_page() -> None:
             running = is_batch_running()
             if len(todo) > 0 and not running:
                 if st.button(f"🚀 CHẠY NGẦM {len(todo)} VIDEO → LƯU SANG DRIVE ĐÍCH", key="gdb_start_btn", type="primary", use_container_width=True):
-                    opts = {
-                        "mode": mode_val,
-                        "enable_sub": en_sub,
-                        "enable_wm": en_wm,
-                        "watermark_text": wm_txt,
-                        "enable_logo": en_logo,
-                        "logo_scale_pct": logo_scale,
-                        "overwrite_existing": overwrite_chk,
-                    }
-                    if start_batch_worker(todo, dst_url, opts):
-                        st.success("Đã khởi chạy luồng nền! Bạn có thể chuyển sang tab khác bình thường, tiến độ sẽ tự cập nhật bên dưới.")
+                    if start_batch_worker(todo, dst_url, preview_opts):
+                        st.success("Đã khởi chạy luồng nền! Bạn có thể chuyển tab khác bình thường, tiến độ sẽ tự cập nhật bên dưới.")
                         st.rerun()
 
-    # 3. Tien do live (tu lam moi 3s khi dang chay)
     if hasattr(st, "fragment"):
         @st.fragment(run_every=3 if is_batch_running() else None)
         def _live_frag():
