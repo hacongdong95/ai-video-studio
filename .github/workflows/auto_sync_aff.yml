@@ -1,0 +1,39 @@
+﻿name: Auto Sync Shopee AFF Links
+on:
+  schedule:
+    - cron: "*/10 * * * *"
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  sync-aff:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install requests
+      - name: Pull Google Docs AFF and commit if changed
+        run: |
+          python -c '
+          import re, requests
+          from pathlib import Path
+          url = "https://docs.google.com/document/d/10W1lVDPBHoMvTOZfQ3G1y8uiLjJ6WzXcgs3gDvlrJzU/export?format=txt"
+          r = requests.get(url, timeout=20)
+          r.raise_for_status()
+          raw = r.content.decode("utf-8-sig", errors="ignore")
+          p = Path("presets/shopee_aff_links_live.txt")
+          old_txt = p.read_text(encoding="utf-8", errors="ignore") if p.exists() else ""
+          if len(raw.strip()) > 20 and raw.strip() != old_txt.strip():
+              p.write_text(raw.strip() + "\n", encoding="utf-8")
+          '
+      - name: Commit & Push if updated
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add presets/shopee_aff_links_live.txt
+          if ! git diff --cached --quiet; then
+            git commit -m "Auto-sync AFF from Google Docs [skip ci]"
+            git push
+          fi
