@@ -1074,6 +1074,9 @@ def _upload_scheduled_reel(mp4_path: Path, page_id: str, token: str, description
     if not video_id:
         return False, "", f"Không nhận được video_id: {jd_start}"
 
+    mp4_path = Path(mp4_path)
+    if not mp4_path.exists() or mp4_path.stat().st_size == 0:
+        return False, "", f"Kh?ng t?m th?y ho?c file r?ng: {mp4_path.name}"
     file_size = mp4_path.stat().st_size
     with open(mp4_path, "rb") as fh:
         r_up = requests.post(
