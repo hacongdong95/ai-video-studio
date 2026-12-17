@@ -2558,3 +2558,10 @@ except Exception:
 st.caption("⚡ Video mới xuất sẽ tự động đồng bộ ngầm lên Google Drive — xem lại video thành quả & quản lý Drive tại **Tab 5 (Admin Cấu Hình)**.")
 # === TAB7_BG_GDRIVE_TRIGGER_END ===
 
+# === GDRIVE_BATCH_PRO_V2 ===
+try:
+    from studio_all_in_one.gdrive_batch_ui import render_gdrive_batch_panel as _render_gdb_v2
+    _render_gdb_v2()
+except Exception as _gdb_err:
+    st.warning(f"Chưa nạp được mục Xử lý hàng loạt Google Drive: {_gdb_err}")
+# === END_GDRIVE_BATCH_PRO_V2 ===
