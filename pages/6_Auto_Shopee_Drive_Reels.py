@@ -1233,9 +1233,7 @@ with st.expander("⚙️ 1. Cấu hình Fanpage đích & 3 link Google Drive", e
     )
     gdrive_api_key = v_src_col2.text_input(
         "🔑 Google Drive API Key (để đọc đủ 300+ video)",
-        value=saved_cfg.get("gdrive_api_key") or vault.get("GOOGLE_DRIVE_API_KEY",
-        "GEMINI_API_KEY",
-        "GOOGLE_API_KEY", ""),
+        value=saved_cfg.get("gdrive_api_key") or vault.get("GOOGLE_DRIVE_API_KEY", ""),
         type="password",
         key="sd_gdrive_api_key",
         help="Tạo miễn phí tại Google Cloud Console -> APIs & Services -> Google Drive API -> Credentials -> API key.",
