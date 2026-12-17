@@ -13,7 +13,7 @@ import threading
 import time
 from datetime import datetime, timezone, timedelta
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 import requests
 
@@ -51,9 +51,7 @@ def extract_folder_id(url_or_id: str) -> str:
 def parse_stt_from_name(name: str) -> Optional[int]:
     stem = Path(str(name or "").strip()).stem.strip()
     m = re.match(r"^(\d+)(?:[\s._\-].*)?$", stem)
-    if m:
-        return int(m.group(1))
-    return None
+    return int(m.group(1)) if m else None
 
 
 def sort_video_items(items: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
@@ -82,8 +80,7 @@ def is_valid_mp4(path: Path) -> bool:
     if not path.exists():
         return False
     try:
-        sz = path.stat().st_size
-        if sz < 16_384:
+        if path.stat().st_size < 16_384:
             return False
         with path.open("rb") as fh:
             head = fh.read(512)
@@ -92,7 +89,6 @@ def is_valid_mp4(path: Path) -> bool:
             return False
         if b"ftyp" in head[:64]:
             return True
-        # Cho phep container hop le khac (mkv/mov/webm) neu khong phai text/html
         return b"\x00" in head[:64]
     except Exception:
         return False
@@ -108,11 +104,7 @@ def probe_video_info(ff_exe: str, video_path: Path) -> Dict[str, Any]:
                 ffprobe = str(cand)
         if ffprobe:
             r = subprocess.run(
-                [
-                    ffprobe, "-v", "error",
-                    "-show_entries", "format=duration:stream=codec_type,width,height",
-                    "-of", "json", str(video_path),
-                ],
+                [ffprobe, "-v", "error", "-show_entries", "format=duration:stream=codec_type,width,height", "-of", "json", str(video_path)],
                 capture_output=True, text=True, timeout=15,
             )
             if r.returncode == 0 and r.stdout.strip():
@@ -130,7 +122,6 @@ def probe_video_info(ff_exe: str, video_path: Path) -> Dict[str, Any]:
                 return info
     except Exception:
         pass
-    # Fallback doc duration bang ffmpeg -i
     try:
         r2 = subprocess.run([ff_exe, "-hide_banner", "-i", str(video_path)], capture_output=True, text=True, timeout=15)
         err = r2.stderr or ""
@@ -143,15 +134,9 @@ def probe_video_info(ff_exe: str, video_path: Path) -> Dict[str, Any]:
     return info
 
 
-# ==============================================================================
-# SECRETS & GOOGLE DRIVE OAUTH CLIENT
-# ==============================================================================
 def _load_vault_secrets() -> Dict[str, Any]:
     out: Dict[str, Any] = {}
-    for fp in (
-        ROOT_DIR / "presets" / "BACKUP_CONFIG_DO_NOT_DELETE.dat",
-        ROOT_DIR / "presets" / "runtime_secrets.dat",
-    ):
+    for fp in (ROOT_DIR / "presets" / "BACKUP_CONFIG_DO_NOT_DELETE.dat", ROOT_DIR / "presets" / "runtime_secrets.dat"):
         if not fp.exists():
             continue
         try:
@@ -188,7 +173,6 @@ def get_gemini_key() -> str:
 
 
 def get_drive_service() -> Tuple[Any, str]:
-    """Lay Google Drive service uu tien OAuth User Credentials (dung dung luong Google One Pro)."""
     try:
         from studio_all_in_one import gdrive_sync as _gds
         if hasattr(_gds, "_build_service"):
@@ -206,7 +190,6 @@ def get_drive_service() -> Tuple[Any, str]:
 
 
 def preflight_check_drive(src_folder: str, dst_folder: str) -> Dict[str, Any]:
-    """Kiem tra toan dien quyen doc nguon, quyen ghi dich, OAuth Pro & FFmpeg truoc khi chay lo."""
     res: Dict[str, Any] = {
         "ok": False,
         "auth_mode": "none",
@@ -224,7 +207,6 @@ def preflight_check_drive(src_folder: str, dst_folder: str) -> Dict[str, Any]:
     res["ffmpeg_ok"] = bool(ff and (Path(ff).exists() or shutil.which(ff)))
     if not res["ffmpeg_ok"]:
         res["errors"].append("Không tìm thấy FFmpeg trên hệ thống.")
-
     if not res["src_id"]:
         res["errors"].append("Link/ID thư mục Drive NGUỒN không hợp lệ.")
     if not res["dst_id"]:
@@ -233,21 +215,14 @@ def preflight_check_drive(src_folder: str, dst_folder: str) -> Dict[str, Any]:
     svc, auth_mode = get_drive_service()
     res["auth_mode"] = auth_mode
     if svc is None:
-        res["errors"].append(
-            "Chưa kết nối được Google Drive OAuth trong gdrive_sync.py / secrets.toml (không thể upload ngược lên Drive ĐÍCH)."
-        )
+        res["errors"].append("Chưa kết nối được Google Drive OAuth trong gdrive_sync.py / secrets.toml.")
         return res
-
     if auth_mode == "service_account":
-        res["warnings"].append(
-            "Đang dùng Service Account (có thể gặp lỗi 403 storageQuotaExceeded khi upload vào Drive cá nhân). Nên dùng OAuth User Refresh Token."
-        )
+        res["warnings"].append("Đang dùng Service Account (có thể gặp lỗi 403 storageQuotaExceeded trên Drive cá nhân). Nên dùng OAuth User.")
 
     try:
         if res["src_id"]:
-            m_src = svc.files().get(
-                fileId=res["src_id"], fields="id,name,mimeType", supportsAllDrives=True
-            ).execute()
+            m_src = svc.files().get(fileId=res["src_id"], fields="id,name", supportsAllDrives=True).execute()
             res["src_name"] = str(m_src.get("name") or "")
     except Exception as e:
         res["errors"].append(f"Không đọc được thư mục NGUỒN: {str(e)[:140]}")
@@ -255,9 +230,7 @@ def preflight_check_drive(src_folder: str, dst_folder: str) -> Dict[str, Any]:
     try:
         if res["dst_id"]:
             m_dst = svc.files().get(
-                fileId=res["dst_id"],
-                fields="id,name,mimeType,capabilities(canAddChildren)",
-                supportsAllDrives=True,
+                fileId=res["dst_id"], fields="id,name,capabilities(canAddChildren)", supportsAllDrives=True
             ).execute()
             res["dst_name"] = str(m_dst.get("name") or "")
             can_add = bool((m_dst.get("capabilities") or {}).get("canAddChildren", True))
@@ -284,31 +257,26 @@ def list_folder_videos(folder_url_or_id: str, svc: Any = None) -> List[Dict[str,
         while True:
             q = f"'{fid}' in parents and trashed = false and (mimeType contains 'video/' or name contains '.mp4' or name contains '.mov')"
             resp = svc.files().list(
-                q=q,
-                pageSize=200,
-                pageToken=page_token,
-                fields="nextPageToken, files(id, name, size, mimeType, webViewLink, modifiedTime)",
-                supportsAllDrives=True,
-                includeItemsFromAllDrives=True,
+                q=q, pageSize=200, pageToken=page_token,
+                fields="nextPageToken, files(id, name, size, mimeType, webViewLink)",
+                supportsAllDrives=True, includeItemsFromAllDrives=True,
             ).execute()
             for f in resp.get("files") or []:
                 name = str(f.get("name") or "").strip()
-                if not name:
-                    continue
-                out.append({
-                    "id": str(f.get("id") or ""),
-                    "name": name,
-                    "stt": parse_stt_from_name(name),
-                    "size_bytes": int(f.get("size") or 0),
-                    "size_mb": round(int(f.get("size") or 0) / (1024 * 1024), 2),
-                    "view_url": f.get("webViewLink") or f"https://drive.google.com/file/d/{f.get('id')}/view",
-                })
+                if name:
+                    out.append({
+                        "id": str(f.get("id") or ""),
+                        "name": name,
+                        "stt": parse_stt_from_name(name),
+                        "size_bytes": int(f.get("size") or 0),
+                        "size_mb": round(int(f.get("size") or 0) / (1024 * 1024), 2),
+                        "view_url": f.get("webViewLink") or f"https://drive.google.com/file/d/{f.get('id')}/view",
+                    })
             page_token = resp.get("nextPageToken")
             if not page_token:
                 break
         return sort_video_items(out)
 
-    # Fallback read-only bang API Key cho folder cong khai
     api_key = str(_load_vault_secrets().get("GOOGLE_DRIVE_API_KEY") or "").strip()
     if api_key:
         page_token = ""
@@ -347,12 +315,10 @@ def download_drive_video(file_id: str, dest_path: Path, svc: Any = None, retries
     dest_path.parent.mkdir(parents=True, exist_ok=True)
     if svc is None:
         svc, _ = get_drive_service()
-
     last_err = ""
     for attempt in range(1, retries + 1):
         if dest_path.exists():
             dest_path.unlink(missing_ok=True)
-        # 1. Uu tien tai qua Google Drive API (khong bi trang canh bao virus scan)
         if svc is not None:
             try:
                 from googleapiclient.http import MediaIoBaseDownload
@@ -364,10 +330,9 @@ def download_drive_video(file_id: str, dest_path: Path, svc: Any = None, retries
                         _, done = dl.next_chunk()
                 if is_valid_mp4(dest_path):
                     return True, "OK"
-                last_err = "File tải về từ Drive API không hợp lệ (không phải MP4)."
+                last_err = "File tải từ Drive API không hợp lệ."
             except Exception as e:
                 last_err = f"Drive API download lỗi: {str(e)[:120]}"
-        # 2. Fallback cong khai
         try:
             url = f"https://drive.usercontent.google.com/download?id={file_id}&export=download&confirm=t"
             with requests.get(url, stream=True, timeout=90) as r:
@@ -378,7 +343,7 @@ def download_drive_video(file_id: str, dest_path: Path, svc: Any = None, retries
                                 fh.write(chunk)
             if is_valid_mp4(dest_path):
                 return True, "OK"
-            last_err = "File tải công khai không hợp lệ (có thể bị giới hạn quyền hoặc HTML)."
+            last_err = "File tải công khai không hợp lệ (có thể là trang HTML)."
         except Exception as e:
             last_err = f"HTTP download lỗi: {str(e)[:120]}"
         time.sleep(1.5 * attempt)
@@ -404,12 +369,8 @@ def upload_drive_video_idempotent(
     overwrite: bool = False,
     retries: int = 3,
 ) -> Tuple[bool, str, str]:
-    """
-    Tra ve (ok, action, message_or_url) voi action in {'uploaded', 'updated', 'skipped', 'error'}.
-    Dam bao khong bao gio tao file trung ten trong folder dich.
-    """
     if not is_valid_mp4(local_path):
-        return False, "error", "File MP4 đầu ra không hợp lệ hoặc bị rỗng trước khi upload."
+        return False, "error", "File MP4 đầu ra không hợp lệ trước khi upload."
     if svc is None:
         svc, _ = get_drive_service()
     if svc is None:
@@ -428,24 +389,15 @@ def upload_drive_video_idempotent(
             try:
                 if existing_id and overwrite:
                     up = svc.files().update(
-                        fileId=existing_id,
-                        media_body=media,
-                        fields="id, name, webViewLink",
-                        supportsAllDrives=True,
+                        fileId=existing_id, media_body=media, fields="id, name, webViewLink", supportsAllDrives=True
                     ).execute()
-                    url = up.get("webViewLink") or f"https://drive.google.com/file/d/{up.get('id')}/view"
-                    return True, "updated", url
-                else:
-                    up = svc.files().create(
-                        body={"name": filename, "parents": [fid]},
-                        media_body=media,
-                        fields="id, name, webViewLink",
-                        supportsAllDrives=True,
-                    ).execute()
-                    url = up.get("webViewLink") or f"https://drive.google.com/file/d/{up.get('id')}/view"
-                    return True, "uploaded", url
+                    return True, "updated", up.get("webViewLink") or f"https://drive.google.com/file/d/{up.get('id')}/view"
+                up = svc.files().create(
+                    body={"name": filename, "parents": [fid]},
+                    media_body=media, fields="id, name, webViewLink", supportsAllDrives=True,
+                ).execute()
+                return True, "uploaded", up.get("webViewLink") or f"https://drive.google.com/file/d/{up.get('id')}/view"
             finally:
-                # Dong file stream tranh WinError 32 tren Windows
                 try:
                     if hasattr(media, "_fd") and media._fd:
                         media._fd.close()
@@ -454,14 +406,11 @@ def upload_drive_video_idempotent(
         except Exception as e:
             last_err = str(e)[:180]
             if "storageQuotaExceeded" in last_err:
-                return False, "error", "Lỗi 403 storageQuotaExceeded: Cần chuyển [gdrive] sang OAuth User Refresh Token của Gmail Pro."
+                return False, "error", "Lỗi 403 storageQuotaExceeded: Cần dùng OAuth User Refresh Token của Gmail Pro."
             time.sleep(2.0 * attempt)
     return False, "error", f"Upload thất bại sau {retries} lần thử: {last_err}"
 
 
-# ==============================================================================
-# SUBTITLE (GEMINI AUDIO -> SRT) + PILLOW WATERMARK + SUDO LOGO
-# ==============================================================================
 def fmt_srt_time(sec: float) -> str:
     sec = max(0.0, float(sec))
     h = int(sec // 3600)
@@ -485,7 +434,6 @@ def write_srt_segments(segments: List[Dict[str, Any]], max_dur: float, srt_path:
         en_t = min(max(max_dur, st_t + 0.6), float(seg.get("end", st_t + 2.0)))
         if en_t <= st_t + 0.15:
             en_t = min(max_dur, st_t + 1.4)
-        # Ngat dong gon cho khung doc 9:16 (toi da ~34 ky tu/dong)
         words = txt.split()
         if len(txt) > 34 and len(words) >= 4:
             mid = len(words) // 2
@@ -524,7 +472,6 @@ def _discover_gemini_models(gem_key: str) -> List[str]:
 
 
 def generate_auto_srt_gemini(in_mp4: Path, srt_out: Path, total_dur: float, gem_key: str) -> Tuple[bool, str]:
-    """Tach am thanh nhe 16kHz MP3 -> gui Gemini ASR sinh phu de tieng Viet khop thoi gian."""
     if not gem_key:
         return False, "Thiếu GEMINI_API_KEY"
     ff = get_ffmpeg_exe()
@@ -535,7 +482,7 @@ def generate_auto_srt_gemini(in_mp4: Path, srt_out: Path, total_dur: float, gem_
             capture_output=True, text=True, timeout=45,
         )
         if r_aud.returncode != 0 or not tmp_mp3.exists() or tmp_mp3.stat().st_size < 1000:
-            return False, "Video không có âm thanh lời thoại"
+            return False, "Video không có lời thoại"
 
         aud_b64 = base64.b64encode(tmp_mp3.read_bytes()).decode("ascii")
         prompt = (
@@ -546,19 +493,13 @@ def generate_auto_srt_gemini(in_mp4: Path, srt_out: Path, total_dur: float, gem_
             "3. Nếu chỉ có nhạc nền, KHÔNG có lời nói, trả về [].\n"
             "4. Không giải thích, không markdown thừa."
         )
-        models = _discover_gemini_models(gem_key)
-        for model in models:
+        for model in _discover_gemini_models(gem_key):
             try:
                 r = requests.post(
                     f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
                     params={"key": gem_key},
                     json={
-                        "contents": [{
-                            "parts": [
-                                {"text": prompt},
-                                {"inline_data": {"mime_type": "audio/mp3", "data": aud_b64}},
-                            ]
-                        }],
+                        "contents": [{"parts": [{"text": prompt}, {"inline_data": {"mime_type": "audio/mp3", "data": aud_b64}}]}],
                         "generationConfig": {"temperature": 0.2, "maxOutputTokens": 2048},
                     },
                     timeout=60,
@@ -584,7 +525,7 @@ def generate_auto_srt_gemini(in_mp4: Path, srt_out: Path, total_dur: float, gem_
 
 
 def _find_vietnamese_font() -> Optional[str]:
-    candidates = [
+    for c in (
         str(ROOT_DIR / "fonts" / "BeVietnamPro-Bold.ttf"),
         str(ROOT_DIR / "studio_all_in_one" / "fonts" / "DejaVuSans-Bold.ttf"),
         r"C:\Windows\Fonts\arialbd.ttf",
@@ -592,15 +533,13 @@ def _find_vietnamese_font() -> Optional[str]:
         "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
         "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf",
         "/usr/share/fonts/truetype/noto/NotoSans-Bold.ttf",
-    ]
-    for c in candidates:
+    ):
         if Path(c).exists():
             return c
     return None
 
 
 def render_watermark_png(text: str, out_png: Path, font_size: int = 34, opacity: float = 0.55) -> bool:
-    """Ve Watermark tieng Viet sac net co bong do bang Pillow -> khong bao gio loi dau tren moi OS."""
     clean = str(text or "").strip()
     if not clean:
         return False
@@ -613,8 +552,7 @@ def render_watermark_png(text: str, out_png: Path, font_size: int = 34, opacity:
         font = ImageFont.load_default()
 
     dummy = Image.new("RGBA", (10, 10), (0, 0, 0, 0))
-    d0 = ImageDraw.Draw(dummy)
-    bbox = d0.textbbox((0, 0), clean, font=font)
+    bbox = ImageDraw.Draw(dummy).textbbox((0, 0), clean, font=font)
     tw, th = max(20, bbox[2] - bbox[0]), max(16, bbox[3] - bbox[1])
     pad = 14
     img = Image.new("RGBA", (tw + pad * 2, th + pad * 2), (0, 0, 0, 0))
@@ -628,14 +566,10 @@ def render_watermark_png(text: str, out_png: Path, font_size: int = 34, opacity:
 
 
 def _prepare_circular_sudo_logo(out_png: Path) -> bool:
-    logo_src = None
-    for cand in (
-        ROOT_DIR / "studio_all_in_one" / "brand_logo_sudo_clean.png",
-        ROOT_DIR / "studio_all_in_one" / "brand_logo_sudo.png",
-    ):
-        if cand.exists() and cand.stat().st_size > 200:
-            logo_src = cand
-            break
+    logo_src = next(
+        (c for c in (ROOT_DIR / "studio_all_in_one" / "brand_logo_sudo_clean.png", ROOT_DIR / "studio_all_in_one" / "brand_logo_sudo.png") if c.exists() and c.stat().st_size > 200),
+        None,
+    )
     if logo_src is None:
         return False
     try:
@@ -658,22 +592,11 @@ def _prepare_circular_sudo_logo(out_png: Path) -> bool:
         return True
 
 
-def process_single_video(
-    in_mp4: Path,
-    out_mp4: Path,
-    options: Dict[str, Any],
-    work_dir: Path,
-) -> Tuple[bool, str]:
-    """
-    Xu ly 1 video theo 2 che do:
-    - mode == 'fast_postfx': Giu nguyen hinh & tieng goc + Gemini Auto Sub (.srt) + Watermark PNG nhay vi tri + Logo Sudo
-    - mode == 'full_remix': Goi truc tiep pipeline remix_videos_auto cua Tab Auto_Facebook_Reels
-    """
+def process_single_video(in_mp4: Path, out_mp4: Path, options: Dict[str, Any], work_dir: Path) -> Tuple[bool, str]:
     mode = str(options.get("mode") or "fast_postfx")
     ff = get_ffmpeg_exe()
     info = probe_video_info(ff, in_mp4)
 
-    # --- CHE DO 2: FULL AUTO REMIX (tai su dung toan bo engine cua Tab Auto_Facebook_Reels) ---
     if mode == "full_remix":
         try:
             from studio_all_in_one.video_remix_aio import remix_videos_auto
@@ -684,8 +607,7 @@ def process_single_video(
                 srt_tmp = work_dir / "remix_asr.srt"
                 ok_s, _ = generate_auto_srt_gemini(in_mp4, srt_tmp, info["duration"], gem_key)
                 if ok_s and srt_tmp.exists():
-                    raw_srt = srt_tmp.read_text(encoding="utf-8", errors="ignore")
-                    for blk in raw_srt.split("\n\n"):
+                    for blk in srt_tmp.read_text(encoding="utf-8", errors="ignore").split("\n\n"):
                         lns = [x.strip() for x in blk.splitlines() if x.strip()]
                         if len(lns) >= 3:
                             subs_list.append(" ".join(lns[2:]))
@@ -698,11 +620,9 @@ def process_single_video(
                 burn_sub=bool(options.get("enable_sub", True) and bool(subs_list)),
                 enable_tts=bool(remix_cfg.get("enable_tts", False)),
                 voice_label=str(remix_cfg.get("voice_label") or "🇻🇳 Hoài My – Nữ miền Nam (Tự nhiên)"),
-                sub_cfg=remix_cfg.get("sub_cfg"),
-                wm_cfg=remix_cfg.get("wm_cfg"),
-                bgm_volume=float(remix_cfg.get("bgm_volume", 0.0)),
-                out_size=tuple(remix_cfg.get("out_size", (720, 1280))),
-                sharpen=bool(remix_cfg.get("sharpen", True)),
+                bgm_volume=0.0,
+                out_size=(720, 1280),
+                sharpen=True,
             )
             if is_valid_mp4(out_mp4):
                 return True, f"Full Remix OK ({len(subs_list)} dòng sub)"
@@ -710,7 +630,6 @@ def process_single_video(
         except Exception as e:
             return False, f"Lỗi Full Remix: {str(e)[:180]}"
 
-    # --- CHE DO 1: HAU KY NHANH (Auto Sub Gemini + Watermark PNG nhay goc + Logo Sudo) ---
     notes: List[str] = []
     srt_p = work_dir / "auto_sub.srt"
     has_sub = False
@@ -724,49 +643,35 @@ def process_single_video(
             notes.append("Bỏ qua Sub (không có tiếng hoặc thiếu Gemini Key)")
 
     wm_png = work_dir / "wm_overlay.png"
-    has_wm = False
-    if options.get("enable_wm", True) and str(options.get("watermark_text") or "").strip():
-        has_wm = render_watermark_png(
-            str(options.get("watermark_text")),
-            wm_png,
-            font_size=max(22, int(info.get("height", 1280) * 0.028)),
-            opacity=float(options.get("wm_opacity", 0.52)),
-        )
+    has_wm = bool(options.get("enable_wm", True) and str(options.get("watermark_text") or "").strip()) and render_watermark_png(
+        str(options.get("watermark_text")),
+        wm_png,
+        font_size=max(22, int(info.get("height", 1280) * 0.028)),
+        opacity=float(options.get("wm_opacity", 0.52)),
+    )
 
     logo_png = work_dir / "logo_sudo.png"
-    has_logo = False
-    if options.get("enable_logo", True):
-        has_logo = _prepare_circular_sudo_logo(logo_png)
+    has_logo = bool(options.get("enable_logo", True)) and _prepare_circular_sudo_logo(logo_png)
 
     inputs = ["-i", str(in_mp4)]
     filters: List[str] = []
     cur = "0:v"
     next_in = 1
 
-    # 1. Dot phu de .srt (neu co)
     if has_sub:
         srt_esc = str(srt_p.resolve()).replace("\\", "/").replace(":", "\\:").replace("'", "\\'")
-        style = (
-            "FontName=DejaVu Sans,FontSize=15,Bold=1,"
-            "PrimaryColour=&H00FFFFFF,OutlineColour=&H00000000,BackColour=&H75000000,"
-            "BorderStyle=3,Outline=1,Shadow=0,Alignment=2,MarginV=52"
-        )
+        style = "FontName=DejaVu Sans,FontSize=15,Bold=1,PrimaryColour=&H00FFFFFF,OutlineColour=&H00000000,BackColour=&H75000000,BorderStyle=3,Outline=1,Shadow=0,Alignment=2,MarginV=52"
         filters.append(f"[{cur}]subtitles='{srt_esc}':force_style='{style}'[v_sub]")
         cur = "v_sub"
 
-    # 2. Ghepp Watermark PNG nhay vi tri moi 3 giay chong reup
     if has_wm:
         inputs.extend(["-i", str(wm_png)])
         idx_w = next_in
         next_in += 1
-        wm_xy = (
-            "x='if(eq(mod(floor(t/3),3),0),W*0.06,if(eq(mod(floor(t/3),3),1),W-w-W*0.06,(W-w)/2))':"
-            "y='if(eq(mod(floor(t/3),2),0),H*0.14,H*0.64)'"
-        )
+        wm_xy = "x='if(eq(mod(floor(t/3),3),0),W*0.06,if(eq(mod(floor(t/3),3),1),W-w-W*0.06,(W-w)/2))':y='if(eq(mod(floor(t/3),2),0),H*0.14,H*0.64)'"
         filters.append(f"[{cur}][{idx_w}:v]overlay={wm_xy}:format=auto[v_wm]")
         cur = "v_wm"
 
-    # 3. Ghep Logo tron Sudo goc duoi phai (co dinh xuyen suot 100% video)
     if has_logo:
         inputs.extend(["-i", str(logo_png)])
         idx_l = next_in
@@ -785,27 +690,19 @@ def process_single_video(
     cmd.extend([
         "-map_metadata", "-1",
         "-c:v", "libx264", "-preset", "veryfast", "-crf", "22", "-pix_fmt", "yuv420p",
-        "-c:a", "aac", "-b:a", "128k",
-        "-movflags", "+faststart",
+        "-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart",
         str(out_mp4),
     ])
-
     r_ff = subprocess.run(cmd, capture_output=True, text=True, timeout=300)
-    # Fallback: neu libass/subtitles filter loi tren moi truong dac thu -> chay lai khong co sub filter de khong mat video
     if (r_ff.returncode != 0 or not is_valid_mp4(out_mp4)) and has_sub:
-        notes.append("Fallback bỏ filter subtitles (thiếu libass)")
         opts_nosub = dict(options)
         opts_nosub["enable_sub"] = False
         return process_single_video(in_mp4, out_mp4, opts_nosub, work_dir)
-
     if r_ff.returncode == 0 and is_valid_mp4(out_mp4):
         return True, " | ".join(notes) if notes else "Watermark + Logo OK"
     return False, f"FFmpeg lỗi: {(r_ff.stderr or '')[-220:]}"
 
 
-# ==============================================================================
-# PERSISTENT BACKGROUND WORKER (AN TOAN KHI CHUYEN TAB / F5)
-# ==============================================================================
 def load_batch_state() -> Dict[str, Any]:
     with _BATCH_LOCK:
         if not STATE_FILE.exists():
@@ -843,7 +740,6 @@ def start_batch_worker(
     global _ACTIVE_STOP_EVENT, _ACTIVE_THREAD
     if is_batch_running():
         return False
-
     ev = stop_event or threading.Event()
     _ACTIVE_STOP_EVENT = ev
 
@@ -854,10 +750,7 @@ def start_batch_worker(
         "dst_folder_id": extract_folder_id(dst_folder),
         "mode": options.get("mode", "fast_postfx"),
         "total": len(todo_items),
-        "done": 0,
-        "ok": 0,
-        "skipped": 0,
-        "failed": 0,
+        "done": 0, "ok": 0, "skipped": 0, "failed": 0,
         "current": "Khởi tạo luồng nền...",
         "items": [],
     }
@@ -879,13 +772,12 @@ def start_batch_worker(
             for idx, it in enumerate(todo_items, 1):
                 if ev.is_set():
                     state["status"] = "stopped"
-                    state["current"] = f"Đã dừng theo yêu cầu sau {idx - 1}/{len(todo_items)} video."
+                    state["current"] = f"Đã dừng an toàn sau {idx - 1}/{len(todo_items)} video."
                     state["updated_at"] = now_vn_str()
                     _save_batch_state(state)
                     return
 
-                fname = str(it["name"])
-                fid = str(it["id"])
+                fname, fid = str(it["name"]), str(it["id"])
                 state["current"] = f"[{idx}/{len(todo_items)}] Đang xử lý {fname}..."
                 state["updated_at"] = now_vn_str()
                 _save_batch_state(state)
@@ -894,18 +786,16 @@ def start_batch_worker(
                 td = Path(tempfile.mkdtemp(prefix="gd_batch_"))
                 rec = {"stt": it.get("stt"), "name": fname, "status": "", "detail": "", "url": "", "sec": 0.0}
                 try:
-                    # 1. Kiem tra ton tai som o folder dich (tranh ton cong render neu skip)
                     if not overwrite:
                         ex_id = find_existing_file_in_folder(svc, state["dst_folder_id"], fname)
                         if ex_id:
                             state["skipped"] += 1
                             state["done"] += 1
-                            rec.update({"status": "⏭️ Bỏ qua (đã có)", "detail": "Đã tồn tại ở Drive đích", "url": f"https://drive.google.com/file/d/{ex_id}/view"})
+                            rec.update({"status": "⏭️ Bỏ qua (đã có)", "detail": "Đã có ở Drive đích", "url": f"https://drive.google.com/file/d/{ex_id}/view"})
                             state["items"].append(rec)
                             _save_batch_state(state)
                             continue
 
-                    # 2. Tai video nguon
                     in_p = td / f"src_{fname}"
                     ok_dl, msg_dl = download_drive_video(fid, in_p, svc=svc)
                     if not ok_dl:
@@ -916,7 +806,6 @@ def start_batch_worker(
                         _save_batch_state(state)
                         continue
 
-                    # 3. Xu ly Sub + Watermark + Logo
                     out_p = td / fname
                     ok_px, msg_px = process_single_video(in_p, out_p, options, td)
                     if not ok_px:
@@ -927,7 +816,6 @@ def start_batch_worker(
                         _save_batch_state(state)
                         continue
 
-                    # 4. Upload Idempotent (giu nguyen ten file 100%)
                     ok_up, action, msg_up = upload_drive_video_idempotent(
                         out_p, state["dst_folder_id"], fname, svc=svc, overwrite=overwrite
                     )
@@ -938,8 +826,7 @@ def start_batch_worker(
                             rec.update({"status": "⏭️ Bỏ qua", "detail": msg_px, "url": msg_up})
                         else:
                             state["ok"] += 1
-                            lbl = "✅ Đã lưu mới" if action == "uploaded" else "🔄 Đã ghi đè"
-                            rec.update({"status": lbl, "detail": msg_px, "url": msg_up})
+                            rec.update({"status": "✅ Đã lưu mới" if action == "uploaded" else "🔄 Đã ghi đè", "detail": msg_px, "url": msg_up})
                     else:
                         state["failed"] += 1
                         rec.update({"status": "❌ Lỗi upload", "detail": msg_up})
@@ -961,7 +848,6 @@ def start_batch_worker(
                     state["items"].append(rec)
                     _save_batch_state(state)
                 finally:
-                    # Don sach file tam ngay sau moi video de khong bao gio day /tmp
                     shutil.rmtree(td, ignore_errors=True)
 
             state["status"] = "done"
