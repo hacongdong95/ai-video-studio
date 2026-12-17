@@ -601,6 +601,66 @@ def _post_comment_now(video_id: str, live_post_id: str, token: str, cmt_text: st
     return False, last_err
 
 
+
+def _strip_accents_tag(raw: str) -> str:
+    import unicodedata
+    s = str(raw or "").replace("đ", "d").replace("Đ", "D")
+    s = unicodedata.normalize("NFKD", s).encode("ascii", "ignore").decode("ascii")
+    s = re.sub(r"[^a-zA-Z0-9]+", "", s).lower()
+    return s[:32]
+
+
+def _build_product_hashtags_gemini(product_title: str, api_key: str) -> str:
+    """Tao hashtag: luon co #giadinhsudo + 2-3 hashtag ten san pham khong dau bang Gemini."""
+    clean_title = re.sub(r"#\S+", "", str(product_title or "")).strip()[:160]
+    tags = ["#giadinhsudo"]
+
+    if api_key and clean_title:
+        prompt = (
+            "Tu ten san pham sau, hay tao dung 2 den 3 hashtag tieng Viet KHONG DAU, viet lien, khong cach, "
+            "mo ta dung ten san pham (khong dung #ShopeeVideo, #ShopeeCreator, #shopee, #xuhuong, #fyp). "
+            "Chi tra ve cac hashtag cach nhau bang dau cach.\n"
+            f"Ten san pham: {clean_title}"
+        )
+        try:
+            models_list = _list_gemini_models(api_key)
+            if isinstance(models_list, tuple):
+                models_list = models_list[0]
+            for model in (models_list or ["gemini-2.5-flash-lite", "gemini-2.5-flash"]):
+                r = requests.post(
+                    f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
+                    params={"key": api_key},
+                    json={
+                        "contents": [{"parts": [{"text": prompt}]}],
+                        "generationConfig": {"temperature": 0.4, "maxOutputTokens": 256},
+                    },
+                    timeout=18,
+                )
+                if r.status_code != 200:
+                    continue
+                jd = r.json() or {}
+                parts = (((jd.get("candidates") or [{}])[0].get("content") or {}).get("parts") or [])
+                raw_out = " ".join(str(pt.get("text") or "") for pt in parts if pt.get("thought") is not True).strip()
+                found = re.findall(r"#([A-Za-z0-9_]+)", raw_out)
+                for f in found:
+                    low = f.lower()
+                    if low in ("giadinhsudo", "shopeevideo", "shopeecreator", "shopee", "xuhuong", "fyp"):
+                        continue
+                    ht = f"#{low[:32]}"
+                    if ht not in tags:
+                        tags.append(ht)
+                if len(tags) >= 2:
+                    return " ".join(tags[:4])
+        except Exception:
+            pass
+
+    words = [w for w in re.split(r"\s+", clean_title) if len(w) > 1][:5]
+    joined = _strip_accents_tag("".join(words))
+    if joined and joined not in ("giadinhsudo", "shopeevideo", "shopeecreator"):
+        tags.append(f"#{joined}")
+    return " ".join(tags[:4])
+
+
 # ==================== GOOGLE DRIVE PARSERS ====================
 def _extract_drive_id(url_or_id: str) -> str:
     s = str(url_or_id or "").strip()
@@ -1050,7 +1110,7 @@ cur_tok = st.session_state.get("sd_page_token") or saved_cfg.get("page_token") o
 if "sd_cursor_info" not in st.session_state:
     fb_dt, fb_cnt = _fetch_latest_fb_scheduled_dt(cur_pid, cur_tok)
     st.session_state["sd_fb_sched_count"] = fb_cnt
-    st.session_state["sd_cursor_info"] = _compute_resume_cursor(history_map, fb_dt, 1.2, 1.5, True)
+    st.session_state["sd_cursor_info"] = _compute_resume_cursor(history_map, fb_dt, 2.0, 2.5, True)
 
 cursor_info = st.session_state["sd_cursor_info"]
 
@@ -1071,15 +1131,15 @@ b2.metric(
 b3.metric(
     "➡️ Đợt mới tự nối tiếp từ",
     f"STT #{cursor_info['next_stt']} ({cursor_info['next_dt'].strftime('%H:%M %d/%m')})",
-    "Mặc định 1.2–1.5h (~10–12 bài/ngày, trước 23h)",
+    "Mặc định random 2.0–2.5h/video (né đêm 22:50–07:00)",
 )
 if b4.button("🔄 Check lại mốc lịch FB & GitHub", use_container_width=True, key="sd_refresh_cursor"):
     history_map = _load_merged_history(vault)
     st.session_state["sd_history_map"] = history_map
     fb_dt, fb_cnt = _fetch_latest_fb_scheduled_dt(cur_pid, cur_tok)
     st.session_state["sd_fb_sched_count"] = fb_cnt
-    min_h_now = float(st.session_state.get("sd_min_h", 1.2))
-    max_h_now = float(st.session_state.get("sd_max_h", 1.5))
+    min_h_now = float(st.session_state.get("sd_min_h", 2.0))
+    max_h_now = float(st.session_state.get("sd_max_h", 2.5))
     skip_n_now = bool(st.session_state.get("sd_skip_night", True))
     st.session_state["sd_cursor_info"] = _compute_resume_cursor(history_map, fb_dt, min_h_now, max_h_now, skip_n_now)
     st.session_state["sd_apply_cursor_to_widgets"] = True
@@ -1121,7 +1181,7 @@ with st.expander("🗑️ Reset lịch sử về STT #1 (dùng sau khi bạn đ�
 
         fb_dt_new, fb_cnt_new = _fetch_latest_fb_scheduled_dt(cur_pid, cur_tok)
         st.session_state["sd_fb_sched_count"] = fb_cnt_new
-        st.session_state["sd_cursor_info"] = _compute_resume_cursor({}, fb_dt_new, 1.2, 1.5, True)
+        st.session_state["sd_cursor_info"] = _compute_resume_cursor({}, fb_dt_new, 2.0, 2.5, True)
         st.session_state["sd_apply_cursor_to_widgets"] = True
         st.session_state["sd_sched_key"] = ""
         st.session_state["sd_reset_done_flag"] = True
@@ -1247,7 +1307,7 @@ if uploaded_mp4s:
             video_map[int(m_num.group(1))] = {"source": "upload", "file_obj": uf, "name": uf.name, "size_mb": round(uf.size / (1024 * 1024), 2)}
 
 # 2. CẤU HÌNH WATERMARK & LỊCH ĐĂNG
-st.subheader("🎨 2. Watermark nhảy random & Lịch đăng (~10–12 video/ngày trước 23h)")
+st.subheader("🎨 2. Watermark nhảy random & Lịch đăng random 2.0–2.5 giờ/video (né đêm)")
 col_wm, col_sc = st.columns(2)
 
 with col_wm:
@@ -1269,8 +1329,8 @@ with col_sc:
     start_time_str = d2.text_input("⏰ Giờ bắt đầu đợt này (HH:MM)", key="sd_start_time")
 
     h1, h2 = st.columns(2)
-    min_gap_h = h1.number_input("Giãn cách tối thiểu (giờ)", min_value=0.3, max_value=12.0, value=1.2, step=0.1, key="sd_min_h")
-    max_gap_h = h2.number_input("Giãn cách tối đa (giờ)", min_value=0.3, max_value=24.0, value=1.5, step=0.1, key="sd_max_h")
+    min_gap_h = h1.number_input("Giãn cách tối thiểu (giờ)", min_value=0.5, max_value=12.0, value=2.0, step=0.1, key="sd_min_h")
+    max_gap_h = h2.number_input("Giãn cách tối đa (giờ)", min_value=0.5, max_value=24.0, value=2.5, step=0.1, key="sd_max_h")
     skip_night = st.checkbox("🌙 Tự động né giờ đêm (chỉ đăng 07:00 – 22:50, luôn trước 23h)", value=True, key="sd_skip_night")
 
 p_col1, p_col2 = st.columns([1.4, 1.6])
@@ -1445,6 +1505,9 @@ else:
                     prog.progress(step_i / total)
                     continue
 
+                clean_cap_no_sp = re.sub(r'#(shopeevideo|shopeecreator)\b', '', str(caption or ''), flags=re.IGNORECASE).strip()
+                auto_tags_gm = _build_product_hashtags_gemini(clean_cap_no_sp, active_gem_key)
+                caption = f"{clean_cap_no_sp}\n\n{auto_tags_gm}".strip()
                 ok_up, vid_id, msg_up = _upload_scheduled_reel(
                     wm_mp4, target_page_id.strip(), target_page_token.strip(), caption, int(dt_vn.timestamp()), video_state=publish_mode
                 )
