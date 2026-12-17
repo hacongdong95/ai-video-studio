@@ -184,11 +184,24 @@ def main() -> int:
         cmt_txt = str(item.get("comment_with_link") or "").strip()
         img_b64 = str(item.get("comment_image_b64") or "").strip()
 
-        ok_c, msg_c = _post_comment_with_photo(vid, pid, tok, cmt_txt, img_b64)
-        if not ok_c and live_post_id and live_post_id != vid:
-            ok_c2, msg_c2 = _post_comment_with_photo(live_post_id, pid, tok, cmt_txt, img_b64)
-            if ok_c2:
-                ok_c, msg_c = ok_c2, msg_c2
+        cand_ids = []
+        for raw_cid in (live_post_id, vid):
+            c = str(raw_cid or "").strip()
+            if not c:
+                continue
+            if pid and "_" not in c:
+                pref = f"{pid}_{c}"
+                if pref not in cand_ids:
+                    cand_ids.append(pref)
+            if c not in cand_ids:
+                cand_ids.append(c)
+        ok_c, msg_c = False, "Chua co target_id hop le"
+        for tid in cand_ids:
+            ok_try, msg_try = _post_comment_with_photo(tid, pid, tok, cmt_txt, img_b64)
+            if ok_try:
+                ok_c, msg_c = True, msg_try
+                break
+            msg_c = msg_try
 
         if ok_c:
             print(f"  [THANH CONG] [{title_lbl}]: {msg_c}")
