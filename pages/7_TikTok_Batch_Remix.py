@@ -321,7 +321,7 @@ def _rewrite_sub_with_gemini(src_mp4: Path, fallback_title: str, api_key: str) -
                 .strip()
             )
             if txt:
-                return txt.replace('"', "").replace("\n", " ")[:95]
+                return _sanitize_for_shopee(txt.replace('"', "").replace("\n", " "))[:95]
     except Exception:
         pass
     finally:
@@ -332,6 +332,121 @@ def _rewrite_sub_with_gemini(src_mp4: Path, fallback_title: str, api_key: str) -
                 pass
     return fallback_title
 
+
+
+# ================= HELPERS: LỌC SẠCH ĐĂNG SHOPEE (CẤM TIKTOK & CÁ NHÂN) =================
+_BAN_SHOPEE_WORDS = [
+    r"\btik\s*tok\b", r"\btiktokshop\b", r"\btiktok\s*shop\b", r"\btt\b",
+    r"\bdouyin\b", r"\bfyp\b", r"\bfor\s*you\s*page\b", r"\bfor\s*you\b",
+    r"\bxuhuong\b", r"\bxu\s*huong\b", r"\bxu\s*hướng\b", r"\bviral\b",
+    r"\bgiỏ\s*hàng\s*vàng\b", r"\bgio\s*hang\s*vang\b", r"\bgóc\s*trái\s*màn\s*hình\b",
+    r"\bgoc\s*trai\s*man\s*hinh\b", r"\bnhấn\s*vào\s*giỏ\b", r"\blink\s*bio\b",
+    r"\bfacebook\b", r"\bfb\b", r"\bzalo\b", r"\binstagram\b", r"\byoutube\b",
+    r"\b0\d{8,10}\b", r"@[a-zA-Z0-9._-]+", r"https?://\S+",
+]
+
+
+def _sanitize_for_shopee(text: str) -> str:
+    """Xóa sạch mọi từ khóa TikTok, nền tảng khác, @username, SĐT, link."""
+    s = str(text or "")
+    for pat in _BAN_SHOPEE_WORDS:
+        s = re.sub(pat, " ", s, flags=re.IGNORECASE)
+    s = re.sub(r"\s+", " ", s).strip(" -|•.,;:")
+    return s
+
+
+def _extract_clean_shopee_meta(
+    raw_caption: str,
+    attached_product_hint: str,
+    api_key: str,
+) -> dict[str, str]:
+    """Dùng Gemini (fallback regex) lọc sạch & tạo: product_name, title, hashtags (có #giadinhsudo)."""
+    raw_cap_clean = _sanitize_for_shopee(re.sub(r"#\S+", " ", raw_caption or ""))
+    raw_tags = re.findall(r"#([^\s#]+)", raw_caption or "")
+
+    # Lọc hashtag chung chung bằng rule cứng trước
+    bad_tag_sub = (
+        "tiktok", "douyin", "fyp", "foryou", "xuhuong", "viral", "trending",
+        "capcut", "duet", "stitch", "creator", "reviewdao", "koc", "kol",
+        "shopcuatoi", "góc", "bio", "zalo", "fb", "facebook", "reels",
+    )
+    safe_tags: list[str] = []
+    for t in raw_tags:
+        tl = t.lower()
+        if any(b in tl for b in bad_tag_sub):
+            continue
+        if len(t) < 2 or len(t) > 28:
+            continue
+        if t.lower() == "giadinhsudo":
+            continue
+        if t not in safe_tags:
+            safe_tags.append(t)
+
+    product_name = _sanitize_for_shopee(attached_product_hint)
+    title_out = raw_cap_clean[:95]
+
+    if api_key and (raw_caption or attached_product_hint):
+        prompt = (
+            "Bạn là chuyên gia biên tập nội dung đăng Shopee Video.\n"
+            f"Caption gốc: {raw_caption}\n"
+            f"Tên sản phẩm đính kèm gốc (nếu có): {attached_product_hint}\n\n"
+            "YÊU CẦU BẮT BUỘC:\n"
+            "1. TUYỆT ĐỐI KHÔNG chứa bất kỳ từ nào liên quan đến TikTok, Douyin, FYP, xuhuong, giỏ hàng vàng, "
+            "góc trái màn hình, tên kênh cá nhân (@...), số điện thoại, link bio, Zalo, Facebook.\n"
+            "2. Trích xuất tên sản phẩm đính kèm sạch (product_name).\n"
+            "3. Viết lại tiêu đề ngắn gọn, tự nhiên, hấp dẫn để đăng Shopee (title, khoảng 10-20 từ, KHÔNG chứa hashtag).\n"
+            "4. Lọc lấy 4-6 hashtag CHUNG CHUNG về sản phẩm/công dụng/đời sống (KHÔNG chứa tên kênh cá nhân, KHÔNG chứa tiktok/fyp/xuhuong).\n"
+            "Chỉ trả về DUY NHẤT JSON:\n"
+            '{"product_name": "...", "title": "...", "hashtags": ["tag1", "tag2"]}'
+        )
+        try:
+            url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent?key={api_key}"
+            r = requests.post(
+                url,
+                json={"contents": [{"parts": [{"text": prompt}]}], "generationConfig": {"temperature": 0.3}},
+                timeout=25,
+            )
+            if r.status_code == 200:
+                txt = (
+                    (r.json() or {})
+                    .get("candidates", [{}])[0]
+                    .get("content", {})
+                    .get("parts", [{}])[0]
+                    .get("text", "")
+                )
+                m = re.search(r"\{.*?\}", txt, re.S)
+                if m:
+                    jd = json.loads(m.group(0))
+                    pn = _sanitize_for_shopee(str(jd.get("product_name") or ""))
+                    tt = _sanitize_for_shopee(str(jd.get("title") or ""))
+                    ht_list = jd.get("hashtags") or []
+                    if pn:
+                        product_name = pn
+                    if tt:
+                        title_out = tt
+                    if isinstance(ht_list, list) and ht_list:
+                        safe_tags = []
+                        for h in ht_list:
+                            hc = re.sub(r"[^a-zA-Z0-9À-ỹ_]", "", str(h).replace("#", "")).strip()
+                            if hc and not any(b in hc.lower() for b in bad_tag_sub) and hc.lower() != "giadinhsudo":
+                                if hc not in safe_tags:
+                                    safe_tags.append(hc)
+        except Exception:
+            pass
+
+    # Đảm bảo chốt chặn cuối cùng sạch 100% + gắn #giadinhsudo vào tiêu đề
+    title_out = _sanitize_for_shopee(title_out) or "Sản phẩm tiện ích gia đình"
+    if "#giadinhsudo" not in title_out.lower():
+        title_with_tag = f"{title_out} #giadinhsudo"
+    else:
+        title_with_tag = title_out
+    hashtags_str = " ".join([f"#{t.lstrip('#')}" for t in safe_tags[:6]] + ["#giadinhsudo"])
+
+    return {
+        "product_name": _sanitize_for_shopee(product_name) or "(Không rõ — kiểm tra video)",
+        "title": title_with_tag,
+        "hashtags": hashtags_str,
+    }
 
 # ================= HELPERS: TIKTOK + REMIX =================
 def _extract_tiktok_urls(raw_text: str) -> list[str]:
@@ -661,6 +776,7 @@ if run_btn:
 
     work_dir = Path(tempfile.mkdtemp(prefix="tt_batch_remix_"))
     results: list[tuple[str, Path, str, str]] = []
+    shopee_rows: list[dict[str, str]] = []
     prog = st.progress(0.0)
     status = st.empty()
 
@@ -676,7 +792,8 @@ if run_btn:
             sub_final = custom_sub.strip()
         elif ai_rewrite_sub:
             status.info(f"[{i}/{len(urls)}] Gemini đang tách audio & viết lại sub mới...")
-            sub_final = _rewrite_sub_with_gemini(dl_path, meta_title, api_k_run)
+            _raw_sub = _rewrite_sub_with_gemini(dl_path, meta_title, api_k_run)
+            sub_final = _sanitize_for_shopee(_raw_sub)
         else:
             sub_final = meta_title
 
@@ -701,12 +818,38 @@ if run_btn:
                 sudo_pos=sudo_pos,
                 sudo_scale=sudo_scale,
             )
+            _shopee_meta = _extract_clean_shopee_meta(meta_title, "", api_k_run)
+            shopee_rows.append({
+                "Video": f"tiktok_remix_{i:02d}.mp4",
+                "Link gốc": url,
+                "Tên sản phẩm": _shopee_meta["product_name"],
+                "Tiêu đề đăng Shopee (đã kèm #giadinhsudo)": _shopee_meta["title"],
+                "Hashtag chung sạch": _shopee_meta["hashtags"],
+                "Sub đã làm sạch": sub_final,
+                "Nhạc nền": chosen_bgm.name if chosen_bgm else "Gốc",
+            })
             results.append((url, final_mp4, chosen_bgm.name if chosen_bgm else "Gốc", sub_final))
         except Exception as e:
             st.error(f"❌ Lỗi remix video {i}: {e}")
         prog.progress(i / len(urls))
 
     status.success(f"✅ Hoàn tất! Đã xào nấu thành công **{len(results)}/{len(urls)}** video.")
+
+    if shopee_rows:
+        import csv as _csv
+        st.subheader("🛒 Bảng nội dung SẠCH đăng Shopee (đã lọc bỏ TikTok & cá nhân)")
+        st.dataframe(shopee_rows, use_container_width=True, hide_index=True)
+        _csv_buf = io.StringIO()
+        _writer = _csv.DictWriter(_csv_buf, fieldnames=list(shopee_rows[0].keys()))
+        _writer.writeheader()
+        _writer.writerows(shopee_rows)
+        st.download_button(
+            "📄 Tải bảng nội dung Shopee (.csv)",
+            data=_csv_buf.getvalue().encode("utf-8-sig"),
+            file_name="shopee_clean_metadata.csv",
+            mime="text/csv",
+            use_container_width=True,
+        )
 
     if results:
         zip_buf = io.BytesIO()
