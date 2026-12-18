@@ -10,6 +10,7 @@ import re
 import shutil
 import subprocess
 import tempfile
+import time
 import zipfile
 from pathlib import Path
 from typing import Optional
@@ -755,6 +756,10 @@ if run_btn:
     if not urls:
         st.warning("Bạn chưa nhập link TikTok hợp lệ nào.")
         st.stop()
+    if len(urls) > 15:
+        st.warning(f"⚠️ Bạn nhập {len(urls)} link. Để tránh tràn RAM/timeout trên Streamlit Cloud, hệ thống sẽ xử lý tối đa 15 link đầu tiên ở lượt này.")
+        urls = urls[:15]
+    _gemini_paused = False
 
     api_k_run = gemini_key_ui.strip() or _get_gemini_key()
     if bgm_source.startswith("Kho đoạn cao trào"):
@@ -829,6 +834,13 @@ if run_btn:
                 "Nhạc nền": chosen_bgm.name if chosen_bgm else "Gốc",
             })
             results.append((url, final_mp4, chosen_bgm.name if chosen_bgm else "Gốc", sub_final))
+            # Xóa ngay file tải gốc để tiết kiệm dung lượng tạm /tmp
+            if dl_path and dl_path.exists() and dl_path != final_mp4:
+                try:
+                    dl_path.unlink()
+                except Exception:
+                    pass
+            time.sleep(1.0)
         except Exception as e:
             st.error(f"❌ Lỗi remix video {i}: {e}")
         prog.progress(i / len(urls))
@@ -852,17 +864,19 @@ if run_btn:
         )
 
     if results:
-        zip_buf = io.BytesIO()
-        with zipfile.ZipFile(zip_buf, "w", zipfile.ZIP_DEFLATED) as zf:
+        zip_disk = work_dir / "tiktok_batch_remix.zip"
+        with zipfile.ZipFile(zip_disk, "w", zipfile.ZIP_STORED) as zf:
             for idx, (_, mp4_p, _, _) in enumerate(results, start=1):
-                zf.write(mp4_p, arcname=f"tiktok_remix_{idx:02d}.mp4")
-        st.download_button(
-            "📦 Tải trọn bộ ZIP tất cả video đã xào nấu",
-            data=zip_buf.getvalue(),
-            file_name="tiktok_batch_remix.zip",
-            mime="application/zip",
-            use_container_width=True,
-        )
+                if mp4_p.exists():
+                    zf.write(mp4_p, arcname=f"tiktok_remix_{idx:02d}.mp4")
+        with open(zip_disk, "rb") as _zf_bin:
+            st.download_button(
+                "📦 Tải trọn bộ ZIP tất cả video đã xào nấu",
+                data=_zf_bin,
+                file_name="tiktok_batch_remix.zip",
+                mime="application/zip",
+                use_container_width=True,
+            )
 
         cols = st.columns(2)
         for idx, (src_u, mp4_p, bgm_name, sub_used) in enumerate(results, start=1):
@@ -873,7 +887,7 @@ if run_btn:
                 st.video(str(mp4_p))
                 st.download_button(
                     f"⬇️ Tải video {idx}",
-                    data=mp4_p.read_bytes(),
+                    data=open(mp4_p, "rb"),
                     file_name=f"tiktok_remix_{idx:02d}.mp4",
                     mime="video/mp4",
                     key=f"dl_tt_{idx}",
