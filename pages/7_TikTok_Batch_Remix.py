@@ -183,7 +183,7 @@ def _detect_all_climaxes_long_audio(
                 ],
                 "generationConfig": {"temperature": 0.2},
             }
-            url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key={api_key}"
+            url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent?key={api_key}"
             try:
                 resp = requests.post(url, json=payload, timeout=90)
                 if resp.status_code != 200:
@@ -309,7 +309,7 @@ def _rewrite_sub_with_gemini(src_mp4: Path, fallback_title: str, api_key: str) -
             ],
             "generationConfig": {"temperature": 0.65},
         }
-        url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key={api_key}"
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent?key={api_key}"
         r = requests.post(url, json=payload, timeout=45)
         if r.status_code == 200:
             txt = (
