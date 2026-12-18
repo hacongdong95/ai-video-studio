@@ -1212,6 +1212,8 @@ def _resolve_reels_comment_targets(video_id: str, page_id: str, token: str) -> l
             params={"fields": "id,post_id,permalink_url,status", "access_token": token},
             timeout=15,
         )
+        if r_v.status_code != 200 and any(k in (r_v.text or "").lower() for k in ("80001", "too many calls", "rate limit")):
+            return targets
         if r_v.status_code == 200:
             jd = r_v.json() or {}
             post_id = str(jd.get("post_id") or "").strip()
