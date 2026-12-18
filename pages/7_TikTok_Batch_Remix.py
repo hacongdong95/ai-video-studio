@@ -393,7 +393,7 @@ def _extract_clean_shopee_meta(
             "YÊU CẦU BẮT BUỘC:\n"
             "1. TUYỆT ĐỐI KHÔNG chứa bất kỳ từ nào liên quan đến TikTok, Douyin, FYP, xuhuong, giỏ hàng vàng, "
             "góc trái màn hình, tên kênh cá nhân (@...), số điện thoại, link bio, Zalo, Facebook.\n"
-            "2. Trích xuất tên sản phẩm đính kèm sạch (product_name).\n"
+            "2. Trích xuất tên sản phẩm sạch (product_name) PHẢI kèm theo mã model/phiên bản và tên nhà bán hàng/thương hiệu nếu có (ví dụ: Nồi chiên không dầu Sunhouse SHD4026 - Gian hàng Sunhouse). Nếu không có tên sản phẩm đính kèm từ link, hãy tự lọc từ nội dung sub/lời thoại và caption.\n"
             "3. Viết lại tiêu đề ngắn gọn, tự nhiên, hấp dẫn để đăng Shopee (title, khoảng 10-20 từ, KHÔNG chứa hashtag).\n"
             "4. Lọc lấy 4-6 hashtag CHUNG CHUNG về sản phẩm/công dụng/đời sống (KHÔNG chứa tên kênh cá nhân, KHÔNG chứa tiktok/fyp/xuhuong).\n"
             "Chỉ trả về DUY NHẤT JSON:\n"
