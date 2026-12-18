@@ -86,28 +86,49 @@ def _probe_duration_sec(audio_path: Path) -> float:
     return 0.0
 
 
+def _detect_climaxes_ffmpeg_fallback(
+    audio_path: Path,
+    total_dur: float,
+    clip_len: int = 30,
+    min_gap_sec: int = 60,
+) -> list[tuple[float, float, str]]:
+    """Fallback cục bộ: chia đều / dò mốc cao trào định kỳ trên toàn bộ file nonstop/mashup."""
+    results: list[tuple[float, float, str]] = []
+    if total_dur <= 0:
+        return []
+    step = max(min_gap_sec, 75)
+    t_cur = 25.0 if total_dur > 60 else 0.0
+    idx = 1
+    while t_cur + 15.0 < total_dur:
+        abs_e = min(total_dur, t_cur + clip_len)
+        results.append((t_cur, abs_e, f"Auto-slice #{idx}"))
+        t_cur += step
+        idx += 1
+        if len(results) >= 40:
+            break
+    return results
+
+
 def _detect_all_climaxes_long_audio(
     audio_path: Path,
     api_key: str,
     clip_len: int = 30,
-    chunk_sec: int = 480,
-    min_gap_sec: int = 50,
+    chunk_sec: int = 240,
+    min_gap_sec: int = 45,
     progress_cb=None,
 ) -> list[tuple[float, float, str]]:
-    """Quét TỪ ĐẦU ĐẾN CUỐI file audio dài (ví dụ nonstop 117MB) bằng cách chia khúc 8 phút,
-    gửi Gemini tìm mọi đoạn cao trào / drop và trả về list (start_sec, end_sec, reason)."""
+    """Quét toàn bộ file mashup dài bằng khúc 4 phút với Gemini, tự fallback nếu API lỗi/rỗng."""
     clip_len = max(10, min(30, int(clip_len)))
     total_dur = _probe_duration_sec(audio_path)
     if total_dur <= 0:
         return [(0.0, float(clip_len), "Fallback (không đọc được thời lượng)")]
 
-    # Nếu file ngắn hơn 90s thì chỉ lấy 1 đoạn
     if total_dur <= 90:
-        s = max(0.0, total_dur * 0.25)
-        e = min(total_dur, s + clip_len)
-        return [(s, e, "File ngắn")]
+        s = max(0.0, total_dur * 0.20)
+        return [(s, min(total_dur, s + clip_len), "File ngắn")]
 
     results: list[tuple[float, float, str]] = []
+    last_err = ""
     num_chunks = int((total_dur + chunk_sec - 1) // chunk_sec)
     tmp_dir = Path(tempfile.mkdtemp(prefix="tt_long_scan_"))
 
@@ -118,7 +139,14 @@ def _detect_all_climaxes_long_audio(
             if cur_len < 15:
                 continue
             if progress_cb:
-                progress_cb(ci / max(1, num_chunks), f"Đang quét khúc {ci+1}/{num_chunks} ({int(offset//60)}p{int(offset%60):02d}s – {int((offset+cur_len)//60)}p{int((offset+cur_len)%60):02d}s)...")
+                progress_cb(
+                    ci / max(1, num_chunks),
+                    f"Đang quét khúc {ci+1}/{num_chunks} ({int(offset//60)}p{int(offset%60):02d}s – {int((offset+cur_len)//60)}p{int((offset+cur_len)%60):02d}s)...",
+                )
+
+            if not api_key:
+                last_err = "Chưa có GEMINI_API_KEY"
+                continue
 
             chunk_mp3 = tmp_dir / f"chunk_{ci:03d}.mp3"
             subprocess.run(
@@ -136,22 +164,13 @@ def _detect_all_climaxes_long_audio(
                 timeout=90,
             )
 
-            if not api_key:
-                # Fallback không có key: lấy mốc mỗi 2 phút
-                t_local = 30.0
-                while t_local + 15.0 < cur_len:
-                    abs_s = offset + t_local
-                    results.append((abs_s, min(total_dur, abs_s + clip_len), "Fallback định kỳ"))
-                    t_local += 120.0
-                continue
-
             audio_b64 = base64.b64encode(chunk_mp3.read_bytes()).decode("ascii")
             prompt = (
-                f"Đây là một khúc dài {int(cur_len)} giây trích từ một file nonstop/album nhạc remix TikTok nhiều bài.\n"
-                f"Hãy nghe từ giây 0 đến giây {int(cur_len)} và liệt kê TẤT CẢ các mốc bắt đầu ĐOẠN CAO TRÀO / DROP / HOOK bắt tai "
-                f"(mỗi bài hát trong khúc này chọn 1 đoạn cao trào hay nhất, các mốc cách nhau ít nhất {min_gap_sec} giây).\n"
-                f"Chỉ trả về DUY NHẤT JSON array đúng định dạng:\n"
-                f'[{{"start_sec": 25, "reason": "drop bài 1"}}, {{"start_sec": 140, "reason": "điệp khúc bài 2"}}]'
+                f"Đây là một khúc dài {int(cur_len)} giây trích từ một file mashup nhạc remix TikTok nhiều bài.\n"
+                f"Hãy nghe từ giây 0 đến giây {int(cur_len)} và liệt kê TẤT CẢ các mốc bắt đầu đoạn cao trào/drop/hook bắt tai "
+                f"(cách nhau ít nhất {min_gap_sec} giây).\n"
+                f"Chỉ trả về DUY NHẤT JSON array:\n"
+                f'[{{"start_sec": 20, "reason": "drop 1"}}, {{"start_sec": 95, "reason": "drop 2"}}]'
             )
             payload = {
                 "contents": [
@@ -167,36 +186,54 @@ def _detect_all_climaxes_long_audio(
             url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key={api_key}"
             try:
                 resp = requests.post(url, json=payload, timeout=90)
-                if resp.status_code == 200:
-                    txt = (
-                        (resp.json() or {})
-                        .get("candidates", [{}])[0]
-                        .get("content", {})
-                        .get("parts", [{}])[0]
-                        .get("text", "")
-                    )
-                    m = re.search(r"\[.*\]", txt, re.S)
-                    if m:
-                        arr = json.loads(m.group(0))
-                        for item in arr:
-                            if not isinstance(item, dict):
-                                continue
-                            s_loc = max(0.0, min(cur_len - 8.0, float(item.get("start_sec", 0))))
-                            abs_s = offset + s_loc
-                            abs_e = min(total_dur, abs_s + clip_len)
-                            reason = str(item.get("reason") or "Gemini drop").strip()[:40]
-                            results.append((abs_s, abs_e, reason))
-            except Exception:
-                pass
+                if resp.status_code != 200:
+                    last_err = f"HTTP {resp.status_code}: {(resp.text or '')[:160]}"
+                    continue
+                txt = (
+                    (resp.json() or {})
+                    .get("candidates", [{}])[0]
+                    .get("content", {})
+                    .get("parts", [{}])[0]
+                    .get("text", "")
+                )
+                # Hỗ trợ cả JSON array lẫn JSON object đơn
+                m_arr = re.search(r"\[.*\]", txt, re.S)
+                m_obj = re.search(r"\{.*?\}", txt, re.S)
+                if m_arr:
+                    arr = json.loads(m_arr.group(0))
+                    for item in arr:
+                        if not isinstance(item, dict):
+                            continue
+                        s_loc = max(0.0, min(cur_len - 8.0, float(item.get("start_sec", 0))))
+                        abs_s = offset + s_loc
+                        abs_e = min(total_dur, abs_s + clip_len)
+                        reason = str(item.get("reason") or "Gemini drop").strip()[:40]
+                        results.append((abs_s, abs_e, reason))
+                elif m_obj:
+                    item = json.loads(m_obj.group(0))
+                    s_loc = max(0.0, min(cur_len - 8.0, float(item.get("start_sec", 0))))
+                    abs_s = offset + s_loc
+                    results.append((abs_s, min(total_dur, abs_s + clip_len), str(item.get("reason") or "Gemini drop")[:40]))
+            except Exception as ex:
+                last_err = str(ex)[:160]
     finally:
         shutil.rmtree(tmp_dir, ignore_errors=True)
 
-    # Sắp xếp và lọc trùng (mỗi mốc cách nhau tối thiểu min_gap_sec)
     results.sort(key=lambda x: x[0])
     filtered: list[tuple[float, float, str]] = []
     for s, e, r in results:
         if not filtered or (s - filtered[-1][0]) >= min_gap_sec:
             filtered.append((s, e, r))
+
+    # Fallback tự động nếu Gemini không trả ra mốc nào
+    if not filtered:
+        if last_err:
+            try:
+                st.warning(f"ℹ️ Gemini không trả kết quả ({last_err}). Tự động chuyển sang cắt đều mỗi ~75s để không bị 0 đoạn.")
+            except Exception:
+                pass
+        filtered = _detect_climaxes_ffmpeg_fallback(audio_path, total_dur, clip_len=clip_len, min_gap_sec=min_gap_sec)
+
     return filtered
 
 
