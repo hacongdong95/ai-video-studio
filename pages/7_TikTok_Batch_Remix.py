@@ -577,6 +577,21 @@ with st.expander("✂️ Bước 1: Tải Album nhạc remix hottrend → Gemini
         f"Kho đoạn cao trào hiện có: **{len(existing_drops)}** bài (`assets/bgm_drops/`). "
         "Lưu vĩnh viễn trên máy cục bộ và có thể `git add assets/bgm_drops && git push` để giữ cố định trên Streamlit Cloud."
     )
+    if existing_drops:
+        with st.expander(f"🎧 Nghe thử & Quản lý {len(existing_drops)} đoạn cao trào đã cắt", expanded=True):
+            for _di, _dp in enumerate(existing_drops):
+                _ca, _cb, _cc = st.columns([4, 5, 1])
+                with _ca:
+                    st.markdown(f"**{_di+1}.** `{_dp.name}`")
+                with _cb:
+                    st.audio(str(_dp), format="audio/mp3")
+                with _cc:
+                    if st.button("🗑️", key=f"del_drop_{_di}_{_dp.name}", help="Xóa đoạn này"):
+                        try:
+                            _dp.unlink()
+                            st.rerun()
+                        except Exception:
+                            pass
 
 
 # ================= UI BƯỚC 2: BATCH TIKTOK REMIX =================
