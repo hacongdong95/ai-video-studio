@@ -449,6 +449,44 @@ def _extract_clean_shopee_meta(
         "hashtags": hashtags_str,
     }
 
+
+# ================= HELPERS: TỰ ĐỘNG UPLOAD GOOGLE DRIVE =================
+DEFAULT_GDRIVE_FOLDER_ID = "1Tu7BK4j73RS2eKnG9cHVgrKTvibTS-md"
+
+
+def _upload_to_gdrive(file_path: Path, mime_type: str = "video/mp4", folder_id: str = DEFAULT_GDRIVE_FOLDER_ID) -> str | None:
+    """Tải 1 file lên folder Google Drive bằng Service Account trong st.secrets."""
+    try:
+        from google.oauth2 import service_account
+        from googleapiclient.discovery import build
+        from googleapiclient.http import MediaFileUpload
+    except ImportError:
+        return None
+
+    sa_info = None
+    try:
+        if "gdrive_service_account_json" in st.secrets:
+            raw_sa = st.secrets["gdrive_service_account_json"]
+            sa_info = json.loads(raw_sa) if isinstance(raw_sa, str) else dict(raw_sa)
+        elif Path("config/gdrive_service_account.json").exists():
+            sa_info = json.loads(Path("config/gdrive_service_account.json").read_text(encoding="utf-8"))
+    except Exception:
+        sa_info = None
+
+    if not sa_info:
+        return None
+
+    target_folder = st.secrets.get("gdrive_folder_id", folder_id) if hasattr(st, "secrets") else folder_id
+    creds = service_account.Credentials.from_service_account_info(
+        sa_info,
+        scopes=["https://www.googleapis.com/auth/drive.file"],
+    )
+    service = build("drive", "v3", credentials=creds, cache_discovery=False)
+    media = MediaFileUpload(str(file_path), mimetype=mime_type, resumable=True)
+    meta = {"name": file_path.name, "parents": [target_folder]}
+    created = service.files().create(body=meta, media_body=media, fields="id,webViewLink").execute()
+    return created.get("webViewLink") or created.get("id")
+
 # ================= HELPERS: TIKTOK + REMIX =================
 def _extract_tiktok_urls(raw_text: str) -> list[str]:
     seen = set()
@@ -834,6 +872,13 @@ if run_btn:
                 "Nhạc nền": chosen_bgm.name if chosen_bgm else "Gốc",
             })
             results.append((url, final_mp4, chosen_bgm.name if chosen_bgm else "Gốc", sub_final))
+            # Tự động đẩy video đã xuất lên Google Drive
+            try:
+                _drive_link = _upload_to_gdrive(final_mp4, mime_type="video/mp4")
+                if _drive_link:
+                    st.caption(f"☁️ Đã đẩy lên Drive: `tiktok_remix_{i:02d}.mp4`")
+            except Exception as _gde:
+                st.caption(f"⚠️ Chưa đẩy được lên Drive: {_gde}")
             # Xóa ngay file tải gốc để tiết kiệm dung lượng tạm /tmp
             if dl_path and dl_path.exists() and dl_path != final_mp4:
                 try:
