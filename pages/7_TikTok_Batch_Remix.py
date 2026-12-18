@@ -877,6 +877,8 @@ if run_btn:
                 _drive_link = _upload_to_gdrive(final_mp4, mime_type="video/mp4")
                 if _drive_link:
                     st.caption(f"☁️ Đã đẩy lên Drive: `tiktok_remix_{i:02d}.mp4`")
+                else:
+                    st.caption("⚠️ Chưa đẩy được lên Drive: thiếu `gdrive_service_account_json` trong Secrets (hoặc thiếu thư viện google-api-python-client).")
             except Exception as _gde:
                 st.caption(f"⚠️ Chưa đẩy được lên Drive: {_gde}")
             # Xóa ngay file tải gốc để tiết kiệm dung lượng tạm /tmp
@@ -914,14 +916,17 @@ if run_btn:
             for idx, (_, mp4_p, _, _) in enumerate(results, start=1):
                 if mp4_p.exists():
                     zf.write(mp4_p, arcname=f"tiktok_remix_{idx:02d}.mp4")
-        with open(zip_disk, "rb") as _zf_bin:
+        _zip_bytes = zip_disk.read_bytes() if zip_disk.exists() else b""
+        if len(_zip_bytes) > 100:
             st.download_button(
-                "📦 Tải trọn bộ ZIP tất cả video đã xào nấu",
-                data=_zf_bin,
+                f"📦 Tải trọn bộ ZIP ({len(results)} video — {len(_zip_bytes)/1024/1024:.1f} MB)",
+                data=_zip_bytes,
                 file_name="tiktok_batch_remix.zip",
                 mime="application/zip",
                 use_container_width=True,
             )
+        else:
+            st.error("✗ File ZIP tạo ra bị trống — không tìm thấy file video .mp4 hợp lệ trong phiên chạy này.")
 
         cols = st.columns(2)
         for idx, (src_u, mp4_p, bgm_name, sub_used) in enumerate(results, start=1):
