@@ -141,7 +141,7 @@ def _detect_all_climaxes_long_audio(
             if progress_cb:
                 progress_cb(
                     ci / max(1, num_chunks),
-                    f"Đang quét khúc {ci+1}/{num_chunks} ({int(offset//60)}p{int(offset%60):02d}s – {int((offset+cur_len)//60)}p{int((offset+cur_len)%60):02d}s)...",
+                    f"⏳ Khúc {ci+1}/{num_chunks} ({int(offset//60)}p{int(offset%60):02d}s – {int((offset+cur_len)//60)}p{int((offset+cur_len)%60):02d}s) — đang gửi Gemini (timeout 35s)...",
                 )
 
             if not api_key:
@@ -161,7 +161,7 @@ def _detect_all_climaxes_long_audio(
                 check=True,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
-                timeout=90,
+                timeout=45,
             )
 
             audio_b64 = base64.b64encode(chunk_mp3.read_bytes()).decode("ascii")
@@ -185,7 +185,7 @@ def _detect_all_climaxes_long_audio(
             }
             url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent?key={api_key}"
             try:
-                resp = requests.post(url, json=payload, timeout=90)
+                resp = requests.post(url, json=payload, timeout=35)
                 if resp.status_code != 200:
                     last_err = f"HTTP {resp.status_code}: {(resp.text or '')[:160]}"
                     continue
@@ -537,7 +537,8 @@ with st.expander("✂️ Bước 1: Tải Album nhạc remix hottrend → Gemini
                 ok_cnt = 0
                 for idx, uf in enumerate(album_files, start=1):
                     src_p = tmp_album_dir / uf.name
-                    src_p.write_bytes(uf.getvalue())
+                    with open(src_p, "wb") as _fw:
+                        _fw.write(uf.getbuffer())
                     scan_status = st.empty()
                     def _cb(frac, msg):
                         scan_status.info(msg)
