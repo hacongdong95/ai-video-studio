@@ -86,73 +86,125 @@ def _probe_duration_sec(audio_path: Path) -> float:
     return 0.0
 
 
-def _detect_climax_with_gemini(audio_path: Path, api_key: str, clip_len: int = 25) -> tuple[float, float, str]:
-    """Nghe bản nhạc bằng Gemini, trả về đoạn cao trào tối đa 30 giây."""
+def _detect_all_climaxes_long_audio(
+    audio_path: Path,
+    api_key: str,
+    clip_len: int = 30,
+    chunk_sec: int = 480,
+    min_gap_sec: int = 50,
+    progress_cb=None,
+) -> list[tuple[float, float, str]]:
+    """Quét TỪ ĐẦU ĐẾN CUỐI file audio dài (ví dụ nonstop 117MB) bằng cách chia khúc 8 phút,
+    gửi Gemini tìm mọi đoạn cao trào / drop và trả về list (start_sec, end_sec, reason)."""
     clip_len = max(10, min(30, int(clip_len)))
     total_dur = _probe_duration_sec(audio_path)
-    default_start = max(0.0, min(30.0, total_dur * 0.25)) if total_dur > clip_len else 0.0
-    default_end = min(total_dur, default_start + clip_len) if total_dur > 0 else float(clip_len)
+    if total_dur <= 0:
+        return [(0.0, float(clip_len), "Fallback (không đọc được thời lượng)")]
 
-    if not api_key:
-        return default_start, default_end, "Fallback (chưa có GEMINI_API_KEY)"
+    # Nếu file ngắn hơn 90s thì chỉ lấy 1 đoạn
+    if total_dur <= 90:
+        s = max(0.0, total_dur * 0.25)
+        e = min(total_dur, s + clip_len)
+        return [(s, e, "File ngắn")]
 
-    tmp_mp3 = Path(tempfile.mktemp(suffix=".mp3"))
+    results: list[tuple[float, float, str]] = []
+    num_chunks = int((total_dur + chunk_sec - 1) // chunk_sec)
+    tmp_dir = Path(tempfile.mkdtemp(prefix="tt_long_scan_"))
+
     try:
-        subprocess.run(
-            [FFMPEG_BIN, "-y", "-i", str(audio_path), "-ac", "1", "-ar", "22050", "-b:a", "48k", "-t", "180", str(tmp_mp3)],
-            check=True,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            timeout=60,
-        )
-        audio_b64 = base64.b64encode(tmp_mp3.read_bytes()).decode("ascii")
-        prompt = (
-            f"Hãy nghe bản nhạc remix TikTok này và xác định ĐOẠN CAO TRÀO / DROP / HOOK bắt tai nhất "
-            f"(dài tối đa {clip_len} giây, KHÔNG vượt quá 30 giây) để làm nhạc nền cho video ngắn.\n"
-            f"Chỉ trả về DUY NHẤT JSON:\n"
-            f'{{"start_sec": 32, "end_sec": {32 + clip_len}, "reason": "mô tả ngắn"}}'
-        )
-        payload = {
-            "contents": [
-                {
-                    "parts": [
-                        {"text": prompt},
-                        {"inline_data": {"mime_type": "audio/mpeg", "data": audio_b64}},
-                    ]
-                }
-            ],
-            "generationConfig": {"temperature": 0.2},
-        }
-        url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key={api_key}"
-        resp = requests.post(url, json=payload, timeout=60)
-        if resp.status_code == 200:
-            jd = resp.json() or {}
-            txt = (
-                jd.get("candidates", [{}])[0]
-                .get("content", {})
-                .get("parts", [{}])[0]
-                .get("text", "")
+        for ci in range(num_chunks):
+            offset = ci * chunk_sec
+            cur_len = min(chunk_sec, total_dur - offset)
+            if cur_len < 15:
+                continue
+            if progress_cb:
+                progress_cb(ci / max(1, num_chunks), f"Đang quét khúc {ci+1}/{num_chunks} ({int(offset//60)}p{int(offset%60):02d}s – {int((offset+cur_len)//60)}p{int((offset+cur_len)%60):02d}s)...")
+
+            chunk_mp3 = tmp_dir / f"chunk_{ci:03d}.mp3"
+            subprocess.run(
+                [
+                    FFMPEG_BIN, "-y",
+                    "-ss", f"{offset:.2f}",
+                    "-t", f"{cur_len:.2f}",
+                    "-i", str(audio_path),
+                    "-ac", "1", "-ar", "16000", "-b:a", "32k",
+                    str(chunk_mp3),
+                ],
+                check=True,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                timeout=90,
             )
-            m = re.search(r"\{.*?\}", txt, re.S)
-            if m:
-                parsed = json.loads(m.group(0))
-                s = max(0.0, float(parsed.get("start_sec", default_start)))
-                e = float(parsed.get("end_sec", s + clip_len))
-                e = min(e, s + 30.0)  # Ep cung toi da 30s
-                if total_dur > 0:
-                    s = min(s, max(0.0, total_dur - 8.0))
-                    e = min(total_dur, max(s + 8.0, e))
-                return s, e, str(parsed.get("reason") or "Gemini detect drop")
-    except Exception as ex:
-        return default_start, default_end, f"Fallback ({ex})"
-    finally:
-        if tmp_mp3.exists():
+
+            if not api_key:
+                # Fallback không có key: lấy mốc mỗi 2 phút
+                t_local = 30.0
+                while t_local + 15.0 < cur_len:
+                    abs_s = offset + t_local
+                    results.append((abs_s, min(total_dur, abs_s + clip_len), "Fallback định kỳ"))
+                    t_local += 120.0
+                continue
+
+            audio_b64 = base64.b64encode(chunk_mp3.read_bytes()).decode("ascii")
+            prompt = (
+                f"Đây là một khúc dài {int(cur_len)} giây trích từ một file nonstop/album nhạc remix TikTok nhiều bài.\n"
+                f"Hãy nghe từ giây 0 đến giây {int(cur_len)} và liệt kê TẤT CẢ các mốc bắt đầu ĐOẠN CAO TRÀO / DROP / HOOK bắt tai "
+                f"(mỗi bài hát trong khúc này chọn 1 đoạn cao trào hay nhất, các mốc cách nhau ít nhất {min_gap_sec} giây).\n"
+                f"Chỉ trả về DUY NHẤT JSON array đúng định dạng:\n"
+                f'[{{"start_sec": 25, "reason": "drop bài 1"}}, {{"start_sec": 140, "reason": "điệp khúc bài 2"}}]'
+            )
+            payload = {
+                "contents": [
+                    {
+                        "parts": [
+                            {"text": prompt},
+                            {"inline_data": {"mime_type": "audio/mpeg", "data": audio_b64}},
+                        ]
+                    }
+                ],
+                "generationConfig": {"temperature": 0.2},
+            }
+            url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key={api_key}"
             try:
-                tmp_mp3.unlink()
+                resp = requests.post(url, json=payload, timeout=90)
+                if resp.status_code == 200:
+                    txt = (
+                        (resp.json() or {})
+                        .get("candidates", [{}])[0]
+                        .get("content", {})
+                        .get("parts", [{}])[0]
+                        .get("text", "")
+                    )
+                    m = re.search(r"\[.*\]", txt, re.S)
+                    if m:
+                        arr = json.loads(m.group(0))
+                        for item in arr:
+                            if not isinstance(item, dict):
+                                continue
+                            s_loc = max(0.0, min(cur_len - 8.0, float(item.get("start_sec", 0))))
+                            abs_s = offset + s_loc
+                            abs_e = min(total_dur, abs_s + clip_len)
+                            reason = str(item.get("reason") or "Gemini drop").strip()[:40]
+                            results.append((abs_s, abs_e, reason))
             except Exception:
                 pass
+    finally:
+        shutil.rmtree(tmp_dir, ignore_errors=True)
 
-    return default_start, default_end, "Fallback mặc định"
+    # Sắp xếp và lọc trùng (mỗi mốc cách nhau tối thiểu min_gap_sec)
+    results.sort(key=lambda x: x[0])
+    filtered: list[tuple[float, float, str]] = []
+    for s, e, r in results:
+        if not filtered or (s - filtered[-1][0]) >= min_gap_sec:
+            filtered.append((s, e, r))
+    return filtered
+
+
+def _detect_climax_with_gemini(audio_path: Path, api_key: str, clip_len: int = 30) -> tuple[float, float, str]:
+    hits = _detect_all_climaxes_long_audio(audio_path, api_key, clip_len=clip_len)
+    if hits:
+        return hits[0]
+    return 0.0, float(min(30, clip_len)), "Fallback"
 
 
 def _cut_audio_segment(src: Path, out_mp3: Path, start_sec: float, end_sec: float) -> Path:
@@ -429,7 +481,7 @@ with st.expander("✂️ Bước 1: Tải Album nhạc remix hottrend → Gemini
         value="",
         type="password",
     )
-    clip_len = st.slider("Độ dài tối đa mỗi đoạn cao trào (giây, tối đa 30s)", 12, 30, 25, 1)
+    clip_len = st.slider("Độ dài mỗi đoạn cao trào (giây, tối đa 30s)", 12, 30, 30, 1)
     album_files = st.file_uploader(
         "Tải lên 1 loạt bài nhạc remix hottrend (.mp3 / .wav / .m4a)",
         type=["mp3", "wav", "m4a"],
@@ -449,15 +501,24 @@ with st.expander("✂️ Bước 1: Tải Album nhạc remix hottrend → Gemini
                 for idx, uf in enumerate(album_files, start=1):
                     src_p = tmp_album_dir / uf.name
                     src_p.write_bytes(uf.getvalue())
-                    s_sec, e_sec, reason = _detect_climax_with_gemini(src_p, api_k, clip_len=clip_len)
-                    safe_stem = re.sub(r"[^a-zA-Z0-9_-]+", "_", Path(uf.name).stem)[:35]
-                    out_drop = DROP_BGM_DIR / f"drop_{safe_stem}_{int(s_sec)}s_{int(e_sec)}s.mp3"
-                    try:
-                        _cut_audio_segment(src_p, out_drop, s_sec, e_sec)
-                        st.success(f"✅ `{uf.name}` → Cắt `{s_sec:.1f}s – {e_sec:.1f}s` ({reason}) → `{out_drop.name}`")
-                        ok_cnt += 1
-                    except Exception as ex:
-                        st.error(f"❌ Lỗi cắt `{uf.name}`: {ex}")
+                    scan_status = st.empty()
+                    def _cb(frac, msg):
+                        scan_status.info(msg)
+                        pbar.progress(min(0.99, max(0.0, frac)))
+                    hits = _detect_all_climaxes_long_audio(src_p, api_k, clip_len=clip_len, progress_cb=_cb)
+                    scan_status.empty()
+                    safe_stem = re.sub(r"[^a-zA-Z0-9_-]+", "_", Path(uf.name).stem)[:28]
+                    if not hits:
+                        st.warning(f"⚠️ Không tìm thấy đoạn cao trào nào trong `{uf.name}`.")
+                    for h_i, (s_sec, e_sec, reason) in enumerate(hits, start=1):
+                        out_drop = DROP_BGM_DIR / f"drop_{safe_stem}_{h_i:02d}_{int(s_sec)}s_{int(e_sec)}s.mp3"
+                        try:
+                            _cut_audio_segment(src_p, out_drop, s_sec, e_sec)
+                            ok_cnt += 1
+                        except Exception as ex:
+                            st.error(f"❌ Lỗi cắt đoạn {h_i} ({s_sec:.0f}s): {ex}")
+                    if hits:
+                        st.success(f"✅ `{uf.name}` → Gemini quét trọn file & cắt được **{len(hits)}** đoạn cao trào (mỗi đoạn ≤ {clip_len}s)!")
                     pbar.progress(idx / len(album_files))
                 st.info(f"Đã lưu **{ok_cnt}** đoạn nhạc cao trào vào `assets/bgm_drops/`.")
 
