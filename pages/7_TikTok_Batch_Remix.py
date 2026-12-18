@@ -409,7 +409,7 @@ if run_btn:
     # Cơ chế chia KHÔNG đụng hàng: xáo trộn 1 lần rồi rút lần lượt không lặp lại
     shuffled_pool: list[Path] = []
     def _next_unique_bgm() -> Optional[Path]:
-        nonlocal shuffled_pool
+        global shuffled_pool
         if not bgm_pool:
             return None
         if not shuffled_pool:
