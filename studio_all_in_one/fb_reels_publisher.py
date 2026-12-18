@@ -1146,8 +1146,13 @@ def check_and_flush_published_drafts(target_video_id: Optional[str] = None) -> l
     return logs
 
 
+_FB_RATE_LIMIT_UNTIL = 0.0
+
 def ensure_draft_watcher_running() -> None:
-    """Khoi chay luong nen kiem tra ban nhap moi 90 giay (chi chay 1 thread duy nhat)."""
+    """Khoi chay luong nen kiem tra ban nhap moi 10 phut (co circuit-breaker chong loi #80001)."""
+    import os as _os_w
+    if str(_os_w.environ.get("FB_DISABLE_DRAFT_WATCHER", "")).strip().lower() in ("1", "true", "yes"):
+        return
     global _WATCHER_STARTED
     with _WATCHER_LOCK:
         if _WATCHER_STARTED:
@@ -1155,12 +1160,20 @@ def ensure_draft_watcher_running() -> None:
         _WATCHER_STARTED = True
 
     def _watcher_loop() -> None:
+        global _FB_RATE_LIMIT_UNTIL
         while True:
-            time.sleep(90)
+            time.sleep(600)
+            if time.time() < _FB_RATE_LIMIT_UNTIL:
+                continue
             try:
-                check_and_flush_published_drafts()
-            except Exception:
-                pass
+                _res_logs = check_and_flush_published_drafts() or []
+                _joined = " ".join(str(x) for x in _res_logs).lower()
+                if any(k in _joined for k in ("80001", "too many calls", "rate limit", "368", "http 429")):
+                    _FB_RATE_LIMIT_UNTIL = time.time() + 7200  # Tam dung 2 gio khi dinh rate limit
+            except Exception as _ew:
+                _es = str(_ew).lower()
+                if any(k in _es for k in ("80001", "too many calls", "rate limit", "368", "429")):
+                    _FB_RATE_LIMIT_UNTIL = time.time() + 7200
 
     t = threading.Thread(target=_watcher_loop, name="fb-draft-cmt-watcher", daemon=True)
     t.start()
