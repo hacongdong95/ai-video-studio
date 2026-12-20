@@ -368,7 +368,23 @@ _GENERIC_CATEGORY_WORDS = {
     "soc", "da", "toc", "be", "me", "bau", "sau", "sinh", "ngu", "coc", "an",
     "dam", "binh", "ta", "bim", "khan", "den", "quat", "gia", "dung", "phu",
     "kien", "bo", "do", "choi", "sach", "ghe", "ban", "tu", "ke", "hop", "chai",
-    "lo", "goi", "thung", "tui", "chinh", "hang", "mini", "cao", "cap",
+    "lo", "goi", "thung", "chinh", "hang", "mini", "cao", "cap",
+    # Mở rộng từ mô tả ngành hàng phổ biến trên Shopee/TikTok để tách chuẩn tên hãng mọi sản phẩm
+    "rua", "chong", "nang", "tay", "trang", "duong", "am", "mun", "nam", "tham",
+    "nhon", "kho", "nhay", "cam", "hut", "bui", "thong", "minh", "dien", "nhap",
+    "khau", "tre", "nguoi", "lon", "giam", "can", "tang", "chieu", "sung", "duong",
+    "tieu", "hoa", "nang", "giu", "nhiet", "tai", "nghe", "day", "sac", "phong",
+    "nhanh", "sieu", "ben", "cho", "so", "gai", "trai", "nu", "unisex", "form",
+    "rong", "dinh", "nha", "bep", "noi", "dia", "trung", "han", "nhat", "my",
+    "duc", "uc", "phap", "thai", "lan", "goi", "xa", "tam", "body", "moi", "chan",
+    "toan", "than", "khu", "mui", "lan", "nach", "xit", "khoang", "gel", "tinh",
+    "chat", "colagen", "collagen", "vitamin", "canxi", "sat", "kem", "huong",
+    "vi", "thao", "moc", "tu", "nhien", "huu", "co", "organic", "chong", "tham",
+    "inox", "thuy", "nhua", "vai", "cotton", "lua", "jean", "kaki", "len", "ni",
+    "ngan", "dai", "mong", "nhe", "em", "diu", "sach", "sau", "ki", "kiem", "soat",
+    "lao", "trang", "sang", "min", "mem", "muot", "chac", "khoe", "phong", "ngu",
+    "xe", "hoi", "thoai", "may", "ep", "cham", "xay", "sinh", "to", "nau", "com",
+    "am", "sieu", "toc", "ban", "ui", "la", "say", "loc", "khi", "nuoc",
 }
 
 
@@ -395,15 +411,21 @@ def _build_keyword_plan(query: str) -> dict[str, Any]:
     if brand_spaced and brand_fused and brand_spaced != brand_fused:
         full_fused = re.sub(re.escape(brand_spaced), brand_fused, full_fused).strip()
 
-    # CHỈ sinh các biến thể tìm ĐÚNG SẢN PHẨM / THƯƠNG HIỆU (không mở rộng sang từ chung ngành hàng)
+    # Các từ khóa biến thể tìm ĐÚNG SẢN PHẨM / THƯƠNG HIỆU (không mở rộng sang video sai hãng)
     primary_queries: list[str] = []
-    candidates_q = [q_clean, full_fused, brand_spaced, brand_fused]
+    candidates_q = [q_clean, full_fused]
+    if category_phrase and brand_spaced:
+        candidates_q.append(f"{category_phrase} {brand_spaced}")
+    if category_phrase and brand_fused and brand_fused != brand_spaced:
+        candidates_q.append(f"{category_phrase} {brand_fused}")
+    candidates_q += [brand_spaced, brand_fused]
     if brand_fused and len(brand_fused) >= 4:
         candidates_q.append(f"review {brand_fused}")
     if brand_spaced and brand_spaced != brand_fused and len(brand_spaced) >= 4:
         candidates_q.append(f"review {brand_spaced}")
-    if category_phrase and brand_fused:
-        candidates_q.append(f"{category_phrase} {brand_fused}")
+    # Thêm biến thể ghép 2 từ đầu của loại sản phẩm + tên hãng (VD: "sua hat cari mum", "sua rua mat cerave")
+    if len(category_tokens) >= 2 and brand_spaced:
+        candidates_q.append(f"{' '.join(category_tokens[:2])} {brand_spaced}")
 
     for qv in candidates_q:
         qv = re.sub(r"\s+", " ", qv).strip()
@@ -411,13 +433,13 @@ def _build_keyword_plan(query: str) -> dict[str, Any]:
             primary_queries.append(qv)
 
     discover_slugs: list[str] = []
-    for src in (q_no_acc, full_fused, brand_spaced, brand_fused):
+    for src in (q_no_acc, full_fused, f"{category_phrase} {brand_spaced}".strip(), brand_spaced, brand_fused):
         slug = re.sub(r"[^a-z0-9]+", "-", src).strip("-")
         if slug and len(slug) >= 3 and slug not in discover_slugs:
             discover_slugs.append(slug)
 
     tag_slugs: list[str] = []
-    for src in (brand_fused, "".join(core), "".join(category_tokens[:2]) + brand_fused):
+    for src in (brand_fused, "".join(category_tokens[:2]) + brand_fused, "".join(core)):
         ts = re.sub(r"[^a-z0-9]", "", src)
         if ts and 3 <= len(ts) <= 35 and ts not in tag_slugs:
             tag_slugs.append(ts)
@@ -431,15 +453,15 @@ def _build_keyword_plan(query: str) -> dict[str, Any]:
         "brand_fused": brand_fused,
         "category_tokens": category_tokens,
         "category_phrase": category_phrase,
-        "primary_queries": primary_queries[:6],
+        "primary_queries": primary_queries[:7],
         "expand_queries": [],
-        "discover_slugs": discover_slugs[:4],
+        "discover_slugs": discover_slugs[:5],
         "tag_slugs": tag_slugs[:4],
     }
 
 
 def _score_product_match(plan: dict[str, Any], real_text: str, author: str = "") -> tuple[float, str]:
-    """Lọc CHÍNH XÁC 100% theo sản phẩm trên CAPTION/TIÊU ĐỀ THẬT (không chấm trên từ khóa truy vấn)."""
+    """Lọc CHÍNH XÁC 100% theo sản phẩm trên CAPTION/TIÊU ĐỀ THẬT (tuyệt đối không trộn video sai hãng)."""
     if not (real_text or "").strip():
         return 0.0, ""
 
@@ -447,6 +469,7 @@ def _score_product_match(plan: dict[str, Any], real_text: str, author: str = "")
     brand_tokens = plan["brand_tokens"]
     brand_spaced = plan["brand_spaced"]
     brand_fused = plan["brand_fused"]
+    cat_tokens = plan["category_tokens"]
 
     hay_norm = _strip_accents(f"{real_text} {author}").lower()
     hay_compact = re.sub(r"[^a-z0-9]", "", hay_norm)
@@ -455,6 +478,7 @@ def _score_product_match(plan: dict[str, Any], real_text: str, author: str = "")
         return 0.0, ""
 
     matched_core = sum(1 for t in core if (t in hay_words or (len(t) >= 3 and t in hay_compact)))
+    matched_cat = sum(1 for t in cat_tokens if (t in hay_words or (len(t) >= 3 and t in hay_compact)))
     ratio_core = matched_core / max(1, len(core))
 
     if brand_tokens:
@@ -465,11 +489,23 @@ def _score_product_match(plan: dict[str, Any], real_text: str, author: str = "")
         matched_brand = sum(1 for t in brand_tokens if (t in hay_words or (len(t) >= 4 and t in hay_compact)))
         all_brand_hit = (matched_brand == len(brand_tokens))
         long_brand_hit = len(brand_tokens) >= 3 and matched_brand >= len(brand_tokens) - 1
+
         if brand_exact_hit or all_brand_hit or long_brand_hit:
-            return round(min(1.0, 0.75 + 0.25 * ratio_core), 3), "exact"
+            return round(min(1.0, 0.78 + 0.22 * ratio_core), 3), "exact"
+
+        # Nếu tên sản phẩm kèm mã model có số (VD: 'lock ejf351', 'kalite q10'):
+        # cho phép khớp đúng tên hãng chính + từ khóa ngành hàng (điểm thấp hơn để ưu tiên đúng mã model trước)
+        non_digit_brands = [t for t in brand_tokens if not any(ch.isdigit() for ch in t)]
+        has_digit_model = len(non_digit_brands) < len(brand_tokens)
+        if has_digit_model and non_digit_brands:
+            nd_matched = sum(1 for t in non_digit_brands if (t in hay_words or (len(t) >= 4 and t in hay_compact)))
+            if nd_matched == len(non_digit_brands) and (matched_cat >= 1 or not cat_tokens):
+                return round(0.70 + 0.12 * ratio_core, 3), "exact"
+
         return 0.0, ""
 
-    needed = len(core) if len(core) <= 3 else max(3, math.ceil(len(core) * 0.8))
+    # Sản phẩm không có tên hãng riêng (VD: "nồi chiên không dầu")
+    needed = len(core) if len(core) <= 3 else max(3, math.ceil(len(core) * 0.75))
     if matched_core >= needed:
         return round(0.70 + 0.30 * ratio_core, 3), "exact"
     return 0.0, ""
@@ -614,7 +650,7 @@ def _fetch_tiktok_oembed(url: str) -> tuple[str, str]:
             "https://www.tiktok.com/oembed",
             params={"url": url},
             headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/131.0.0.0"},
-            timeout=10,
+            timeout=9,
         )
         if r.status_code == 200:
             jd = r.json()
@@ -633,7 +669,7 @@ def _fetch_tiktok_meta_ytdlp(url: str) -> tuple[str, str]:
                 "--print", "%(description).200s ||| %(title).200s ||| %(uploader)s",
                 url,
             ],
-            capture_output=True, text=True, timeout=15,
+            capture_output=True, text=True, timeout=14,
         )
         lines = [ln.strip() for ln in (proc.stdout or "").splitlines() if "|||" in ln]
         if lines:
@@ -647,18 +683,24 @@ def _fetch_tiktok_meta_ytdlp(url: str) -> tuple[str, str]:
     return "", ""
 
 
-def _search_tiktok_videos(query: str, max_results: int = 5, auto_expand: bool = True) -> list[dict[str, Any]]:
-    """Tìm CHÍNH XÁC video TikTok của sản phẩm (chấm điểm 100% trên CAPTION THẬT)."""
+def _search_tiktok_videos(query: str, max_results: int = 8, auto_expand: bool = True) -> list[dict[str, Any]]:
+    """
+    Tìm ĐỦ số lượng video TikTok ĐÚNG SẢN PHẨM (chỉ dừng khi số video ĐÃ XÁC THỰC đủ max_results,
+    tuyệt đối không dừng sớm vì số ứng viên thô/rác).
+    """
     _LAST_SEARCH_ERRORS.clear()
     _LAST_REJECTED_CANDIDATES.clear()
 
     plan = _build_keyword_plan(query)
     candidates: dict[str, dict[str, Any]] = {}
+    verified_exact: dict[str, dict[str, Any]] = {}
+    checked_urls: set[str] = set()
     seed_pages: list[str] = []
+    ytdlp_checks = 0
 
     def _add_seed_page(page_url: str) -> None:
         su = _normalize_tiktok_seed_page(page_url)
-        if su and su not in seed_pages and len(seed_pages) < 8:
+        if su and su not in seed_pages and len(seed_pages) < 10:
             seed_pages.append(su)
 
     def _add_candidate(
@@ -687,27 +729,76 @@ def _search_tiktok_videos(query: str, max_results: int = 5, auto_expand: bool = 
         else:
             if real_caption and not candidates[u]["real_caption"]:
                 candidates[u]["real_caption"] = real_caption.strip()
+                checked_urls.discard(u)
             if search_snippet and not candidates[u]["search_snippet"]:
                 candidates[u]["search_snippet"] = search_snippet.strip()
             if author and not candidates[u]["author"]:
                 candidates[u]["author"] = author.strip()
             if direct_mp4 and not candidates[u]["direct_mp4"]:
                 candidates[u]["direct_mp4"] = direct_mp4
+                if u in verified_exact:
+                    verified_exact[u]["direct_mp4"] = direct_mp4
+
+    def _verify_unchecked() -> list[dict[str, Any]]:
+        nonlocal ytdlp_checks
+        for u, item in list(candidates.items()):
+            if u in checked_urls:
+                continue
+            checked_urls.add(u)
+            real_cap = item.get("real_caption", "")
+            author = item.get("author", "")
+            if not real_cap:
+                oe_title, oe_author = _fetch_tiktok_oembed(u)
+                if oe_title:
+                    real_cap = oe_title
+                    item["real_caption"] = oe_title
+                if oe_author:
+                    author = oe_author
+                    item["author"] = oe_author
+            if not real_cap and ytdlp_checks < 10:
+                ytdlp_checks += 1
+                yd_title, yd_author = _fetch_tiktok_meta_ytdlp(u)
+                if yd_title:
+                    real_cap = yd_title
+                    item["real_caption"] = yd_title
+                if yd_author and not author:
+                    author = yd_author
+                    item["author"] = yd_author
+
+            text_to_check = real_cap if real_cap else item.get("search_snippet", "")
+            score, tier = _score_product_match(plan, real_text=text_to_check, author=author)
+            if score > 0.0 and tier == "exact":
+                enriched = dict(item)
+                enriched["title"] = (real_cap or item.get("search_snippet") or "")[:160]
+                enriched["score"] = score
+                enriched["match_tier"] = "exact"
+                verified_exact[u] = enriched
+            else:
+                if len(_LAST_REJECTED_CANDIDATES) < 25:
+                    msg = f"[LOẠI - {item.get('source')}] {u} | Caption: {(real_cap or item.get('search_snippet') or '(trống)')[:90]}"
+                    if msg not in _LAST_REJECTED_CANDIDATES:
+                        _LAST_REJECTED_CANDIDATES.append(msg)
+
+        res = list(verified_exact.values())
+        res.sort(key=lambda x: (x["score"], 1 if x.get("direct_mp4") else 0), reverse=True)
+        return res
 
     def _run_tikwm(kw_list: list[str]) -> None:
-        for idx_k, kw in enumerate(kw_list):
-            if len(candidates) >= 48:
+        req_count = 0
+        for kw in kw_list:
+            if len(_verify_unchecked()) >= max_results:
                 break
-            for cur_val in ("0", "30"):
-                if len(candidates) >= 48:
+            for sort_t, cur_val in (("0", "0"), ("0", "30"), ("1", "0")):
+                if len(_verify_unchecked()) >= max_results:
                     break
-                if idx_k > 0 or cur_val != "0":
+                if req_count > 0:
                     time.sleep(1.15)
+                req_count += 1
                 try:
                     st_code, body = _http_req_chrome(
                         "POST",
                         "https://www.tikwm.com/api/feed/search",
-                        data={"keywords": kw, "count": "30", "cursor": cur_val, "publish_time": "0", "sort_type": "0"},
+                        data={"keywords": kw, "count": "30", "cursor": cur_val, "publish_time": "0", "sort_type": sort_t},
                         extra_headers={
                             "Referer": "https://www.tikwm.com/",
                             "Origin": "https://www.tikwm.com",
@@ -732,19 +823,23 @@ def _search_tiktok_videos(query: str, max_results: int = 5, auto_expand: bool = 
                         for v in vids:
                             vid_id = str(v.get("video_id") or v.get("aweme_id") or "")
                             uid = str(((v.get("author") or {}).get("unique_id")) or "")
+                            cap = str(v.get("title") or "").strip()
+                            nick = str(((v.get("author") or {}).get("nickname")) or uid)
                             play_u = str(v.get("play") or "")
                             if play_u.startswith("/"):
                                 play_u = "https://www.tikwm.com" + play_u
                             if vid_id and uid:
-                                _add_candidate(
-                                    "tikwm",
-                                    f"https://www.tiktok.com/@{uid}/video/{vid_id}",
-                                    real_caption=str(v.get("title") or ""),
-                                    author=str(((v.get("author") or {}).get("nickname")) or uid),
-                                    direct_mp4=play_u,
-                                    duration=int(v.get("duration") or 0),
-                                )
-                        if len(vids) < 12:
+                                u_full = f"https://www.tiktok.com/@{uid}/video/{vid_id}"
+                                # Chấm điểm ngay trên caption thật từ TikWM để rác không làm nghẽn bộ đệm
+                                sc_pre, tr_pre = _score_product_match(plan, real_text=cap, author=nick)
+                                if sc_pre > 0.0 and tr_pre == "exact":
+                                    _add_candidate(
+                                        "tikwm", u_full, real_caption=cap, author=nick,
+                                        direct_mp4=play_u, duration=int(v.get("duration") or 0),
+                                    )
+                                elif len(_LAST_REJECTED_CANDIDATES) < 20:
+                                    _LAST_REJECTED_CANDIDATES.append(f"[LOẠI - tikwm] {u_full} | Caption: {cap[:85]}")
+                        if len(vids) < 12 and sort_t == "0":
                             break
                     else:
                         _LAST_SEARCH_ERRORS.append(f"TikWM HTTP {st_code} ({kw})")
@@ -755,10 +850,10 @@ def _search_tiktok_videos(query: str, max_results: int = 5, auto_expand: bool = 
 
     def _run_yahoo(kw_list: list[str]) -> None:
         for kw in kw_list:
-            if len(candidates) >= 32:
+            if len(_verify_unchecked()) >= max_results:
                 break
             for yq in (f"site:tiktok.com {kw}", f"tiktok.com/@ {kw}"):
-                if len(candidates) >= 32:
+                if len(_verify_unchecked()) >= max_results:
                     break
                 try:
                     st_code, body = _http_get_chrome("https://vn.search.yahoo.com/search", params={"p": yq, "n": "20"}, timeout=16)
@@ -795,10 +890,10 @@ def _search_tiktok_videos(query: str, max_results: int = 5, auto_expand: bool = 
         try:
             with DDGS_cls() as ddgs:
                 for kw in kw_list:
-                    if len(candidates) >= 32:
+                    if len(_verify_unchecked()) >= max_results:
                         break
                     for dq in (f"site:tiktok.com {kw}", f"tiktok {kw}"):
-                        if len(candidates) >= 32:
+                        if len(_verify_unchecked()) >= max_results:
                             break
                         try:
                             for item in (ddgs.text(dq, region="vn-vi", max_results=15) or []):
@@ -823,10 +918,10 @@ def _search_tiktok_videos(query: str, max_results: int = 5, auto_expand: bool = 
 
     def _run_bing(kw_list: list[str]) -> None:
         for kw in kw_list:
-            if len(candidates) >= 32:
+            if len(_verify_unchecked()) >= max_results:
                 break
             for bq in (f"site:tiktok.com {kw}", f"tiktok.com/@ {kw}"):
-                if len(candidates) >= 32:
+                if len(_verify_unchecked()) >= max_results:
                     break
                 try:
                     st_code, body = _http_get_chrome(
@@ -859,8 +954,8 @@ def _search_tiktok_videos(query: str, max_results: int = 5, auto_expand: bool = 
             _add_seed_page(f"https://www.tiktok.com/discover/{sl}")
         for ts in plan["tag_slugs"]:
             _add_seed_page(f"https://www.tiktok.com/tag/{ts}")
-        for page_u in seed_pages[:6]:
-            if len(candidates) >= 36:
+        for page_u in seed_pages[:7]:
+            if len(_verify_unchecked()) >= max_results:
                 break
             try:
                 st_code, body = _http_get_chrome(page_u, timeout=14)
@@ -870,59 +965,33 @@ def _search_tiktok_videos(query: str, max_results: int = 5, auto_expand: bool = 
             except Exception as _es:
                 _LAST_SEARCH_ERRORS.append(f"TikTok page ({page_u[:50]}): {_es}")
 
-    def _verify_candidates() -> list[dict[str, Any]]:
-        exact_list: list[dict[str, Any]] = []
-        ytdlp_checks = 0
-        for u, item in list(candidates.items())[:50]:
-            real_cap = item.get("real_caption", "")
-            author = item.get("author", "")
-            if not real_cap:
-                oe_title, oe_author = _fetch_tiktok_oembed(u)
-                if oe_title:
-                    real_cap = oe_title
-                    item["real_caption"] = oe_title
-                if oe_author:
-                    author = oe_author
-                    item["author"] = oe_author
-            if not real_cap and ytdlp_checks < 6:
-                ytdlp_checks += 1
-                yd_title, yd_author = _fetch_tiktok_meta_ytdlp(u)
-                if yd_title:
-                    real_cap = yd_title
-                    item["real_caption"] = yd_title
-                if yd_author and not author:
-                    author = yd_author
-                    item["author"] = yd_author
-
-            text_to_check = real_cap if real_cap else item.get("search_snippet", "")
-            score, tier = _score_product_match(plan, real_text=text_to_check, author=author)
-            if score > 0.0 and tier == "exact":
-                enriched = dict(item)
-                enriched["title"] = (real_cap or item.get("search_snippet") or "")[:160]
-                enriched["score"] = score
-                enriched["match_tier"] = "exact"
-                exact_list.append(enriched)
-            else:
-                msg = f"[LOẠI - {item.get('source')}] {u} | Caption: {(real_cap or item.get('search_snippet') or '(trống)')[:90]}"
-                if msg not in _LAST_REJECTED_CANDIDATES:
-                    _LAST_REJECTED_CANDIDATES.append(msg)
-
-        exact_list.sort(key=lambda x: (x["score"], 1 if x.get("direct_mp4") else 0), reverse=True)
-        return exact_list
-
-    _run_tikwm(plan["primary_queries"][:5])
-    if len(candidates) < max_results * 3:
-        _run_yahoo(plan["primary_queries"][:4])
-    if len(candidates) < max_results * 3:
-        _run_ddgs(plan["primary_queries"][:3])
-    if len(candidates) < max_results * 3:
-        _run_bing(plan["primary_queries"][:3])
-    _harvest_seed_pages()
-
-    exact_found = _verify_candidates()
+    # CHỈ DỪNG KHI SỐ VIDEO ĐÃ XÁC THỰC KHỚP SẢN PHẨM ĐỦ max_results
+    _run_tikwm(plan["primary_queries"][:6])
+    exact_found = _verify_unchecked()
     if len(exact_found) >= max_results:
         return exact_found[:max_results]
 
+    _run_yahoo(plan["primary_queries"][:4])
+    exact_found = _verify_unchecked()
+    if len(exact_found) >= max_results:
+        return exact_found[:max_results]
+
+    _run_ddgs(plan["primary_queries"][:4])
+    exact_found = _verify_unchecked()
+    if len(exact_found) >= max_results:
+        return exact_found[:max_results]
+
+    _run_bing(plan["primary_queries"][:4])
+    exact_found = _verify_unchecked()
+    if len(exact_found) >= max_results:
+        return exact_found[:max_results]
+
+    _harvest_seed_pages()
+    exact_found = _verify_unchecked()
+    if len(exact_found) >= max_results:
+        return exact_found[:max_results]
+
+    # Dự phòng Playwright nếu cả 5 nguồn trên vẫn chưa đủ số video xác thực
     try:
         from playwright.sync_api import sync_playwright
         launch_kwargs: dict[str, Any] = {
@@ -940,7 +1009,9 @@ def _search_tiktok_videos(query: str, max_results: int = 5, auto_expand: bool = 
                 locale="vi-VN",
             )
             page = context.new_page()
-            for q_pw in plan["primary_queries"][:2]:
+            for q_pw in plan["primary_queries"][:3]:
+                if len(_verify_unchecked()) >= max_results:
+                    break
                 try:
                     page.goto(
                         f"https://www.bing.com/search?q={urllib.parse.quote('site:tiktok.com ' + q_pw)}&setlang=vi",
@@ -962,8 +1033,8 @@ def _search_tiktok_videos(query: str, max_results: int = 5, auto_expand: bool = 
                 f"https://www.tiktok.com/discover/{plan['discover_slugs'][0]}" if plan["discover_slugs"] else "",
                 f"https://www.tiktok.com/search/video?q={urllib.parse.quote(plan['primary_queries'][0])}",
             ):
-                if not t_u:
-                    continue
+                if not t_u or len(_verify_unchecked()) >= max_results:
+                    break
                 try:
                     page.goto(t_u, wait_until="domcontentloaded", timeout=25000)
                     page.wait_for_timeout(4000)
@@ -972,29 +1043,11 @@ def _search_tiktok_videos(query: str, max_results: int = 5, auto_expand: bool = 
                 except Exception:
                     continue
             browser.close()
-        exact_found = _verify_candidates()
+        exact_found = _verify_unchecked()
     except Exception as _e_pw:
         _LAST_SEARCH_ERRORS.append(f"Playwright: {_e_pw}")
 
     return exact_found[:max_results]
-
-
-def _is_valid_video_file(path: Path) -> bool:
-    """Xác thực file tải về đúng là video có luồng hình hợp lệ (loại trang HTML/JSON lỗi hoặc file hỏng)."""
-    try:
-        if not path.exists() or path.stat().st_size < 30_000:
-            return False
-        head = path.read_bytes()[:64].lstrip().lower()
-        if head.startswith((b"<html", b"<!doc", b"{", b"[", b"<?xml")):
-            return False
-        proc = subprocess.run(
-            [_get_ffmpeg_exe(), "-i", str(path)],
-            capture_output=True, text=True, timeout=15,
-        )
-        stderr = proc.stderr or ""
-        return ("Video:" in stderr) and ("Invalid data found" not in stderr)
-    except Exception:
-        return False
 
 
 def _download_video(item: dict[str, Any], out_path: Path) -> bool:
@@ -2463,6 +2516,11 @@ if product_name.strip():
         + (f" | Mở rộng nếu thiếu: `{'`, `'.join(_kp['expand_queries'])}`" if (auto_expand_kw and _kp['expand_queries']) else "")
     )
 
+require_multi_video = st.checkbox(
+    "Bắt buộc có ít nhất 2 video khác nhau mới ghép (tránh xuất chỉ 1 video khi chọn mix nhiều video)",
+    value=True,
+)
+
 if st.button("🚀 Tìm đúng video sản phẩm trên TikTok, lắp ghép & xuất video sạch", type="primary", use_container_width=True):
     if not product_name.strip():
         st.warning("Hãy nhập tên sản phẩm trước khi chạy.")
@@ -2470,11 +2528,12 @@ if st.button("🚀 Tìm đúng video sản phẩm trên TikTok, lắp ghép & xu
 
     with st.status("Đang tìm đúng video sản phẩm & dựng mashup...", expanded=True) as status:
         st.write(f"🔍 Đang tìm và xác thực caption thật trên TikTok cho: **{product_name.strip()}**...")
-        items = _search_tiktok_videos(product_name.strip(), max_results=num_videos, auto_expand=auto_expand_kw)
+        pool_target = max(num_videos * 2, num_videos + 4)
+        items = _search_tiktok_videos(product_name.strip(), max_results=pool_target, auto_expand=auto_expand_kw)
 
         if not items:
             status.update(label="Không tìm thấy video TikTok nào khớp đúng sản phẩm này.", state="error")
-            st.error("Thử rút gọn tên sản phẩm về đúng **tên chính + thương hiệu** (VD: `Sữa hạt Cari Mum` hoặc `Cari Mum`).")
+            st.error("Thử rút gọn tên sản phẩm về đúng **Loại sản phẩm + Tên hãng** (VD: `Sữa hạt Cari Mum`, `Sữa rửa mặt CeraVe`, `Nồi chiên Lock&Lock`).")
             if _LAST_REJECTED_CANDIDATES:
                 with st.expander(f"Các video tìm thấy nhưng bị LOẠI vì sai sản phẩm ({len(_LAST_REJECTED_CANDIDATES)})", expanded=True):
                     for rj in _LAST_REJECTED_CANDIDATES[:12]:
@@ -2485,22 +2544,42 @@ if st.button("🚀 Tìm đúng video sản phẩm trên TikTok, lắp ghép & xu
                         st.code(err)
             st.stop()
 
-        st.success(f"Đã tìm & xác thực đúng **{len(items)} video TikTok** của sản phẩm:")
-        for idx, it in enumerate(items, 1):
-            badge = "✅ Đúng SP" if it.get("match_tier") == "exact" else "🔎 Mở rộng từ khóa"; st.markdown(f"- **Video {idx}** [{badge} `{int(it.get('score', 0)*100)}%`]: {it.get('title') or '(không tiêu đề)'} — [Link]({it.get('url')})")
+        st.success(f"Đã tìm & xác thực đúng **{len(items)} video TikTok** của sản phẩm (cần tải đủ **{num_videos}** video để mix):")
+        for idx, it in enumerate(items[:max(num_videos, 6)], 1):
+            st.markdown(f"- **Ứng viên {idx}** [Đúng SP `{int(it.get('score', 0)*100)}%` | `{it.get('source','')}`]: {it.get('title') or '(không tiêu đề)'} — [Link]({it.get('url')})")
 
         work_dir = Path(tempfile.mkdtemp(prefix="shopee_mashup_"))
         _LAST_DOWNLOAD_ERRORS.clear()
         downloaded: list[Path] = []
+        used_items: list[dict[str, Any]] = []
         raw_captions: list[str] = []
 
+        # Tải lần lượt từ hàng đợi dự phòng cho đến khi đủ đúng số num_videos bạn yêu cầu
         for idx, it in enumerate(items, 1):
-            st.write(f"⬇️ Đang tải video {idx}/{len(items)}: {str(it.get('title') or '')[:65]}...")
-            dest = work_dir / f"src_{idx:02d}.mp4"
+            if len(downloaded) >= num_videos:
+                break
+            st.write(f"Đang tải video ({len(downloaded)+1}/{num_videos} — thử nguồn #{idx}): {str(it.get('title') or '')[:65]}...")
+            dest = work_dir / f"src_{len(downloaded)+1:02d}.mp4"
             if _download_video(it, dest):
                 downloaded.append(dest)
+                used_items.append(it)
                 if it.get("title"):
                     raw_captions.append(str(it["title"]))
+
+        if used_items:
+            items = used_items
+
+        if len(downloaded) < num_videos:
+            if num_videos >= 2 and len(downloaded) == 1 and require_multi_video:
+                status.update(label=f"Mới chỉ tìm & tải được 1/{num_videos} video đúng sản phẩm — đã dừng để không xuất clip chỉ 1 video.", state="error")
+                st.warning("Chỉ có **1 video** khớp đúng từ khóa vừa nhập. Hãy thử rút gọn tên sản phẩm (bỏ bớt chữ mô tả phụ, chỉ giữ **Loại SP + Tên hãng**) hoặc bỏ tích ô **Bắt buộc có ít nhất 2 video khác nhau** nếu bạn vẫn muốn xuất từ 1 video này.")
+                if _LAST_REJECTED_CANDIDATES:
+                    with st.expander(f"Xem các video bị loại ({len(_LAST_REJECTED_CANDIDATES)}) để chỉnh từ khóa", expanded=True):
+                        for rj in _LAST_REJECTED_CANDIDATES[:12]:
+                            st.code(rj)
+                st.stop()
+            elif len(downloaded) > 0:
+                st.warning(f"Trên TikTok hiện chỉ tìm & tải được **{len(downloaded)}/{num_videos} video** khớp chính xác sản phẩm này — hệ thống sẽ cắt ghép đan xen nhiều góc máy từ {len(downloaded)} video này.")
 
         if not downloaded:
             status.update(label="Không tải được video nào (xem chi tiết lỗi bên dưới).", state="error")
