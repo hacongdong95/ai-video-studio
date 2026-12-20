@@ -1358,34 +1358,92 @@ def _render_live_preview(cfg: dict[str, Any], logo_bytes: bytes | None, sample_s
 
 # ========================== AI VIẾT KỊCH BẢN SHOPEE SẠCH ==========================
 
-_VOICE_OPTIONS = [
-    "Hoài My - Nữ miền Nam (Edge-TTS)",
-    "Nam Minh - Nam miền Bắc (Edge-TTS)",
-    "Google Nữ Việt Nam (gTTS - Đồng nhất 100%)",
-]
+# === TAB8_ALL_VOICES_SYNC_START ===
+_TAB8_VOICE_MAP: dict[str, dict] = {}
+try:
+    from studio_all_in_one.mc_avatar_aio import VOICE_PRESETS_AIO as _MC_VP
+    for _lbl, _spec in (_MC_VP or {}).items():
+        if isinstance(_spec, dict) and _spec.get("voice"):
+            _TAB8_VOICE_MAP[str(_lbl)] = {
+                "engine": "edge",
+                "voice": str(_spec["voice"]),
+                "rate_offset": int(_spec.get("rate_offset", 0) or 0),
+                "pitch": int(_spec.get("pitch", 0) or 0),
+            }
+except Exception:
+    pass
 
+try:
+    from studio_all_in_one.voice_cloner_studio import EXTENDED_VI_VOICES as _EXT_VV
+    for _item in (_EXT_VV or []):
+        if not isinstance(_item, dict):
+            continue
+        _lbl = str(_item.get("label") or "").strip()
+        _vid = str(_item.get("voice") or "").strip()
+        if not _lbl or not _vid or _vid == "CLONE_MY_VOICE":
+            continue
+        _ro = 0
+        _pt = 0
+        try:
+            _ro = int(str(_item.get("rate") or "0").replace("%", "").replace("+", "").strip() or 0)
+        except Exception:
+            _ro = 0
+        try:
+            _pt = int(str(_item.get("pitch") or "0").lower().replace("hz", "").replace("+", "").strip() or 0)
+        except Exception:
+            _pt = 0
+        if _lbl not in _TAB8_VOICE_MAP:
+            _TAB8_VOICE_MAP[_lbl] = {"engine": "edge", "voice": _vid, "rate_offset": _ro, "pitch": _pt}
+except Exception:
+    pass
+
+_BASE_3_VOICES = [
+    "Hoài My - Nữ miền Nam (Tự nhiên)",
+    "Nam Minh - Nam miền Bắc (Chuẩn rõ)",
+    "Google gTTS - Nữ tiếng Việt (Dự phòng)",
+]
+_VOICE_OPTIONS = list(dict.fromkeys(list(_TAB8_VOICE_MAP.keys()) + _BASE_3_VOICES))
+
+def _resolve_voice_full(voice_label: str) -> tuple[str, str, int, int]:
+    vl = str(voice_label or "").strip()
+    if vl in _TAB8_VOICE_MAP:
+        sp = _TAB8_VOICE_MAP[vl]
+        return str(sp["engine"]), str(sp["voice"]), int(sp["rate_offset"]), int(sp["pitch"])
+    norm = _strip_accents(vl).lower()
+    if "gtts" in norm or "google" in norm:
+        return "gtts", "vi", 0, 0
+    for _k, _sp in _TAB8_VOICE_MAP.items():
+        if _strip_accents(_k).lower() == norm:
+            return str(_sp["engine"]), str(_sp["voice"]), int(_sp["rate_offset"]), int(_sp["pitch"])
+    if "nam minh" in norm or "namminh" in norm or ("nam " in norm and "nu " not in norm):
+        return "edge", "vi-VN-NamMinhNeural", 0, 0
+    return "edge", "vi-VN-HoaiMyNeural", 0, 0
 
 def _resolve_voice_spec(voice_label: str) -> tuple[str, str]:
-    """Trả về (engine, voice_id) để khóa đồng nhất đúng 1 giọng đọc xuyên suốt toàn video."""
-    norm = _strip_accents(str(voice_label or "")).lower()
-    if "gtts" in norm or "google" in norm:
-        return "gtts", "vi"
-    if "nam minh" in norm or "mien bac" in norm or "namminh" in norm:
-        return "edge", "vi-VN-NamMinhNeural"
-    return "edge", "vi-VN-HoaiMyNeural"
-
+    eng, vid, _, _ = _resolve_voice_full(voice_label)
+    return eng, vid
 
 def _resolve_voice_id(voice_label: str) -> str:
-    return _resolve_voice_spec(voice_label)[1]
-
+    return _resolve_voice_full(voice_label)[1]
 
 def _normalize_voice_option(voice_label: str) -> str:
-    eng, vid = _resolve_voice_spec(voice_label)
+    vl = str(voice_label or "").strip()
+    if vl in _VOICE_OPTIONS:
+        return vl
+    norm = _strip_accents(vl).lower()
+    for opt in _VOICE_OPTIONS:
+        if _strip_accents(opt).lower() == norm:
+            return opt
+    eng, vid, _, _ = _resolve_voice_full(vl)
     if eng == "gtts":
-        return _VOICE_OPTIONS[2]
+        return "Google gTTS - Nữ tiếng Việt (Dự phòng)"
     if vid == "vi-VN-NamMinhNeural":
-        return _VOICE_OPTIONS[1]
+        for opt in _VOICE_OPTIONS:
+            if "Nam Minh" in opt:
+                return opt
     return _VOICE_OPTIONS[0]
+# === TAB8_ALL_VOICES_SYNC_END ===
+
 
 
 def _run_coro_safe(coro):
@@ -1587,7 +1645,10 @@ def _synthesize_voice_preview(voice_label: str, speed_pct: int = 8, sample_text:
             import edge_tts
 
             async def _gen():
-                comm = edge_tts.Communicate(text=text, voice=voice_id, rate=f"{int(speed_pct):+d}%")
+                _eng_pv, _vid_pv, _ro_pv, _pt_pv = _resolve_voice_full(voice_label)
+                _rate_str = f"{max(-50, min(80, int(speed_pct) + _ro_pv)):+d}%"
+                _pitch_str = f"{max(-50, min(50, _pt_pv)):+d}Hz"
+                comm = edge_tts.Communicate(text=text, voice=_vid_pv, rate=_rate_str, pitch=_pitch_str)
                 await comm.save(str(mp3_p))
 
             last_e = ""
