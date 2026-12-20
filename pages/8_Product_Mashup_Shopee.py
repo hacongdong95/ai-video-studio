@@ -2716,7 +2716,10 @@ def _upload_mashup_to_gdrive(
                 pass
 
 # === TAB8_TIKWM_MULTI_SEARCH_START ===
+import json as _ms_json
 import re as _ms_re
+import subprocess as _ms_sub
+import sys as _ms_sys
 import time as _ms_time
 import unicodedata as _ms_ud
 import urllib.parse as _ms_up
@@ -2730,7 +2733,7 @@ def _ms_norm(s: str) -> str:
 
 def _ms_query_tokens(query: str) -> list[str]:
     raw = [t for t in _ms_norm(query).split() if len(t) >= 2]
-    stops = {'review', 'chinh', 'hang', 'gia', 're', 'shopee', 'tiktok', 'video', 'cho', 'cua', 'va', 'mua', 'san', 'pham'}
+    stops = {'review', 'chinh', 'hang', 'gia', 're', 'shopee', 'tiktok', 'video', 'cho', 'cua', 'va', 'mua', 'san', 'pham', 'shorts'}
     filtered = [t for t in raw if t not in stops]
     return filtered if filtered else raw
 
@@ -2752,35 +2755,31 @@ def _ms_match_score(query: str, title: str) -> int:
 
 def _ms_extract_vid_id(url: str) -> str:
     m = _ms_re.search(r'/video/(\d{10,22})', str(url or ''))
-    return m.group(1) if m else ''
+    if m:
+        return m.group(1)
+    m2 = _ms_re.search(r'(?:v=|/shorts/|youtu\.be/)([A-Za-z0-9_-]{11})', str(url or ''))
+    return m2.group(1) if m2 else ''
 
-def _ms_search_tikwm_api(query: str, count: int = 20) -> list[dict]:
+def _ms_search_tikwm_api(query: str, count: int = 16) -> list[dict]:
     out = []
     q_clean = str(query or '').strip()
     if not q_clean:
         return out
-    queries = [q_clean]
-    if 'review' not in _ms_norm(q_clean):
-        queries.append(f'{q_clean} review')
-    seen_ids = set()
     headers = {
         'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
         'Accept': 'application/json, text/plain, */*',
+        'Referer': 'https://www.tikwm.com/',
     }
-    for qi, q_try in enumerate(queries):
-        if qi > 0:
-            _ms_time.sleep(1.1)
-        try:
-            r = _ms_req.post(
-                'https://www.tikwm.com/api/feed/search',
-                data={'keywords': q_try, 'count': str(count), 'cursor': '0', 'HD': '1'},
-                headers=headers,
-                timeout=18,
-            )
-            if r.status_code != 200:
-                continue
-            jd = r.json() or {}
-            vids = ((jd.get('data') or {}).get('videos')) or []
+    seen_ids = set()
+    try:
+        r = _ms_req.post(
+            'https://www.tikwm.com/api/feed/search',
+            data={'keywords': q_clean, 'count': str(count), 'cursor': '0', 'HD': '1'},
+            headers=headers,
+            timeout=14,
+        )
+        if r.status_code == 200:
+            vids = (((r.json() or {}).get('data') or {}).get('videos')) or []
             for v in vids:
                 vid = str(v.get('video_id') or v.get('aweme_id') or '').strip()
                 if not vid or vid in seen_ids:
@@ -2802,22 +2801,23 @@ def _ms_search_tikwm_api(query: str, count: int = 20) -> list[dict]:
                     'play': play_url,
                     '_score': score,
                 })
-        except Exception:
-            continue
-        if len(out) >= count:
-            break
+    except Exception:
+        pass
     out.sort(key=lambda x: x.get('_score', 0), reverse=True)
     return out
 
 def _ms_search_bing_ddg(query: str, max_items: int = 12) -> list[dict]:
     out = []
     seen_ids = set()
-    q_enc = _ms_up.quote_plus(f'site:tiktok.com/video {query}')
+    q_enc = _ms_up.quote_plus(f'site:tiktok.com "/video/" {query}')
     urls = [
-        ('bing', f'https://www.bing.com/search?q={q_enc}&count=20'),
-        ('ddg', f'https://html.duckduckgo.com/html/?q={q_enc}'),
+        ('bing_vn', f'https://www.bing.com/search?q={q_enc}&count=20&mkt=vi-VN&setlang=vi'),
+        ('ddg_vn', f'https://html.duckduckgo.com/html/?q={q_enc}&kl=vn-vi'),
     ]
-    headers = {'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/126.0.0.0 Safari/537.36'}
+    headers = {
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/126.0.0.0 Safari/537.36',
+        'Accept-Language': 'vi-VN,vi;q=0.9,en;q=0.7',
+    }
     for src_name, u in urls:
         try:
             r = _ms_req.get(u, headers=headers, timeout=14)
@@ -2837,6 +2837,60 @@ def _ms_search_bing_ddg(query: str, max_items: int = 12) -> list[dict]:
             continue
     return out
 
+def _ms_search_yt_shorts(query: str, max_items: int = 10) -> list[dict]:
+    out = []
+    seen = set()
+    q_clean = str(query or '').strip()
+    if not q_clean:
+        return out
+    toks = _ms_query_tokens(q_clean)
+    q_list = [f'{q_clean} shorts', f'review {q_clean} shorts']
+    if len(toks) >= 3:
+        q_list.append(f'{" ".join(toks[-2:])} shorts')
+    for q_try in q_list:
+        try:
+            cmd = [
+                _ms_sys.executable, '-m', 'yt_dlp',
+                '--flat-playlist', '--dump-json', '--no-warnings', '--quiet',
+                f'ytsearch10:{q_try}',
+            ]
+            p_res = _ms_sub.run(cmd, capture_output=True, text=True, timeout=25)
+            for line in (p_res.stdout or '').splitlines():
+                line = line.strip()
+                if not line.startswith('{'):
+                    continue
+                try:
+                    jd = _ms_json.loads(line)
+                except Exception:
+                    continue
+                vid = str(jd.get('id') or '').strip()
+                if not vid or vid in seen:
+                    continue
+                dur = float(jd.get('duration') or 0)
+                if dur > 0 and (dur < 5 or dur > 120):
+                    continue
+                title = str(jd.get('title') or '').strip()
+                score = _ms_match_score(q_clean, title)
+                if score <= 0:
+                    continue
+                url = str(jd.get('url') or jd.get('webpage_url') or f'https://www.youtube.com/watch?v={vid}')
+                if not url.startswith('http'):
+                    url = f'https://www.youtube.com/watch?v={vid}'
+                is_short = ('/shorts/' in url) or (0 < dur <= 65)
+                seen.add(vid)
+                out.append({
+                    'url': url,
+                    'title': title or q_clean,
+                    'source': 'yt_shorts' if is_short else 'youtube',
+                    '_score': score + (2 if is_short else 0),
+                })
+        except Exception:
+            continue
+        if len(out) >= max_items:
+            break
+    out.sort(key=lambda x: x.get('_score', 0), reverse=True)
+    return out[:max_items]
+
 _ms_orig_search = _search_tiktok_videos
 def _search_tiktok_videos(query: str, max_results: int = 8, auto_expand: bool = True) -> list[dict]:
     target_n = max(int(max_results or 8), 8)
@@ -2852,16 +2906,19 @@ def _search_tiktok_videos(query: str, max_results: int = 8, auto_expand: bool = 
             combined.append(it)
     _add_items(_ms_search_tikwm_api(query, count=max(16, target_n * 2)))
     if len(combined) < target_n:
+        _add_items(_ms_search_bing_ddg(query, max_items=target_n))
+    if len(combined) < target_n:
         try:
             _add_items(_ms_orig_search(query, max_results=target_n, auto_expand=auto_expand))
         except Exception:
             pass
     if len(combined) < target_n:
-        _add_items(_ms_search_bing_ddg(query, max_items=target_n))
+        _add_items(_ms_search_yt_shorts(query, max_items=max(10, target_n)))
     return combined[:max(target_n, 12)]
 
 _ms_orig_download = _download_video
 def _download_video(item: dict, out_path: Path) -> bool:
+    vu = str((item or {}).get('url') or '').strip()
     play_url = str((item or {}).get('play') or '').strip()
     if play_url.startswith('http'):
         try:
@@ -2878,15 +2935,27 @@ def _download_video(item: dict, out_path: Path) -> bool:
                         if chunk:
                             f.write(chunk)
                 if out_path.exists() and out_path.stat().st_size > 80_000:
-                    head_b = out_path.read_bytes()[:32]
-                    if b'ftyp' in head_b:
+                    if b'ftyp' in out_path.read_bytes()[:32]:
                         return True
                 out_path.unlink(missing_ok=True)
         except Exception:
-            try:
-                out_path.unlink(missing_ok=True)
-            except Exception:
-                pass
+            out_path.unlink(missing_ok=True)
+    if 'youtube.com' in vu or 'youtu.be' in vu:
+        try:
+            out_path.parent.mkdir(parents=True, exist_ok=True)
+            cmd = [
+                _ms_sys.executable, '-m', 'yt_dlp',
+                '--no-playlist', '--no-warnings',
+                '-f', 'bv*[ext=mp4][height<=1280]+ba[ext=m4a]/b[ext=mp4][height<=1280]/bv*[height<=1280]+ba/b',
+                '--merge-output-format', 'mp4',
+                '-o', str(out_path),
+                vu,
+            ]
+            _ms_sub.run(cmd, capture_output=True, text=True, timeout=75)
+            if out_path.exists() and out_path.stat().st_size > 80_000:
+                return True
+        except Exception:
+            pass
     return _ms_orig_download(item, out_path)
 # === TAB8_TIKWM_MULTI_SEARCH_END ===
 
