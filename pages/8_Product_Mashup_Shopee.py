@@ -3686,12 +3686,33 @@ with st.expander("🎨 Cấu hình Watermark, Logo góc dưới phải, Sub chu�
             st.write("")
             st.write("")
             if st.button("💾 Lưu cấu hình này vào Preset", use_container_width=True):
+                target_name = (save_as_name or "").strip() or selected_preset
                 to_save = dict(cfg)
-                if up_logo_bytes:
-                    to_save["wm_logo_b64"] = base64.b64encode(up_logo_bytes).decode("ascii")
-                ok_s, msg_s = _save_preset_cfg(save_as_name.strip() or selected_preset, to_save)
+                _logo_b = up_logo_bytes or active_logo_bytes
+                if _logo_b:
+                    to_save["wm_logo_b64"] = base64.b64encode(_logo_b).decode("ascii")
+                ok_s, msg_s = _save_preset_cfg(target_name, to_save)
                 if ok_s:
-                    st.success(msg_s)
+                    try:
+                        # Dong bo song song 2 file local neu ton tai de moi tab doc cung 1 ban
+                        _p_root = ROOT_DIR / "remix_presets.json"
+                        _p_sub = ROOT_DIR / "studio_all_in_one" / "presets" / "remix_presets.json"
+                        if _p_sub.exists() and _p_root.exists() and _p_sub.read_text(encoding="utf-8", errors="ignore") != _p_root.read_text(encoding="utf-8", errors="ignore"):
+                            import json as _j_ps
+                            _d_sub = _j_ps.loads(_p_sub.read_text(encoding="utf-8"))
+                            _d_root = _j_ps.loads(_p_root.read_text(encoding="utf-8"))
+                            if isinstance(_d_sub, dict) and isinstance(_d_root, dict):
+                                _d_root.setdefault("presets", {}).update(_d_sub.get("presets") or {})
+                                _d_root["default_preset"] = target_name
+                                _p_root.write_text(_j_ps.dumps(_d_root, ensure_ascii=False, indent=2), encoding="utf-8")
+                    except Exception:
+                        pass
+                    st.session_state["p8_preset_toast"] = f"✅ Đã lưu Preset **{target_name}** ({msg_s})"
+                    st.session_state["p8_selected_preset"] = target_name
+                    for _k in list(st.session_state.keys()):
+                        if "preset" in str(_k).lower() and str(_k).endswith("_select"):
+                            st.session_state[_k] = target_name
+                    st.rerun()
                 else:
                     st.error(msg_s)
 
