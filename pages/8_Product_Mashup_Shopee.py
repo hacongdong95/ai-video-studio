@@ -2138,6 +2138,100 @@ def _t8_build_variant_script(product_name: str, raw_captions: list[str], api_key
     return sd
 # === TAB8_PRO_3VARIANTS_ENGINE_END ===
 
+# === TAB8_AI_VISION_WM_CLEANER_START ===
+import base64 as _b64_wm
+
+def _t8_detect_overlay_boxes_ai(vp: Path, api_key: str, out_w: int = 720, out_h: int = 1280) -> list[tuple[int, int, int, int]]:
+    if not api_key or not vp.exists():
+        return []
+    ffmpeg_exe = _get_ffmpeg_exe()
+    dur = max(2.0, float(_get_duration(vp) or 8.0))
+    sample_ts = [round(dur * 0.28, 2), round(dur * 0.68, 2)]
+    parts = [{
+        'text': (
+            'You are a strict video-cleanup detector for e-commerce videos. '
+            'Inspect these 9:16 video frames and detect ALL digital overlays added on top of the video: '
+            '1) Hashtags (#...), 2) Channel names / @handles / TikTok / Douyin / CapCut watermarks or IDs, '
+            '3) Text banners, white text boxes, burned-in captions or subtitles. '
+            'DO NOT include text physically printed on the real product bottle, box, or packaging. '
+            'Return ONLY valid JSON: {"boxes": [[ymin, xmin, ymax, xmax], ...]} using 0-1000 normalized coordinates. '
+            'Make each box tightly cover the full text/banner including its background box. Return {"boxes": []} if clean.'
+        )
+    }]
+    tmp_dir = Path(tempfile.mkdtemp(prefix='t8_aiwm_'))
+    try:
+        vf_norm = f'scale={out_w}:{out_h}:force_original_aspect_ratio=increase,crop={out_w}:{out_h},scale=360:640'
+        for i, ts in enumerate(sample_ts):
+            img_p = tmp_dir / f'f{i}.jpg'
+            subprocess.run(
+                [ffmpeg_exe, '-y', '-ss', str(ts), '-i', str(vp), '-frames:v', '1', '-vf', vf_norm, '-q:v', '4', str(img_p)],
+                capture_output=True, timeout=20,
+            )
+            if img_p.exists() and img_p.stat().st_size > 1000:
+                parts.append({'inlineData': {'mimeType': 'image/jpeg', 'data': _b64_wm.b64encode(img_p.read_bytes()).decode('ascii')}})
+        if len(parts) <= 1:
+            return []
+        raw = _call_gemini_parts(parts, api_key=api_key, timeout=35)
+        if not raw:
+            return []
+        m = re.search(r'\{.*\}', raw, re.S)
+        if not m:
+            return []
+        jd = json.loads(m.group(0))
+        raw_boxes = jd.get('boxes') or []
+        px_boxes = []
+        for b in raw_boxes:
+            if not isinstance(b, (list, tuple)) or len(b) != 4:
+                continue
+            y1n, x1n, y2n, x2n = [float(v) for v in b]
+            if y2n <= y1n or x2n <= x1n:
+                continue
+            # Bo qua vung qua lon (>45% dien tich khung hinh) de tranh xoa nham san pham
+            if ((y2n - y1n) * (x2n - x1n)) / 1_000_000.0 > 0.45:
+                continue
+            pad_x, pad_y = 14, 12
+            x = max(2, min(out_w - 12, int(round(x1n * out_w / 1000.0)) - pad_x))
+            y = max(2, min(out_h - 12, int(round(y1n * out_h / 1000.0)) - pad_y))
+            x2 = max(x + 8, min(out_w - 2, int(round(x2n * out_w / 1000.0)) + pad_x))
+            y2 = max(y + 8, min(out_h - 2, int(round(y2n * out_h / 1000.0)) + pad_y))
+            w, h = x2 - x, y2 - y
+            if w >= 8 and h >= 8:
+                px_boxes.append((x, y, w, h))
+        # Gop cac box chong len nhau de tranh delogo chong cheo
+        merged = []
+        for bx, by, bw, bh in px_boxes:
+            did_merge = False
+            for idx_m, (mx, my, mw, mh) in enumerate(merged):
+                if not (bx + bw < mx - 6 or mx + mw < bx - 6 or by + bh < my - 6 or my + mh < by - 6):
+                    nx = max(2, min(bx, mx))
+                    ny = max(2, min(by, my))
+                    nx2 = min(out_w - 2, max(bx + bw, mx + mw))
+                    ny2 = min(out_h - 2, max(by + bh, my + mh))
+                    merged[idx_m] = (nx, ny, max(8, nx2 - nx), max(8, ny2 - ny))
+                    did_merge = True
+                    break
+            if not did_merge:
+                merged.append((bx, by, bw, bh))
+        return merged[:8]
+    except Exception:
+        return []
+    finally:
+        try:
+            shutil.rmtree(tmp_dir, ignore_errors=True)
+        except Exception:
+            pass
+
+def _t8_build_delogo_chain(boxes: list[tuple[int, int, int, int]], out_w: int = 720, out_h: int = 1280) -> str:
+    parts = []
+    for x, y, w, h in (boxes or []):
+        cx = max(2, min(out_w - 10, int(x)))
+        cy = max(2, min(out_h - 10, int(y)))
+        cw = max(6, min(out_w - cx - 2, int(w)))
+        ch = max(6, min(out_h - cy - 2, int(h)))
+        parts.append(f'delogo=x={cx}:y={cy}:w={cw}:h={ch}:show=0')
+    return ','.join(parts)
+# === TAB8_AI_VISION_WM_CLEANER_END ===
+
 def _build_mashup_video(
     video_paths: list[Path],
     out_path: Path,
@@ -2175,9 +2269,14 @@ def _build_mashup_video(
     seg_errors: list[str] = []
     for idx, (vp, start, actual_len) in enumerate(cut_plan):
         seg_out = work_dir / f"seg_{idx:02d}.mp4"
+        _ai_map = cfg.get('_ai_wm_boxes_map') or {}
+        _vp_boxes = _ai_map.get(str(vp)) or _ai_map.get(vp.name) or []
+        _dl_chain = _t8_build_delogo_chain(_vp_boxes, out_w, out_h)
         vf = (
             f"scale={out_w}:{out_h}:force_original_aspect_ratio=increase,"
-            f"crop={out_w}:{out_h},setsar=1,fps=30,format=yuv420p"
+            f"crop={out_w}:{out_h}"
+            + (f",{_dl_chain}" if _dl_chain else "")
+            + ",setsar=1,fps=30,format=yuv420p"
         )
         vp_has_audio = _has_audio_stream(vp) if need_src_audio else False
 
@@ -2299,34 +2398,10 @@ def _build_mashup_video(
         v_filters.append(f'{last_v}hflip[vmir]')
         last_v = '[vmir]'
     if cfg.get('clean_wm_corners', True):
-        cw = max(16, (int(out_w * 0.94) // 2) * 2)
-        ch = max(16, (int(out_h * 0.94) // 2) * 2)
+        cw = max(16, (int(out_w * 0.96) // 2) * 2)
+        ch = max(16, (int(out_h * 0.96) // 2) * 2)
         v_filters.append(f'{last_v}crop={cw}:{ch}:(iw-{cw})/2:(ih-{ch})/2,scale={out_w}:{out_h},setsar=1[vzc]')
         last_v = '[vzc]'
-        w1 = max(32, (int(out_w * 0.30) // 2) * 2)
-        h1 = max(24, (int(out_h * 0.065) // 2) * 2)
-        x1, y1 = 10, int(out_h * 0.04)
-        w2 = max(32, (int(out_w * 0.34) // 2) * 2)
-        h2 = max(24, (int(out_h * 0.065) // 2) * 2)
-        x2, y2 = max(10, out_w - w2 - 10), int(out_h * 0.80)
-        v_filters.append(
-            f'{last_v}split=3[vwc_b][vwc_tl][vwc_br];'
-            f'[vwc_tl]crop={w1}:{h1}:{x1}:{y1},boxblur=10:2[vwc_tlb];'
-            f'[vwc_br]crop={w2}:{h2}:{x2}:{y2},boxblur=10:2[vwc_brb];'
-            f'[vwc_b][vwc_tlb]overlay={x1}:{y1}[vwc_t1];'
-            f'[vwc_t1][vwc_brb]overlay={x2}:{y2}[vwc_out]'
-        )
-        last_v = '[vwc_out]'
-    if cfg.get('blur_old_sub', True):
-        sh = max(32, (int(out_h * 0.16) // 2) * 2)
-        sy = max(0, (int(out_h * 0.72) // 2) * 2)
-        if sy + sh <= out_h:
-            v_filters.append(
-                f'{last_v}split=2[vsb_b][vsb_c];'
-                f'[vsb_c]crop={out_w}:{sh}:0:{sy},boxblur=14:2[vsb_bl];'
-                f'[vsb_b][vsb_bl]overlay=0:{sy}[vsb_out]'
-            )
-            last_v = '[vsb_out]'
     # === TAB8_CLEAN_WM_AND_OLD_SUB_END ===
     # === TAB8_COMMERCIAL_GRADE_START ===
     _g_idx = int(cfg.get('variant_idx', 0) or 0) % 3
@@ -3034,12 +3109,23 @@ if st.button("🚀 Tìm đúng video sản phẩm trên TikTok, lắp ghép & xu
         variant_results = []
         n_vars = max(1, int(num_variants))
 
+        ai_wm_boxes_map = {}
+        if cfg.get('clean_wm_corners', True) and api_key:
+            st.write('AI Vision \u0111ang qu\u00e9t t\u1ecda \u0111\u1ed9 hashtag, t\u00ean k\u00eanh & ch\u1eef c\u0169 tr\u00ean t\u1eebng clip ngu\u1ed3n \u0111\u1ec3 x\u00f3a s\u1ea1ch...')
+            _total_b = 0
+            for _vp in downloaded:
+                _bxs = _t8_detect_overlay_boxes_ai(_vp, api_key, 720, 1280)
+                ai_wm_boxes_map[str(_vp)] = _bxs
+                _total_b += len(_bxs)
+            st.caption(f'AI Vision \u0111\u00e3 ph\u00e1t hi\u1ec7n & x\u00f3a **{_total_b} v\u00f9ng** hashtag/logo/ch\u1eef c\u0169 tr\u00ean {len(downloaded)} clip (kh\u00f4ng che m\u00f9 c\u1ed1 \u0111\u1ecbnh).')
+
         for v_idx in range(n_vars):
             v_num = v_idx + 1
             v_work = work_dir / f'var_{v_num}'
             v_work.mkdir(parents=True, exist_ok=True)
             v_cfg = dict(cfg)
             v_cfg['variant_idx'] = v_idx
+            v_cfg['_ai_wm_boxes_map'] = ai_wm_boxes_map
             v_cfg['clean_wm_corners'] = bool(cfg.get('clean_wm_corners', True))
             v_cfg['blur_old_sub'] = bool(cfg.get('blur_old_sub', True))
             v_cfg['mirror_video'] = True if (v_idx % 2 == 1) else bool(cfg.get('mirror_video', False))
