@@ -961,6 +961,24 @@ def _search_tiktok_videos(query: str, max_results: int = 5, auto_expand: bool = 
     return exact_found[:max_results]
 
 
+def _is_valid_video_file(path: Path) -> bool:
+    """Xác thực file tải về đúng là video có luồng hình hợp lệ (loại trang HTML/JSON lỗi hoặc file hỏng)."""
+    try:
+        if not path.exists() or path.stat().st_size < 30_000:
+            return False
+        head = path.read_bytes()[:64].lstrip().lower()
+        if head.startswith((b"<html", b"<!doc", b"{", b"[", b"<?xml")):
+            return False
+        proc = subprocess.run(
+            [_get_ffmpeg_exe(), "-i", str(path)],
+            capture_output=True, text=True, timeout=15,
+        )
+        stderr = proc.stderr or ""
+        return ("Video:" in stderr) and ("Invalid data found" not in stderr)
+    except Exception:
+        return False
+
+
 def _download_video(item: dict[str, Any], out_path: Path) -> bool:
     url = str(item.get("url") or "")
     direct_mp4 = str(item.get("direct_mp4") or "")
@@ -969,18 +987,31 @@ def _download_video(item: dict[str, Any], out_path: Path) -> bool:
         if not mp4_url:
             return False
         try:
-            with requests.get(mp4_url, stream=True, headers={"User-Agent": "Mozilla/5.0"}, timeout=45) as r:
-                if r.status_code == 200:
+            headers = {
+                "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+            }
+            if "tikwm.com" in mp4_url:
+                headers["Referer"] = "https://www.tikwm.com/"
+            if out_path.exists():
+                out_path.unlink(missing_ok=True)
+            with requests.get(mp4_url, stream=True, headers=headers, timeout=45) as r:
+                ct = (r.headers.get("content-type") or "").lower()
+                if r.status_code == 200 and not ct.startswith(("text/html", "application/json")):
                     with open(out_path, "wb") as f:
                         for chunk in r.iter_content(chunk_size=1024 * 256):
                             if chunk:
                                 f.write(chunk)
-                    return out_path.exists() and out_path.stat().st_size > 50_000
+                    if _is_valid_video_file(out_path):
+                        return True
+            if out_path.exists():
+                out_path.unlink(missing_ok=True)
         except Exception as _ed:
             _LAST_DOWNLOAD_ERRORS.append(f"Direct MP4 ({mp4_url[:50]}): {_ed}")
+            if out_path.exists():
+                out_path.unlink(missing_ok=True)
         return False
 
-    # 1. Ưu tiên link MP4 không logo có sẵn từ TikWM Search
+    # 1. Ưu tiên link MP4 không logo từ TikWM Search (chỉ chấp nhận nếu là video hợp lệ)
     if direct_mp4 and _save_direct_mp4(direct_mp4):
         return True
 
@@ -990,6 +1021,8 @@ def _download_video(item: dict[str, Any], out_path: Path) -> bool:
         cookies_file = ROOT_DIR / "cookies.txt"
         c_args = ["--cookies", str(cookies_file)] if (cookies_file.exists() and cookies_file.stat().st_size > 100) else []
         try:
+            if out_path.exists():
+                out_path.unlink(missing_ok=True)
             cmd = [
                 sys.executable, "-m", "yt_dlp",
                 *c_args,
@@ -1002,20 +1035,25 @@ def _download_video(item: dict[str, Any], out_path: Path) -> bool:
                 url,
             ]
             proc = subprocess.run(cmd, capture_output=True, text=True, timeout=90)
-            if out_path.exists() and out_path.stat().st_size > 50_000:
+            if _is_valid_video_file(out_path):
                 return True
-            err_yt = (proc.stderr or proc.stdout or "Không rõ lỗi").strip()[:250]
+            if out_path.exists():
+                out_path.unlink(missing_ok=True)
+            err_yt = (proc.stderr or proc.stdout or "File tải về không hợp lệ").strip()[:250]
         except Exception as _e_dl:
             err_yt = str(_e_dl)
 
-    # 3. Dự phòng TikWM API lấy MP4 không logo
+    # 3. Dự phòng TikWM API (thử lần lượt hdplay -> play -> wmplay)
     if url:
         try:
             st_code, body = _http_get_chrome("https://www.tikwm.com/api/", params={"url": url}, timeout=20)
             if st_code == 200 and body.strip().startswith("{"):
                 jd = json.loads(body)
-                play_u = ((jd or {}).get("data") or {}).get("play") or ((jd or {}).get("data") or {}).get("wmplay")
-                if play_u:
+                data_obj = (jd or {}).get("data") or {}
+                for key in ("play", "hdplay", "wmplay"):
+                    play_u = str(data_obj.get(key) or "")
+                    if not play_u:
+                        continue
                     if play_u.startswith("/"):
                         play_u = "https://www.tikwm.com" + play_u
                     if _save_direct_mp4(play_u):
@@ -1401,41 +1439,76 @@ def _build_mashup_video(
                 st_t, ln_t = per_vid_slots[v_idx][r_idx]
                 cut_plan.append((vp, st_t, ln_t))
 
+    mix_mode = str(cfg.get("bgm_mix_mode") or "Chỉ nhạc nền (Tắt tiếng gốc cho sạch)")
+    need_src_audio = ("Chỉ nhạc nền" not in mix_mode)
+
     seg_files: list[Path] = []
+    seg_errors: list[str] = []
     for idx, (vp, start, actual_len) in enumerate(cut_plan):
         seg_out = work_dir / f"seg_{idx:02d}.mp4"
         vf = (
             f"scale={out_w}:{out_h}:force_original_aspect_ratio=increase,"
             f"crop={out_w}:{out_h},setsar=1,fps=30,format=yuv420p"
         )
-        if _has_audio_stream(vp):
-            cmd = [
-                ffmpeg, "-y", "-ss", f"{start:.2f}", "-t", f"{actual_len:.2f}",
-                "-i", str(vp),
-                "-map", "0:v:0", "-map", "0:a:0",
+        vp_has_audio = _has_audio_stream(vp) if need_src_audio else False
+
+        def _build_seg_cmd(seek_mode: str, keep_audio: bool) -> list[str]:
+            base = [ffmpeg, "-y", "-err_detect", "ignore_err", "-fflags", "+genpts+discardcorrupt"]
+            if seek_mode == "fast":
+                base += ["-ss", f"{start:.2f}", "-t", f"{actual_len:.2f}", "-i", str(vp)]
+            elif seek_mode == "accurate":
+                base += ["-i", str(vp), "-ss", f"{start:.2f}", "-t", f"{actual_len:.2f}"]
+            else:
+                base += ["-i", str(vp), "-t", f"{actual_len:.2f}"]
+
+            if need_src_audio:
+                if keep_audio:
+                    return base + [
+                        "-map", "0:v:0", "-map", "0:a:0?",
+                        "-vf", vf,
+                        "-c:v", "libx264", "-preset", "veryfast", "-crf", "23",
+                        "-c:a", "aac", "-ar", "44100", "-ac", "2", "-b:a", "128k",
+                        str(seg_out),
+                    ]
+                return base + [
+                    "-f", "lavfi", "-t", f"{actual_len:.2f}", "-i", "anullsrc=r=44100:cl=stereo",
+                    "-map", "0:v:0", "-map", "1:a:0",
+                    "-vf", vf,
+                    "-c:v", "libx264", "-preset", "veryfast", "-crf", "23",
+                    "-c:a", "aac", "-ar", "44100", "-ac", "2", "-b:a", "128k",
+                    "-shortest",
+                    str(seg_out),
+                ]
+            return base + [
+                "-map", "0:v:0", "-an",
                 "-vf", vf,
                 "-c:v", "libx264", "-preset", "veryfast", "-crf", "23",
-                "-c:a", "aac", "-ar", "44100", "-ac", "2", "-b:a", "128k",
                 str(seg_out),
             ]
-        else:
-            cmd = [
-                ffmpeg, "-y", "-ss", f"{start:.2f}", "-t", f"{actual_len:.2f}",
-                "-i", str(vp),
-                "-f", "lavfi", "-t", f"{actual_len:.2f}", "-i", "anullsrc=r=44100:cl=stereo",
-                "-map", "0:v:0", "-map", "1:a:0",
-                "-vf", vf,
-                "-c:v", "libx264", "-preset", "veryfast", "-crf", "23",
-                "-c:a", "aac", "-ar", "44100", "-ac", "2", "-b:a", "128k",
-                "-shortest",
-                str(seg_out),
-            ]
-        p = subprocess.run(cmd, capture_output=True, text=True, timeout=120)
-        if p.returncode == 0 and seg_out.exists() and seg_out.stat().st_size > 20_000:
-            seg_files.append(seg_out)
+
+        attempts = [
+            ("fast", vp_has_audio),
+            ("accurate", False),
+            ("zero", False),
+        ]
+        ok_seg = False
+        last_err = ""
+        for seek_m, keep_a in attempts:
+            if seg_out.exists():
+                seg_out.unlink(missing_ok=True)
+            p = subprocess.run(_build_seg_cmd(seek_m, keep_a), capture_output=True, text=True, timeout=120)
+            if p.returncode == 0 and seg_out.exists() and seg_out.stat().st_size > 15_000:
+                seg_files.append(seg_out)
+                ok_seg = True
+                break
+            last_err = _extract_ffmpeg_error(p.stderr or p.stdout)
+        if not ok_seg:
+            sz = vp.stat().st_size if vp.exists() else 0
+            seg_errors.append(f"{vp.name} ({sz} bytes): {last_err}")
 
     if not seg_files:
-        return False, "Không chuẩn hóa được đoạn video nguồn nào."
+        detail = "\n".join(seg_errors[:3])
+        return False, f"Không chuẩn hóa được đoạn video nguồn nào.\n{detail}"
 
     # 2. Nối các đoạn video bằng concat demuxer
     concat_txt = work_dir / "concat.txt"
