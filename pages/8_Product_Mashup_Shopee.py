@@ -1274,14 +1274,29 @@ def _generate_shopee_script(product_name: str, raw_captions: list[str], api_key:
 
 # ========================== DỰNG VIDEO MASHUP + SUB + LOGO + WM + BGM ==========================
 
+def _extract_ffmpeg_error(stderr_text: str) -> str:
+    """Giữ lại đúng các dòng báo lỗi cốt lõi của FFmpeg (không bị cắt mất dòng đầu)."""
+    lines = [ln.strip() for ln in (stderr_text or "").splitlines() if ln.strip()]
+    key_lines = [
+        ln for ln in lines
+        if any(k in ln.lower() for k in (
+            "error", "invalid", "matches no streams", "no such", "failed",
+            "unable", "stream specifier", "could not", "conversion failed",
+        ))
+    ]
+    if key_lines:
+        return "\n".join(key_lines[-8:])[:900]
+    return "\n".join(lines[-10:])[:900]
+
+
 def _prepare_clean_bgm_wav(
     preferred_bgm: Path | None,
     work_dir: Path,
     total_dur: float,
 ) -> tuple[Path | None, str]:
     """
-    Giải mã nhạc nền sang WAV PCM 44100Hz stereo sạch (bỏ cover art -vn) và lặp đủ total_dur.
-    Nếu file được chọn bị hỏng / không có luồng audio -> tự động thử các bài hợp lệ khác trong kho nhạc.
+    Giải mã nhạc nền sang WAV PCM 44100Hz stereo sạch (bỏ cover art -vn) và lặp đủ total_dur bằng bộ lọc aloop.
+    Xác thực lại chắc chắn file WAV có luồng Audio trước khi trả về.
     """
     ffmpeg = _get_ffmpeg_exe()
     pool = _list_all_bgms()
@@ -1294,12 +1309,17 @@ def _prepare_clean_bgm_wav(
 
     once_wav = work_dir / "bgm_once.wav"
     loop_wav = work_dir / "bgm_clean.wav"
+    target_len = max(2.0, total_dur + 0.5)
+
     for cand in candidates:
         try:
             if not cand.exists() or cand.stat().st_size < 10_000:
                 continue
-            if once_wav.exists():
-                once_wav.unlink(missing_ok=True)
+            for tmp in (once_wav, loop_wav):
+                if tmp.exists():
+                    tmp.unlink(missing_ok=True)
+
+            # Bước 1: Giải mã ra WAV sạch (bỏ toàn bộ ảnh bìa / subtitle / data)
             p1 = subprocess.run(
                 [
                     ffmpeg, "-y",
@@ -1313,17 +1333,24 @@ def _prepare_clean_bgm_wav(
             )
             if p1.returncode != 0 or not once_wav.exists() or once_wav.stat().st_size < 40_000:
                 continue
+
+            # Bước 2: Lặp sạch đủ thời lượng bằng aloop (không dùng -stream_loop dễ lỗi trên WAV)
             p2 = subprocess.run(
                 [
                     ffmpeg, "-y",
-                    "-stream_loop", "-1", "-i", str(once_wav),
-                    "-t", f"{max(2.0, total_dur + 0.5):.2f}",
+                    "-i", str(once_wav),
+                    "-af", f"aloop=loop=-1:size=2000000000,atrim=0:{target_len:.2f},asetpts=PTS-STARTPTS",
                     "-c:a", "pcm_s16le", "-ar", "44100", "-ac", "2",
                     str(loop_wav),
                 ],
                 capture_output=True, text=True, timeout=45,
             )
-            if p2.returncode == 0 and loop_wav.exists() and loop_wav.stat().st_size > 40_000:
+            if (
+                p2.returncode == 0
+                and loop_wav.exists()
+                and loop_wav.stat().st_size > 40_000
+                and _has_audio_stream(loop_wav)
+            ):
                 return loop_wav, cand.name
         except Exception:
             continue
@@ -1343,7 +1370,7 @@ def _build_mashup_video(
     ffmpeg = _get_ffmpeg_exe()
     out_w, out_h = 720, 1280
 
-    # 1. Cắt đa cảnh thông minh: nếu sản phẩm chỉ có 1-3 video ĐÚNG SP -> cắt nhiều góc cảnh xen kẽ để đủ target_duration
+    # 1. Cắt đa cảnh thông minh: nếu sản phẩm có 1-3 video ĐÚNG SP -> cắt nhiều góc cảnh xen kẽ đủ target_duration
     durations = [_get_duration(vp) for vp in video_paths]
     n_vid = len(video_paths)
     desired_cuts = max(n_vid, min(6, max(3, int(round(target_duration / 5.5)))))
@@ -1385,6 +1412,7 @@ def _build_mashup_video(
             cmd = [
                 ffmpeg, "-y", "-ss", f"{start:.2f}", "-t", f"{actual_len:.2f}",
                 "-i", str(vp),
+                "-map", "0:v:0", "-map", "0:a:0",
                 "-vf", vf,
                 "-c:v", "libx264", "-preset", "veryfast", "-crf", "23",
                 "-c:a", "aac", "-ar", "44100", "-ac", "2", "-b:a", "128k",
@@ -1421,22 +1449,22 @@ def _build_mashup_video(
         capture_output=True, text=True, timeout=90,
     )
     if p_cat.returncode != 0 or not merged_raw.exists():
-        return False, f"Lỗi nối clip: {(p_cat.stderr or '')[-300:]}"
+        return False, f"Lỗi nối clip:\n{_extract_ffmpeg_error(p_cat.stderr)}"
 
     total_dur = _get_duration(merged_raw)
 
-    # 3. Chuẩn bị các lớp phủ PNG (Logo góc dưới phải + Watermark chữ chạy + từng cụm Sub chuẩn TikTok)
-    inputs: list[str] = ["-i", str(merged_raw)]
+    # 3. CHẶNG A (CHỈ DỰNG HÌNH): Ghép Logo góc dưới phải + Watermark chạy + từng cụm Sub -> video_only.mp4 (-an)
+    inputs_v: list[str] = ["-i", str(merged_raw)]
     v_filters: list[str] = []
     last_v = "[0:v]"
     next_idx = 1
 
-    # 3a. Logo góc phải dưới cùng (hoặc vị trí chọn)
+    # 3a. Logo góc phải dưới cùng
     lg_img = _prepare_logo_image(logo_bytes, cfg, (out_w, out_h))
     if lg_img is not None:
         lg_path = work_dir / "overlay_logo.png"
         lg_img.save(lg_path, "PNG")
-        inputs += ["-i", str(lg_path)]
+        inputs_v += ["-i", str(lg_path)]
         m = int(cfg.get("wm_margin", 24))
         pos = str(cfg.get("wm_logo_pos") or "bottom_right")
         if pos == "bottom_right":
@@ -1447,16 +1475,16 @@ def _build_mashup_video(
             pos_expr = f"{m}:{m}"
         else:
             pos_expr = f"W-w-{m}:{m}"
-        v_filters.append(f"{last_v}[{next_idx}:v]overlay={pos_expr}:format=auto[vlg]")
+        v_filters.append(f"{last_v}[{next_idx}:v]overlay={pos_expr}:eof_action=repeat:format=auto[vlg]")
         last_v = "[vlg]"
         next_idx += 1
 
-    # 3b. Watermark chữ chạy random / quanh viền
+    # 3b. Watermark chữ chạy
     wm_img = _render_wm_text_image(cfg, (out_w, out_h))
     if wm_img is not None:
         wm_path = work_dir / "overlay_wm.png"
         wm_img.save(wm_path, "PNG")
-        inputs += ["-i", str(wm_path)]
+        inputs_v += ["-i", str(wm_path)]
         wm_mode = str(cfg.get("wm_mode") or "Chạy random")
         if "Cố định" in wm_mode:
             x_e = "(W-w)/2"
@@ -1468,7 +1496,7 @@ def _build_mashup_video(
             p1, p2 = round(random.uniform(0.5, 1.8), 2), round(random.uniform(0.5, 1.8), 2)
             x_e = f"(W-w)/2+(W-w-80)*0.42*sin(t*0.75+{p1})"
             y_e = f"(H-h)/2+(H-h-260)*0.36*cos(t*0.58+{p2})"
-        v_filters.append(f"{last_v}[{next_idx}:v]overlay=x='{x_e}':y='{y_e}':format=auto[vwm]")
+        v_filters.append(f"{last_v}[{next_idx}:v]overlay=x='{x_e}':y='{y_e}':eof_action=repeat:format=auto[vwm]")
         last_v = "[vwm]"
         next_idx += 1
 
@@ -1481,58 +1509,91 @@ def _build_mashup_video(
                 sub_im = _render_sub_overlay_image(ch, cfg, (out_w, out_h))
                 sp = work_dir / f"sub_{c_idx:02d}.png"
                 sub_im.save(sp, "PNG")
-                inputs += ["-i", str(sp)]
+                inputs_v += ["-i", str(sp)]
                 t0 = max(0.0, c_idx * slot)
                 t1 = min(total_dur, (c_idx + 1) * slot)
                 out_lbl = f"[vs{c_idx}]"
                 v_filters.append(
-                    f"{last_v}[{next_idx}:v]overlay=0:0:enable='between(t,{t0:.2f},{t1:.2f})':format=auto{out_lbl}"
+                    f"{last_v}[{next_idx}:v]overlay=0:0:eof_action=repeat:enable='between(t,{t0:.2f},{t1:.2f})':format=auto{out_lbl}"
                 )
                 last_v = out_lbl
                 next_idx += 1
 
-    # 4. Nhạc nền đã pre-decode sang WAV chuẩn (tự nhảy bài khác nếu bài chọn hỏng -> không bao giờ lỗi matches no streams)
-    a_filters: list[str] = []
-    audio_map = "0:a"
-    clean_bgm_wav, _used_bgm_name = _prepare_clean_bgm_wav(bgm_path, work_dir, total_dur)
-    if clean_bgm_wav is not None and clean_bgm_wav.exists():
-        inputs += ["-i", str(clean_bgm_wav)]
-        bgm_idx = next_idx
-        bgm_vol = max(0.10, min(2.0, float(cfg.get("bgm_vol", 0.45))))
-        fade_out_st = max(0.5, total_dur - 0.8)
-        mix_mode = str(cfg.get("bgm_mix_mode") or "Chỉ nhạc nền (Tắt tiếng gốc cho sạch)")
-        if "Chỉ nhạc nền" in mix_mode:
-            a_filters.append(
-                f"[{bgm_idx}:a]atrim=0:{total_dur:.2f},asetpts=PTS-STARTPTS,"
-                f"volume={bgm_vol:.2f},afade=t=in:d=0.35,afade=t=out:st={fade_out_st:.2f}:d=0.75[aout]"
-            )
-        else:
-            orig_vol = max(0.0, min(1.5, float(cfg.get("orig_audio_vol", 0.18))))
-            a_filters.append(f"[0:a]volume={orig_vol:.2f}[aorig]")
-            a_filters.append(
-                f"[{bgm_idx}:a]atrim=0:{total_dur:.2f},asetpts=PTS-STARTPTS,"
-                f"volume={bgm_vol:.2f},afade=t=in:d=0.35,afade=t=out:st={fade_out_st:.2f}:d=0.75[abgm]"
-            )
-            a_filters.append("[aorig][abgm]amix=inputs=2:duration=first:dropout_transition=2:normalize=0[aout]")
-        audio_map = "[aout]"
-
-    all_filters = v_filters + a_filters
-    cmd_final = [ffmpeg, "-y"] + inputs
-    if all_filters:
-        cmd_final += ["-filter_complex", ";".join(all_filters)]
-    cmd_final += [
-        "-map", last_v,
-        "-map", audio_map,
+    video_only = work_dir / "video_only.mp4"
+    cmd_v = [ffmpeg, "-y"] + inputs_v
+    if v_filters:
+        cmd_v += ["-filter_complex", ";".join(v_filters), "-map", last_v]
+    else:
+        cmd_v += ["-map", "0:v:0"]
+    cmd_v += [
+        "-an",
         "-t", f"{total_dur:.2f}",
         "-c:v", "libx264", "-preset", "veryfast", "-crf", "22", "-pix_fmt", "yuv420p",
-        "-c:a", "aac", "-ar", "44100", "-ac", "2", "-b:a", "192k",
+        str(video_only),
+    ]
+    p_v = subprocess.run(cmd_v, capture_output=True, text=True, timeout=240)
+    if p_v.returncode != 0 or not video_only.exists() or video_only.stat().st_size < 40_000:
+        return False, f"Lỗi chặng dựng hình (Chặng A):\n{_extract_ffmpeg_error(p_v.stderr or p_v.stdout)}"
+
+    # 4. CHẶNG B (CHỈ GHÉP ÂM THANH NỀN - COPY VIDEO SIÊU NHANH, KHÔNG BAO GIỜ LỖI STREAM INDEX)
+    clean_bgm_wav, used_bgm_name = _prepare_clean_bgm_wav(bgm_path, work_dir, total_dur)
+    bgm_vol = max(0.10, min(2.0, float(cfg.get("bgm_vol", 0.45))))
+    fade_out_st = max(0.5, total_dur - 0.8)
+    mix_mode = str(cfg.get("bgm_mix_mode") or "Chỉ nhạc nền (Tắt tiếng gốc cho sạch)")
+
+    if clean_bgm_wav is not None and clean_bgm_wav.exists():
+        if "Chỉ nhạc nền" in mix_mode or not _has_audio_stream(merged_raw):
+            cmd_a = [
+                ffmpeg, "-y",
+                "-i", str(video_only),
+                "-i", str(clean_bgm_wav),
+                "-filter_complex",
+                f"[1:a]atrim=0:{total_dur:.2f},asetpts=PTS-STARTPTS,volume={bgm_vol:.2f},afade=t=in:d=0.35,afade=t=out:st={fade_out_st:.2f}:d=0.75[aout]",
+                "-map", "0:v:0", "-map", "[aout]",
+                "-t", f"{total_dur:.2f}",
+                "-c:v", "copy",
+                "-c:a", "aac", "-ar", "44100", "-ac", "2", "-b:a", "192k",
+                "-movflags", "+faststart",
+                str(out_path),
+            ]
+        else:
+            orig_vol = max(0.0, min(1.5, float(cfg.get("orig_audio_vol", 0.18))))
+            cmd_a = [
+                ffmpeg, "-y",
+                "-i", str(video_only),
+                "-i", str(merged_raw),
+                "-i", str(clean_bgm_wav),
+                "-filter_complex",
+                f"[1:a]volume={orig_vol:.2f}[aorig];"
+                f"[2:a]atrim=0:{total_dur:.2f},asetpts=PTS-STARTPTS,volume={bgm_vol:.2f},afade=t=in:d=0.35,afade=t=out:st={fade_out_st:.2f}:d=0.75[abgm];"
+                f"[aorig][abgm]amix=inputs=2:duration=first:dropout_transition=2:normalize=0[aout]",
+                "-map", "0:v:0", "-map", "[aout]",
+                "-t", f"{total_dur:.2f}",
+                "-c:v", "copy",
+                "-c:a", "aac", "-ar", "44100", "-ac", "2", "-b:a", "192k",
+                "-movflags", "+faststart",
+                str(out_path),
+            ]
+        p_a = subprocess.run(cmd_a, capture_output=True, text=True, timeout=90)
+        if p_a.returncode == 0 and out_path.exists() and out_path.stat().st_size > 50_000:
+            return True, used_bgm_name
+
+    # Dự phòng cuối cùng nếu không giải mã được nhạc nền: ghép lại tiếng gốc của merged_raw
+    cmd_fb = [
+        ffmpeg, "-y",
+        "-i", str(video_only),
+        "-i", str(merged_raw),
+        "-map", "0:v:0", "-map", "1:a:0?",
+        "-t", f"{total_dur:.2f}",
+        "-c:v", "copy",
+        "-c:a", "aac", "-ar", "44100", "-ac", "2", "-b:a", "160k",
         "-movflags", "+faststart",
         str(out_path),
     ]
-    p_fin = subprocess.run(cmd_final, capture_output=True, text=True, timeout=240)
-    if p_fin.returncode == 0 and out_path.exists() and out_path.stat().st_size > 50_000:
-        return True, ""
-    return False, (p_fin.stderr or p_fin.stdout or "FFmpeg lỗi không rõ")[-500:]
+    p_fb = subprocess.run(cmd_fb, capture_output=True, text=True, timeout=90)
+    if p_fb.returncode == 0 and out_path.exists() and out_path.stat().st_size > 50_000:
+        return True, "(dự phòng tiếng gốc)"
+    return False, f"Lỗi chặng ghép âm thanh (Chặng B):\n{_extract_ffmpeg_error(p_fb.stderr or p_fb.stdout)}"
 
 
 # ========================== GIAO DIỆN STREAMLIT ==========================
