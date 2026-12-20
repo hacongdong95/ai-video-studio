@@ -2146,7 +2146,7 @@ def _t8_detect_overlay_boxes_ai(vp: Path, api_key: str, out_w: int = 720, out_h:
         return []
     ffmpeg_exe = _get_ffmpeg_exe()
     dur = max(2.0, float(_get_duration(vp) or 8.0))
-    sample_ts = [round(dur * 0.28, 2), round(dur * 0.68, 2)]
+    sample_ts = [round(dur * p, 2) for p in (0.12, 0.36, 0.62, 0.88)]
     parts = [{
         'text': (
             'You are a strict video-cleanup detector for e-commerce videos. '
