@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import asyncio
 import base64
+import concurrent.futures
 import csv
 import inspect
 import io
@@ -66,6 +68,12 @@ _STOPWORDS_VI = {
 
 _DEFAULT_CFG: dict[str, Any] = {
     "burn_sub": True,
+    "tts_chk": True,
+    "voice_pick": "Hoài My - Nữ miền Nam (Tự nhiên)",
+    "speed_pct": 8,
+    "pitch_hz": 0,
+    "tts_vol": 1.15,
+    "ai_highlight_cut": True,
     "sub_y_pct": 86,
     "sub_font_size": 32,
     "sub_max_w": 86,
@@ -688,52 +696,62 @@ def _search_tiktok_videos(query: str, max_results: int = 5, auto_expand: bool = 
 
     def _run_tikwm(kw_list: list[str]) -> None:
         for idx_k, kw in enumerate(kw_list):
-            if len(candidates) >= 30:
+            if len(candidates) >= 48:
                 break
-            if idx_k > 0:
-                time.sleep(1.25)
-            try:
-                st_code, body = _http_req_chrome(
-                    "POST",
-                    "https://www.tikwm.com/api/feed/search",
-                    data={"keywords": kw, "count": "30", "cursor": "0", "publish_time": "0", "sort_type": "0"},
-                    extra_headers={
-                        "Referer": "https://www.tikwm.com/",
-                        "Origin": "https://www.tikwm.com",
-                        "X-Requested-With": "XMLHttpRequest",
-                    },
-                    timeout=18,
-                )
-                if st_code != 200 or not body.strip().startswith("{"):
-                    st_code, body = _http_get_chrome(
+            for cur_val in ("0", "30"):
+                if len(candidates) >= 48:
+                    break
+                if idx_k > 0 or cur_val != "0":
+                    time.sleep(1.15)
+                try:
+                    st_code, body = _http_req_chrome(
+                        "POST",
                         "https://www.tikwm.com/api/feed/search",
-                        params={"keywords": kw, "count": "30", "cursor": "0"},
+                        data={"keywords": kw, "count": "30", "cursor": cur_val, "publish_time": "0", "sort_type": "0"},
+                        extra_headers={
+                            "Referer": "https://www.tikwm.com/",
+                            "Origin": "https://www.tikwm.com",
+                            "X-Requested-With": "XMLHttpRequest",
+                        },
                         timeout=18,
                     )
-                if st_code == 200 and body.strip().startswith("{"):
-                    jd = json.loads(body)
-                    if jd.get("code") != 0:
-                        _LAST_SEARCH_ERRORS.append(f"TikWM ({kw}): {jd.get('msg')}")
-                        continue
-                    for v in (((jd or {}).get("data") or {}).get("videos") or []):
-                        vid_id = str(v.get("video_id") or v.get("aweme_id") or "")
-                        uid = str(((v.get("author") or {}).get("unique_id")) or "")
-                        play_u = str(v.get("play") or "")
-                        if play_u.startswith("/"):
-                            play_u = "https://www.tikwm.com" + play_u
-                        if vid_id and uid:
-                            _add_candidate(
-                                "tikwm",
-                                f"https://www.tiktok.com/@{uid}/video/{vid_id}",
-                                real_caption=str(v.get("title") or ""),
-                                author=str(((v.get("author") or {}).get("nickname")) or uid),
-                                direct_mp4=play_u,
-                                duration=int(v.get("duration") or 0),
-                            )
-                else:
-                    _LAST_SEARCH_ERRORS.append(f"TikWM HTTP {st_code} ({kw})")
-            except Exception as _e:
-                _LAST_SEARCH_ERRORS.append(f"TikWM ({kw}): {_e}")
+                    if st_code != 200 or not body.strip().startswith("{"):
+                        st_code, body = _http_get_chrome(
+                            "https://www.tikwm.com/api/feed/search",
+                            params={"keywords": kw, "count": "30", "cursor": cur_val},
+                            timeout=18,
+                        )
+                    if st_code == 200 and body.strip().startswith("{"):
+                        jd = json.loads(body)
+                        if jd.get("code") != 0:
+                            _LAST_SEARCH_ERRORS.append(f"TikWM ({kw}): {jd.get('msg')}")
+                            break
+                        vids = ((jd or {}).get("data") or {}).get("videos") or []
+                        if not vids:
+                            break
+                        for v in vids:
+                            vid_id = str(v.get("video_id") or v.get("aweme_id") or "")
+                            uid = str(((v.get("author") or {}).get("unique_id")) or "")
+                            play_u = str(v.get("play") or "")
+                            if play_u.startswith("/"):
+                                play_u = "https://www.tikwm.com" + play_u
+                            if vid_id and uid:
+                                _add_candidate(
+                                    "tikwm",
+                                    f"https://www.tiktok.com/@{uid}/video/{vid_id}",
+                                    real_caption=str(v.get("title") or ""),
+                                    author=str(((v.get("author") or {}).get("nickname")) or uid),
+                                    direct_mp4=play_u,
+                                    duration=int(v.get("duration") or 0),
+                                )
+                        if len(vids) < 12:
+                            break
+                    else:
+                        _LAST_SEARCH_ERRORS.append(f"TikWM HTTP {st_code} ({kw})")
+                        break
+                except Exception as _e:
+                    _LAST_SEARCH_ERRORS.append(f"TikWM ({kw}): {_e}")
+                    break
 
     def _run_yahoo(kw_list: list[str]) -> None:
         for kw in kw_list:
@@ -855,7 +873,7 @@ def _search_tiktok_videos(query: str, max_results: int = 5, auto_expand: bool = 
     def _verify_candidates() -> list[dict[str, Any]]:
         exact_list: list[dict[str, Any]] = []
         ytdlp_checks = 0
-        for u, item in list(candidates.items())[:36]:
+        for u, item in list(candidates.items())[:50]:
             real_cap = item.get("real_caption", "")
             author = item.get("author", "")
             if not real_cap:
@@ -1268,52 +1286,446 @@ def _render_live_preview(cfg: dict[str, Any], logo_bytes: bytes | None, sample_s
 
 # ========================== AI VIẾT KỊCH BẢN SHOPEE SẠCH ==========================
 
-def _generate_shopee_script(product_name: str, raw_captions: list[str], api_key: str, slogan: str = "") -> dict[str, Any]:
+_VOICE_OPTIONS = [
+    "Hoài My - Nữ miền Nam (Tự nhiên)",
+    "Nam Minh - Nam miền Bắc (Trầm ấm)",
+]
+
+
+def _resolve_voice_id(voice_label: str) -> str:
+    norm = _strip_accents(str(voice_label or "")).lower()
+    if "nam minh" in norm or "mien bac" in norm or "namminh" in norm:
+        return "vi-VN-NamMinhNeural"
+    return "vi-VN-HoaiMyNeural"
+
+
+def _run_coro_safe(coro):
+    try:
+        asyncio.get_running_loop()
+    except RuntimeError:
+        return asyncio.run(coro)
+    with concurrent.futures.ThreadPoolExecutor(max_workers=1) as ex:
+        return ex.submit(asyncio.run, coro).result()
+
+
+def _call_gemini_parts(parts: list[dict[str, Any]], api_key: str, timeout: int = 45) -> str:
+    """Gọi Gemini đa phương thức (ưu tiên 2.5-flash -> 2.0-flash -> 2.5-flash-lite)."""
+    if not api_key:
+        return ""
+    for model in ("gemini-2.5-flash", "gemini-2.0-flash", "gemini-2.5-flash-lite"):
+        try:
+            r = requests.post(
+                f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={api_key}",
+                json={
+                    "contents": [{"parts": parts}],
+                    "generationConfig": {"temperature": 0.65},
+                },
+                timeout=timeout,
+            )
+            if r.status_code == 200:
+                cands = (r.json() or {}).get("candidates") or []
+                if cands:
+                    p_list = ((cands[0].get("content") or {}).get("parts")) or []
+                    txt = "".join(str(x.get("text") or "") for x in p_list).strip()
+                    if txt:
+                        return txt
+        except Exception:
+            continue
+    return ""
+
+
+def _generate_shopee_script(
+    product_name: str,
+    raw_captions: list[str],
+    api_key: str,
+    slogan: str = "",
+    target_duration: int = 25,
+    speed_pct: int = 8,
+) -> dict[str, Any]:
+    """Tạo kịch bản Shopee sạch có số câu & số từ khớp chuẩn thời lượng video."""
     clean_prod = _sanitize_for_shopee(product_name)
-    default_sub = f"{clean_prod} dùng cực mê, săn ngay giá hời hôm nay"
-    if slogan:
-        default_sub = f"{clean_prod} chuẩn xịn — {_sanitize_for_shopee(slogan)}"
+    clean_slogan = _sanitize_for_shopee(slogan) if slogan else ""
+    words_per_sec = 2.85 * max(0.75, min(1.4, 1.0 + float(speed_pct) / 100.0))
+    target_words = max(32, min(160, int(round(target_duration * words_per_sec))))
+    num_lines = max(4, min(14, int(round(target_duration / 3.1))))
+    words_per_line = max(6, min(13, int(round(target_words / max(1, num_lines)))))
+
+    base_pool = [
+        f"Ai đang tìm {clean_prod} thì xem ngay nha.",
+        f"{clean_prod} đang được rất nhiều người tin dùng.",
+        f"Chất lượng chuẩn xịn, đóng gói gọn gàng tiện lợi.",
+        f"Mở ra dùng ngay, cực kỳ dễ dùng mỗi ngày.",
+        f"Trải nghiệm thực tế rất ưng, xứng đáng đồng tiền.",
+        f"Nhiều khách dùng xong đều quay lại đặt thêm.",
+        f"Đợt này giá đang ưu đãi rất hời luôn.",
+        f"Mình có gắn sẵn ngay giỏ hàng góc trái.",
+        clean_slogan or "Bấm giỏ hàng góc trái săn deal ngay nhé.",
+    ]
+    if num_lines <= len(base_pool):
+        fb_lines = base_pool[: max(1, num_lines - 1)] + [base_pool[-1]]
+    else:
+        fb_lines = list(base_pool)
+        while len(fb_lines) < num_lines:
+            fb_lines.insert(-1, f"Chọn đúng {clean_prod} chuẩn chính hãng để yên tâm sử dụng mỗi ngày.")
+
     fallback = {
-        "shopee_title": f"Review {clean_prod} chân thực - Đáng mua nhất hôm nay",
-        "shopee_caption": f"Trải nghiệm thực tế {clean_prod}. Mua ngay trong giỏ hàng góc trái màn hình nhé!",
-        "sub_text": default_sub,
+        "shopee_title": f"Review {clean_prod} thực tế - Đáng mua nhất hôm nay"[:75],
+        "shopee_caption": f"Trải nghiệm thực tế {clean_prod} cực kỳ ưng ý. Bấm ngay giỏ hàng màu cam góc trái màn hình để săn giá tốt nhé!",
+        "sub_lines": fb_lines,
+        "sub_text": " ".join(fb_lines),
     }
+
     if not api_key:
         return fallback
 
     prompt = (
-        f"Bạn là chuyên gia Shopee Video Affiliate. Sản phẩm: {clean_prod}.\n"
-        f"Tham khảo mô tả thực tế: {' | '.join(raw_captions[:4])}\n"
-        "Trả về JSON duy nhất gồm 3 trường (tiếng Việt tự nhiên, TUYỆT ĐỐI KHÔNG nhắc TikTok/Douyin/Facebook/Zalo/Lazada/Tiki, không hashtag, không @):\n"
-        '- "shopee_title": tiêu đề ngắn dưới 75 ký tự\n'
-        '- "shopee_caption": mô tả ngắn 2 câu kêu gọi bấm giỏ hàng màu cam góc trái\n'
-        '- "sub_text": lời thoại phụ đề review ngắn gọn 25-35 từ chia nhịp dễ đọc cho video 20-25 giây'
+        f"Bạn là chuyên gia viết kịch bản review Shopee Video Affiliate bán hàng chuyển đổi cao.\n"
+        f"Sản phẩm: {clean_prod}.\n"
+        f"Thông tin tham khảo từ các clip thực tế: {' | '.join(raw_captions[:5])}\n"
+        f"Thời lượng video mục tiêu: {target_duration} giây.\n"
+        f"YÊU CẦU BẮT BUỘC:\n"
+        f"- Viết ĐÚNG {num_lines} câu thoại ngắn (mảng sub_lines), tổng khoảng {target_words} từ (mỗi câu {max(5, words_per_line-2)} den {words_per_line+2} từ) để đọc vừa khít {target_duration} giây.\n"
+        f"- Bố cục tự nhiên, cuốn hút: Câu 1 là Hook giữ chân; Câu 2 va 3 giới thiệu sản phẩm; các câu giữa nêu công dụng/điểm nổi bật/trải nghiệm thật; Câu cuối kêu gọi bấm giỏ hàng màu cam góc trái"
+        + (f" (có thể lồng nhẹ câu kết: {clean_slogan})" if clean_slogan else "")
+        + ".\n"
+        f"- TUYỆT ĐỐI KHÔNG nhắc tên nền tảng khác (TikTok, Douyin, Facebook, Zalo, Lazada, Tiki), không emoji, không hashtag, không @.\n"
+        f"Chỉ trả về duy nhất 1 JSON hợp lệ gồm 3 trường:\n"
+        f'{{"shopee_title": "tiêu đề ngắn dưới 75 ký tự", "shopee_caption": "mô tả 2 câu kèm lời kêu gọi bấm giỏ hàng góc trái", "sub_lines": ["câu 1", "câu 2", ...]}}'
     )
-    try:
-        r = requests.post(
-            f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key={api_key}",
-            json={"contents": [{"parts": [{"text": prompt}]}]},
-            timeout=25,
-        )
-        if r.status_code == 200:
-            txt = r.json()["candidates"][0]["content"]["parts"][0]["text"]
-            m = re.search(r"\{.*\}", txt, re.S)
-            if m:
+
+    raw_txt = _call_gemini_parts([{"text": prompt}], api_key=api_key, timeout=35)
+    if raw_txt:
+        m = re.search(r"\{.*\}", raw_txt, re.S)
+        if m:
+            try:
                 jd = json.loads(m.group(0))
-                return {
-                    "shopee_title": _sanitize_for_shopee(str(jd.get("shopee_title") or fallback["shopee_title"])),
-                    "shopee_caption": _sanitize_for_shopee(str(jd.get("shopee_caption") or fallback["shopee_caption"])),
-                    "sub_text": _sanitize_for_shopee(str(jd.get("sub_text") or fallback["sub_text"])),
-                }
-    except Exception:
-        pass
+                raw_lines = jd.get("sub_lines") or []
+                clean_lines = [_sanitize_for_shopee(str(ln)) for ln in raw_lines if _sanitize_for_shopee(str(ln))]
+                if len(clean_lines) >= 3:
+                    return {
+                        "shopee_title": _sanitize_for_shopee(str(jd.get("shopee_title") or fallback["shopee_title"]))[:80],
+                        "shopee_caption": _sanitize_for_shopee(str(jd.get("shopee_caption") or fallback["shopee_caption"])),
+                        "sub_lines": clean_lines,
+                        "sub_text": " ".join(clean_lines),
+                    }
+            except Exception:
+                pass
     return fallback
 
 
-# ========================== DỰNG VIDEO MASHUP + SUB + LOGO + WM + BGM ==========================
+def _synthesize_tts_with_sub_cues(
+    sub_lines: list[str],
+    cfg: dict[str, Any],
+    work_dir: Path,
+) -> tuple[Path | None, list[tuple[float, float, str]], float, str]:
+    """Tạo giọng đọc AI (Edge-TTS Hoài My / Nam Minh, dự phòng gTTS) từng câu và tính mốc giây Sub khớp 100%."""
+    clean_lines = [re.sub(r"\s+", " ", str(s)).strip() for s in sub_lines if str(s).strip()]
+    if not clean_lines:
+        return None, [], 0.0, "Không có nội dung sub"
+
+    ffmpeg = _get_ffmpeg_exe()
+    voice_id = _resolve_voice_id(str(cfg.get("voice_pick") or ""))
+    speed_pct = int(cfg.get("speed_pct", 8))
+    pitch_hz = int(cfg.get("pitch_hz", 0))
+    rate_str = f"{speed_pct:+d}%"
+    pitch_str = f"{pitch_hz:+d}Hz"
+    words_per_chunk = max(3, int(cfg.get("words_per_chunk", 5)))
+    pause_sec = 0.16
+
+    async def _gen_edge_one(text: str, mp3_out: Path) -> bool:
+        import edge_tts
+        comm = edge_tts.Communicate(text=text, voice=voice_id, rate=rate_str, pitch=pitch_str)
+        await comm.save(str(mp3_out))
+        return mp3_out.exists() and mp3_out.stat().st_size > 1_000
+
+    def _gen_gtts_one(text: str, mp3_out: Path) -> bool:
+        from gtts import gTTS
+        tts = gTTS(text=text, lang="vi", slow=False)
+        tts.save(str(mp3_out))
+        return mp3_out.exists() and mp3_out.stat().st_size > 1_000
+
+    pause_wav = work_dir / "tts_pause.wav"
+    subprocess.run(
+        [
+            ffmpeg, "-y",
+            "-f", "lavfi", "-t", f"{pause_sec:.2f}", "-i", "anullsrc=r=44100:cl=stereo",
+            "-c:a", "pcm_s16le", "-ar", "44100", "-ac", "2",
+            str(pause_wav),
+        ],
+        capture_output=True, text=True, timeout=20,
+    )
+
+    line_wavs: list[Path] = []
+    sub_cues: list[tuple[float, float, str]] = []
+    cur_t = 0.0
+    engine_used = ""
+
+    for idx, line in enumerate(clean_lines):
+        mp3_p = work_dir / f"tts_line_{idx:02d}.mp3"
+        wav_p = work_dir / f"tts_line_{idx:02d}.wav"
+        ok_tts = False
+        try:
+            ok_tts = bool(_run_coro_safe(_gen_edge_one(line, mp3_p)))
+            if ok_tts:
+                engine_used = f"Edge-TTS ({voice_id})"
+        except Exception:
+            ok_tts = False
+
+        if not ok_tts:
+            try:
+                ok_tts = _gen_gtts_one(line, mp3_p)
+                if ok_tts and not engine_used:
+                    engine_used = "gTTS (vi)"
+            except Exception:
+                ok_tts = False
+
+        if not ok_tts:
+            continue
+
+        p_conv = subprocess.run(
+            [
+                ffmpeg, "-y",
+                "-i", str(mp3_p),
+                "-af", "silenceremove=start_periods=1:start_silence=0.04:start_threshold=-42dB:stop_periods=-1:stop_duration=0.12:stop_threshold=-42dB",
+                "-c:a", "pcm_s16le", "-ar", "44100", "-ac", "2",
+                str(wav_p),
+            ],
+            capture_output=True, text=True, timeout=30,
+        )
+        if p_conv.returncode != 0 or not wav_p.exists() or wav_p.stat().st_size < 4_000:
+            subprocess.run(
+                [ffmpeg, "-y", "-i", str(mp3_p), "-c:a", "pcm_s16le", "-ar", "44100", "-ac", "2", str(wav_p)],
+                capture_output=True, text=True, timeout=30,
+            )
+        if not wav_p.exists() or wav_p.stat().st_size < 4_000:
+            continue
+
+        line_dur = max(0.5, _get_duration(wav_p))
+        chunks = _split_sub_chunks(line, words_per_chunk) or [line]
+        weights = [max(3, len(c)) for c in chunks]
+        total_w = sum(weights)
+        local_t = cur_t
+        for c_i, (ch, w_val) in enumerate(zip(chunks, weights)):
+            ch_dur = line_dur * (w_val / total_w)
+            t_end = (cur_t + line_dur) if c_i == len(chunks) - 1 else (local_t + ch_dur)
+            sub_cues.append((local_t, t_end, ch))
+            local_t = t_end
+
+        line_wavs.append(wav_p)
+        cur_t += line_dur
+        if idx < len(clean_lines) - 1 and pause_wav.exists():
+            line_wavs.append(pause_wav)
+            cur_t += pause_sec
+
+    if not line_wavs:
+        return None, [], 0.0, "Không tạo được file giọng đọc TTS"
+
+    tts_concat_txt = work_dir / "tts_concat.txt"
+    tts_concat_txt.write_text(
+        "\n".join(f"file '{wf.resolve().as_posix()}'" for wf in line_wavs),
+        encoding="utf-8",
+    )
+    voice_full = work_dir / "voice_full.wav"
+    p_join = subprocess.run(
+        [
+            ffmpeg, "-y",
+            "-f", "concat", "-safe", "0", "-i", str(tts_concat_txt),
+            "-c:a", "pcm_s16le", "-ar", "44100", "-ac", "2",
+            str(voice_full),
+        ],
+        capture_output=True, text=True, timeout=60,
+    )
+    if p_join.returncode == 0 and voice_full.exists() and voice_full.stat().st_size > 10_000:
+        return voice_full, sub_cues, _get_duration(voice_full), engine_used
+    return None, [], 0.0, "Lỗi nối giọng đọc TTS"
+
+
+def _build_video_contact_sheet(video_path: Path, video_idx: int, work_dir: Path, max_frames: int = 8) -> tuple[bytes | None, float]:
+    """Trích bảng khung hình có đóng dấu mốc giây để gửi Gemini Vision chọn các đoạn giới thiệu sản phẩm hay nhất."""
+    ffmpeg = _get_ffmpeg_exe()
+    dur = _get_duration(video_path)
+    n_f = max(3, min(max_frames, int(max(3, dur // 2.0))))
+    tw, th = 160, 284
+    frames: list[tuple[float, Image.Image]] = []
+
+    for i in range(n_f):
+        t_pos = min(max(0.4, (dur * (i + 0.5)) / n_f), max(0.4, dur - 0.4))
+        jpg_p = work_dir / f"cs_v{video_idx}_{i:02d}.jpg"
+        p = subprocess.run(
+            [
+                ffmpeg, "-y",
+                "-ss", f"{t_pos:.2f}", "-i", str(video_path),
+                "-vframes", "1",
+                "-vf", f"scale={tw}:{th}:force_original_aspect_ratio=increase,crop={tw}:{th}",
+                "-q:v", "6",
+                str(jpg_p),
+            ],
+            capture_output=True, text=True, timeout=20,
+        )
+        if p.returncode == 0 and jpg_p.exists() and jpg_p.stat().st_size > 1_000:
+            try:
+                frames.append((t_pos, Image.open(jpg_p).convert("RGB")))
+            except Exception:
+                pass
+
+    if not frames:
+        return None, dur
+
+    sheet = Image.new("RGB", (tw * len(frames), th), (15, 15, 15))
+    draw = ImageDraw.Draw(sheet)
+    font = _load_vietnamese_font(18, bold=True)
+    for idx, (t_pos, im) in enumerate(frames):
+        x0 = idx * tw
+        sheet.paste(im, (x0, 0))
+        draw.rectangle([x0 + 2, 2, x0 + tw - 2, 28], fill=(0, 0, 0))
+        draw.text((x0 + 8, 5), f"V{video_idx} {t_pos:.1f}s", fill=(255, 240, 80), font=font)
+
+    buf = io.BytesIO()
+    sheet.save(buf, format="JPEG", quality=72)
+    return buf.getvalue(), dur
+
+
+def _plan_ai_highlight_cuts(
+    video_paths: list[Path],
+    product_name: str,
+    target_duration: float,
+    api_key: str,
+    work_dir: Path,
+    use_ai_vision: bool = True,
+) -> tuple[list[tuple[Path, float, float, str]], str]:
+    """Dùng Gemini Vision bắt cảnh giới thiệu sản phẩm/cận cảnh hay nhất và cắt nhanh đan xen qua tất cả video."""
+    n_vid = len(video_paths)
+    durations = [_get_duration(vp) for vp in video_paths]
+    desired_cuts = max(n_vid * 2, min(12, max(5, int(round(target_duration / 3.2)))))
+    ideal_seg = max(2.4, min(4.2, target_duration / max(1, desired_cuts)))
+
+    ai_cuts: list[tuple[Path, float, float, str]] = []
+
+    if use_ai_vision and api_key and n_vid >= 1:
+        parts: list[dict[str, Any]] = []
+        meta_lines: list[str] = []
+        for idx, vp in enumerate(video_paths, 1):
+            sheet_bytes, dur = _build_video_contact_sheet(vp, idx, work_dir, max_frames=8)
+            meta_lines.append(f"- Video {idx}: dài {dur:.1f} giây")
+            if sheet_bytes:
+                parts.append({
+                    "inline_data": {
+                        "mime_type": "image/jpeg",
+                        "data": base64.b64encode(sheet_bytes).decode("ascii"),
+                    }
+                })
+
+        if parts:
+            prompt = (
+                f"Bạn là đạo diễn dựng video TikTok/Shopee Affiliate chuyên nghiệp cho sản phẩm: {product_name}.\n"
+                f"Bên trên là bảng khung hình có ghi mã video và mốc giây (V1, V2...) của {n_vid} video nguồn:\n"
+                + "\n".join(meta_lines)
+                + f"\nHãy chọn ra ĐÚNG {desired_cuts} đoạn cắt hay nhất (mỗi đoạn dài từ 2.5 đến {min(4.2, ideal_seg+0.6):.1f} giây) để ghép thành video tổng dài khoảng {target_duration:.1f} giây.\n"
+                f"TIÊU CHÍ BẮT BUỘC:\n"
+                f"1. Ưu tiên cảnh quay rõ sản phẩm, mở hộp, cận cảnh bao bì/chất sản phẩm, cảnh pha chế/sử dụng thực tế, cảnh review ấn tượng.\n"
+                f"2. LOẠI BỎ khung đen, hình mờ nhòe, cảnh intro/outro lê thê hoặc không thấy sản phẩm.\n"
+                f"3. PHẢI SỬ DỤNG ĐỀU TẤT CẢ {n_vid} VIDEO và KHÔNG đặt 2 cảnh liên tiếp cùng 1 video (nếu có từ 2 video trở lên).\n"
+                f"4. Các đoạn chọn trong cùng 1 video không được trùng mốc giây nhau.\n"
+                f'Trả về duy nhất JSON array: [{{"video_idx": 1, "start": 2.0, "duration": 3.2, "reason": "Cận cảnh hộp sản phẩm"}}]'
+            )
+            parts.append({"text": prompt})
+            raw_txt = _call_gemini_parts(parts, api_key=api_key, timeout=50)
+            if raw_txt:
+                m = re.search(r"\[.*\]", raw_txt, re.S)
+                if m:
+                    try:
+                        arr = json.loads(m.group(0))
+                        picked_raw: list[tuple[int, float, float, str]] = []
+                        for item in arr:
+                            v_i = int(item.get("video_idx", 1)) - 1
+                            if not (0 <= v_i < n_vid):
+                                continue
+                            dur_v = durations[v_i]
+                            st = max(0.0, float(item.get("start", 0.5)))
+                            ln = max(2.2, min(4.8, float(item.get("duration", ideal_seg))))
+                            if st >= max(0.5, dur_v - 1.5):
+                                st = max(0.0, dur_v - ln)
+                            ln = min(ln, max(1.8, dur_v - st))
+                            picked_raw.append((v_i, st, ln, str(item.get("reason") or "Cảnh nổi bật")[:60]))
+
+                        used_vids = {x[0] for x in picked_raw}
+                        for miss_i in range(n_vid):
+                            if miss_i not in used_vids:
+                                d_m = durations[miss_i]
+                                st_m = min(max(0.5, d_m * 0.25), max(0.0, d_m - ideal_seg))
+                                picked_raw.append((miss_i, st_m, min(ideal_seg, max(2.0, d_m - st_m)), "Bổ sung góc máy sản phẩm"))
+
+                        if picked_raw:
+                            tot = sum(x[2] for x in picked_raw)
+                            if tot < target_duration - 1.2:
+                                extra_needed = target_duration - tot
+                                idx_loop = 0
+                                while extra_needed > 1.8 and len(picked_raw) < 14:
+                                    vi = idx_loop % n_vid
+                                    dv = durations[vi]
+                                    st_x = min(max(0.4, dv * (0.15 + 0.22 * ((idx_loop // n_vid) % 3))), max(0.0, dv - 2.4))
+                                    ln_x = min(ideal_seg, extra_needed, max(2.0, dv - st_x))
+                                    picked_raw.append((vi, st_x, ln_x, "Cảnh bổ sung nhịp"))
+                                    extra_needed -= ln_x
+                                    idx_loop += 1
+
+                            ordered: list[tuple[int, float, float, str]] = []
+                            pool_p = list(picked_raw)
+                            while pool_p:
+                                last_vi = ordered[-1][0] if ordered else -1
+                                chosen_pos = 0
+                                if n_vid >= 2:
+                                    for p_i, cand in enumerate(pool_p):
+                                        if cand[0] != last_vi:
+                                            chosen_pos = p_i
+                                            break
+                                ordered.append(pool_p.pop(chosen_pos))
+
+                            acc = 0.0
+                            for vi, st, ln, rsn in ordered:
+                                rem = (target_duration + 0.3) - acc
+                                if rem < 1.6:
+                                    break
+                                ln_adj = min(ln, rem) if (acc + ln > target_duration + 1.0) else ln
+                                ai_cuts.append((video_paths[vi], st, max(1.8, ln_adj), rsn))
+                                acc += max(1.8, ln_adj)
+
+                            if ai_cuts:
+                                return ai_cuts, f"AI Vision đã chọn {len(ai_cuts)} cảnh nổi bật đan xen từ {len({x[0] for x in ordered})}/{n_vid} video"
+                    except Exception:
+                        pass
+
+    # Fallback: cắt nhanh 3.0-3.6s đan xen đều qua tất cả video
+    per_vid_slots: list[list[tuple[float, float, str]]] = []
+    cuts_per_v = max(2, math.ceil(desired_cuts / max(1, n_vid)))
+    for v_i, (vp, dur) in enumerate(zip(video_paths, durations)):
+        usable_start = min(dur * 0.10, max(0.0, dur - 2.5))
+        usable_end = max(usable_start + 2.0, dur - min(dur * 0.08, 1.5))
+        span = max(2.0, usable_end - usable_start)
+        slots: list[tuple[float, float, str]] = []
+        step = max(1.2, (span - ideal_seg) / max(1, cuts_per_v - 1)) if cuts_per_v > 1 else 0.0
+        for k in range(cuts_per_v):
+            st_t = min(usable_start + k * step, max(0.0, dur - 2.0))
+            ln_t = min(ideal_seg, max(2.0, dur - st_t))
+            slots.append((st_t, ln_t, f"Góc máy {k + 1} (Video {v_i + 1})"))
+        per_vid_slots.append(slots)
+
+    acc = 0.0
+    for r_idx in range(cuts_per_v):
+        for v_idx, vp in enumerate(video_paths):
+            if r_idx < len(per_vid_slots[v_idx]):
+                rem = (target_duration + 0.3) - acc
+                if rem < 1.6 and len(ai_cuts) >= n_vid:
+                    break
+                st_t, ln_t, rsn = per_vid_slots[v_idx][r_idx]
+                ln_use = min(ln_t, max(1.8, rem)) if acc + ln_t > target_duration + 1.0 else ln_t
+                ai_cuts.append((vp, st_t, ln_use, rsn))
+                acc += ln_use
+
+    return ai_cuts, f"Đã cắt nhanh {len(ai_cuts)} cảnh đan xen từ {n_vid} video"
+
 
 def _extract_ffmpeg_error(stderr_text: str) -> str:
-    """Giữ lại đúng các dòng báo lỗi cốt lõi của FFmpeg (không bị cắt mất dòng đầu)."""
     lines = [ln.strip() for ln in (stderr_text or "").splitlines() if ln.strip()]
     key_lines = [
         ln for ln in lines
@@ -1332,10 +1744,6 @@ def _prepare_clean_bgm_wav(
     work_dir: Path,
     total_dur: float,
 ) -> tuple[Path | None, str]:
-    """
-    Giải mã nhạc nền sang WAV PCM 44100Hz stereo sạch (bỏ cover art -vn) và lặp đủ total_dur bằng bộ lọc aloop.
-    Xác thực lại chắc chắn file WAV có luồng Audio trước khi trả về.
-    """
     ffmpeg = _get_ffmpeg_exe()
     pool = _list_all_bgms()
     candidates: list[Path] = []
@@ -1356,8 +1764,6 @@ def _prepare_clean_bgm_wav(
             for tmp in (once_wav, loop_wav):
                 if tmp.exists():
                     tmp.unlink(missing_ok=True)
-
-            # Bước 1: Giải mã ra WAV sạch (bỏ toàn bộ ảnh bìa / subtitle / data)
             p1 = subprocess.run(
                 [
                     ffmpeg, "-y",
@@ -1371,8 +1777,6 @@ def _prepare_clean_bgm_wav(
             )
             if p1.returncode != 0 or not once_wav.exists() or once_wav.stat().st_size < 40_000:
                 continue
-
-            # Bước 2: Lặp sạch đủ thời lượng bằng aloop (không dùng -stream_loop dễ lỗi trên WAV)
             p2 = subprocess.run(
                 [
                     ffmpeg, "-y",
@@ -1404,43 +1808,29 @@ def _build_mashup_video(
     cfg: dict[str, Any],
     logo_bytes: bytes | None,
     bgm_path: Path | None,
+    sub_cues: list[tuple[float, float, str]] | None = None,
+    voice_wav_path: Path | None = None,
+    cut_plan_override: list[tuple[Path, float, float, str]] | None = None,
 ) -> tuple[bool, str]:
     ffmpeg = _get_ffmpeg_exe()
     out_w, out_h = 720, 1280
 
-    # 1. Cắt đa cảnh thông minh: nếu sản phẩm có 1-3 video ĐÚNG SP -> cắt nhiều góc cảnh xen kẽ đủ target_duration
-    durations = [_get_duration(vp) for vp in video_paths]
-    n_vid = len(video_paths)
-    desired_cuts = max(n_vid, min(6, max(3, int(round(target_duration / 5.5)))))
-    seg_dur = max(3.0, min(7.5, target_duration / max(1, desired_cuts)))
-
-    cut_plan: list[tuple[Path, float, float]] = []
-    per_vid_slots: list[list[tuple[float, float]]] = []
-    for vp, dur in zip(video_paths, durations):
-        cuts_for_this = max(1, math.ceil(desired_cuts / max(1, n_vid)))
-        usable_start = min(dur * 0.12, max(0.0, dur - 2.5))
-        usable_end = max(usable_start + 2.0, dur - min(dur * 0.08, 1.5))
-        span = max(2.0, usable_end - usable_start)
-        slots: list[tuple[float, float]] = []
-        if cuts_for_this == 1 or span <= seg_dur + 1.0:
-            slots.append((usable_start, min(seg_dur, max(2.0, dur - usable_start))))
-        else:
-            step = max(1.5, (span - seg_dur) / max(1, cuts_for_this - 1))
-            for k in range(cuts_for_this):
-                st_t = min(usable_start + k * step, max(0.0, dur - 2.2))
-                ln_t = min(seg_dur, max(2.0, dur - st_t))
-                slots.append((st_t, ln_t))
-        per_vid_slots.append(slots)
-
-    max_rounds = max((len(s) for s in per_vid_slots), default=1)
-    for r_idx in range(max_rounds):
-        for v_idx, vp in enumerate(video_paths):
-            if r_idx < len(per_vid_slots[v_idx]) and len(cut_plan) < desired_cuts:
-                st_t, ln_t = per_vid_slots[v_idx][r_idx]
-                cut_plan.append((vp, st_t, ln_t))
+    if cut_plan_override:
+        cut_plan = [(vp, st, ln) for (vp, st, ln, _rsn) in cut_plan_override]
+    else:
+        fb_plan, _ = _plan_ai_highlight_cuts(
+            video_paths=video_paths,
+            product_name="",
+            target_duration=float(target_duration),
+            api_key="",
+            work_dir=work_dir,
+            use_ai_vision=False,
+        )
+        cut_plan = [(vp, st, ln) for (vp, st, ln, _rsn) in fb_plan]
 
     mix_mode = str(cfg.get("bgm_mix_mode") or "Chỉ nhạc nền (Tắt tiếng gốc cho sạch)")
-    need_src_audio = ("Chỉ nhạc nền" not in mix_mode)
+    has_voice = bool(voice_wav_path and voice_wav_path.exists() and voice_wav_path.stat().st_size > 10_000)
+    need_src_audio = (not has_voice) and ("Chỉ nhạc nền" not in mix_mode)
 
     seg_files: list[Path] = []
     seg_errors: list[str] = []
@@ -1486,18 +1876,13 @@ def _build_mashup_video(
                 str(seg_out),
             ]
 
-        attempts = [
-            ("fast", vp_has_audio),
-            ("accurate", False),
-            ("zero", False),
-        ]
         ok_seg = False
         last_err = ""
-        for seek_m, keep_a in attempts:
+        for seek_m, keep_a in (("fast", vp_has_audio), ("accurate", False), ("zero", False)):
             if seg_out.exists():
                 seg_out.unlink(missing_ok=True)
             p = subprocess.run(_build_seg_cmd(seek_m, keep_a), capture_output=True, text=True, timeout=120)
-            if p.returncode == 0 and seg_out.exists() and seg_out.stat().st_size > 15_000:
+            if p.returncode == 0 and seg_out.exists() and seg_out.stat().st_size > 2_000:
                 seg_files.append(seg_out)
                 ok_seg = True
                 break
@@ -1507,10 +1892,8 @@ def _build_mashup_video(
             seg_errors.append(f"{vp.name} ({sz} bytes): {last_err}")
 
     if not seg_files:
-        detail = "\n".join(seg_errors[:3])
-        return False, f"Không chuẩn hóa được đoạn video nguồn nào.\n{detail}"
+        return False, "Không chuẩn hóa được đoạn video nguồn nào.\n" + "\n".join(seg_errors[:3])
 
-    # 2. Nối các đoạn video bằng concat demuxer
     concat_txt = work_dir / "concat.txt"
     concat_txt.write_text(
         "\n".join(f"file '{sf.resolve().as_posix()}'" for sf in seg_files),
@@ -1524,15 +1907,35 @@ def _build_mashup_video(
     if p_cat.returncode != 0 or not merged_raw.exists():
         return False, f"Lỗi nối clip:\n{_extract_ffmpeg_error(p_cat.stderr)}"
 
-    total_dur = _get_duration(merged_raw)
+    video_dur = _get_duration(merged_raw)
+    voice_dur = _get_duration(voice_wav_path) if has_voice and voice_wav_path else 0.0
+    if has_voice and voice_dur > video_dur + 0.3:
+        ext_list = list(seg_files)
+        acc_d = video_dur
+        i_e = 0
+        while acc_d < voice_dur + 0.4 and i_e < 6:
+            sf_add = seg_files[i_e % len(seg_files)]
+            ext_list.append(sf_add)
+            acc_d += _get_duration(sf_add)
+            i_e += 1
+        concat_txt.write_text(
+            "\n".join(f"file '{sf.resolve().as_posix()}'" for sf in ext_list),
+            encoding="utf-8",
+        )
+        subprocess.run(
+            [ffmpeg, "-y", "-f", "concat", "-safe", "0", "-i", str(concat_txt), "-c", "copy", str(merged_raw)],
+            capture_output=True, text=True, timeout=90,
+        )
+        video_dur = _get_duration(merged_raw)
 
-    # 3. CHẶNG A (CHỈ DỰNG HÌNH): Ghép Logo góc dưới phải + Watermark chạy + từng cụm Sub -> video_only.mp4 (-an)
+    total_dur = min(video_dur, max(float(target_duration), voice_dur + 0.45)) if has_voice else video_dur
+
+    # CHẶNG A: Dựng hình (Logo + Watermark + Sub khớp mốc giây TTS)
     inputs_v: list[str] = ["-i", str(merged_raw)]
     v_filters: list[str] = []
     last_v = "[0:v]"
     next_idx = 1
 
-    # 3a. Logo góc phải dưới cùng
     lg_img = _prepare_logo_image(logo_bytes, cfg, (out_w, out_h))
     if lg_img is not None:
         lg_path = work_dir / "overlay_logo.png"
@@ -1552,7 +1955,6 @@ def _build_mashup_video(
         last_v = "[vlg]"
         next_idx += 1
 
-    # 3b. Watermark chữ chạy
     wm_img = _render_wm_text_image(cfg, (out_w, out_h))
     if wm_img is not None:
         wm_path = work_dir / "overlay_wm.png"
@@ -1560,8 +1962,7 @@ def _build_mashup_video(
         inputs_v += ["-i", str(wm_path)]
         wm_mode = str(cfg.get("wm_mode") or "Chạy random")
         if "Cố định" in wm_mode:
-            x_e = "(W-w)/2"
-            y_e = "H*0.14"
+            x_e, y_e = "(W-w)/2", "H*0.14"
         elif "viền" in wm_mode.lower():
             x_e = "30+(W-w-60)*(0.5+0.48*sin(t*0.85))"
             y_e = "60+(H-h-240)*(0.5+0.48*cos(t*0.65))"
@@ -1573,24 +1974,33 @@ def _build_mashup_video(
         last_v = "[vwm]"
         next_idx += 1
 
-    # 3c. Phụ đề chia cụm 5 từ/cụm theo đúng nhịp & vị trí sub_y_pct (86%)
-    if cfg.get("burn_sub", True) and sub_text.strip():
-        chunks = _split_sub_chunks(sub_text, int(cfg.get("words_per_chunk", 5)))
-        if chunks:
-            slot = total_dur / len(chunks)
-            for c_idx, ch in enumerate(chunks):
-                sub_im = _render_sub_overlay_image(ch, cfg, (out_w, out_h))
-                sp = work_dir / f"sub_{c_idx:02d}.png"
-                sub_im.save(sp, "PNG")
-                inputs_v += ["-i", str(sp)]
-                t0 = max(0.0, c_idx * slot)
-                t1 = min(total_dur, (c_idx + 1) * slot)
-                out_lbl = f"[vs{c_idx}]"
-                v_filters.append(
-                    f"{last_v}[{next_idx}:v]overlay=0:0:eof_action=repeat:enable='between(t,{t0:.2f},{t1:.2f})':format=auto{out_lbl}"
-                )
-                last_v = out_lbl
-                next_idx += 1
+    if cfg.get("burn_sub", True):
+        effective_cues: list[tuple[float, float, str]] = []
+        if sub_cues:
+            effective_cues = [(t0, min(total_dur, t1), ch) for (t0, t1, ch) in sub_cues if ch.strip() and t0 < total_dur]
+        elif sub_text.strip():
+            chunks = _split_sub_chunks(sub_text, int(cfg.get("words_per_chunk", 5)))
+            if chunks:
+                weights = [max(3, len(c)) for c in chunks]
+                tw = sum(weights)
+                acc_t = 0.0
+                for c_i, (ch, w_v) in enumerate(zip(chunks, weights)):
+                    d_c = total_dur * (w_v / tw)
+                    t1 = total_dur if c_i == len(chunks) - 1 else (acc_t + d_c)
+                    effective_cues.append((acc_t, t1, ch))
+                    acc_t = t1
+
+        for c_idx, (t0, t1, ch) in enumerate(effective_cues):
+            sub_im = _render_sub_overlay_image(ch, cfg, (out_w, out_h))
+            sp = work_dir / f"sub_{c_idx:02d}.png"
+            sub_im.save(sp, "PNG")
+            inputs_v += ["-i", str(sp)]
+            out_lbl = f"[vs{c_idx}]"
+            v_filters.append(
+                f"{last_v}[{next_idx}:v]overlay=0:0:eof_action=repeat:enable='between(t,{max(0.0, t0):.2f},{max(t0+0.1, t1):.2f})':format=auto{out_lbl}"
+            )
+            last_v = out_lbl
+            next_idx += 1
 
     video_only = work_dir / "video_only.mp4"
     cmd_v = [ffmpeg, "-y"] + inputs_v
@@ -1605,14 +2015,53 @@ def _build_mashup_video(
         str(video_only),
     ]
     p_v = subprocess.run(cmd_v, capture_output=True, text=True, timeout=240)
-    if p_v.returncode != 0 or not video_only.exists() or video_only.stat().st_size < 40_000:
+    if p_v.returncode != 0 or not video_only.exists() or video_only.stat().st_size < 10_000:
         return False, f"Lỗi chặng dựng hình (Chặng A):\n{_extract_ffmpeg_error(p_v.stderr or p_v.stdout)}"
 
-    # 4. CHẶNG B (CHỈ GHÉP ÂM THANH NỀN - COPY VIDEO SIÊU NHANH, KHÔNG BAO GIỜ LỖI STREAM INDEX)
+    # CHẶNG B: Ghép Giọng đọc AI (TTS) + Nhạc nền êm phía sau
     clean_bgm_wav, used_bgm_name = _prepare_clean_bgm_wav(bgm_path, work_dir, total_dur)
-    bgm_vol = max(0.10, min(2.0, float(cfg.get("bgm_vol", 0.45))))
+    bgm_vol_cfg = max(0.08, min(1.5, float(cfg.get("bgm_vol", 0.26))))
+    voice_vol = max(0.5, min(2.0, float(cfg.get("tts_vol", 1.15))))
     fade_out_st = max(0.5, total_dur - 0.8)
-    mix_mode = str(cfg.get("bgm_mix_mode") or "Chỉ nhạc nền (Tắt tiếng gốc cho sạch)")
+
+    if has_voice and voice_wav_path:
+        bgm_under_voice = min(bgm_vol_cfg, 0.28)
+        if clean_bgm_wav is not None and clean_bgm_wav.exists():
+            cmd_a = [
+                ffmpeg, "-y",
+                "-i", str(video_only),
+                "-i", str(voice_wav_path),
+                "-i", str(clean_bgm_wav),
+                "-filter_complex",
+                f"[1:a]apad=whole_dur={total_dur:.2f},atrim=0:{total_dur:.2f},asetpts=PTS-STARTPTS,volume={voice_vol:.2f}[avoice];"
+                f"[2:a]atrim=0:{total_dur:.2f},asetpts=PTS-STARTPTS,volume={bgm_under_voice:.2f},afade=t=in:d=0.35,afade=t=out:st={fade_out_st:.2f}:d=0.75[abgm];"
+                f"[avoice][abgm]amix=inputs=2:duration=first:dropout_transition=2:normalize=0[aout]",
+                "-map", "0:v:0", "-map", "[aout]",
+                "-t", f"{total_dur:.2f}",
+                "-c:v", "copy",
+                "-c:a", "aac", "-ar", "44100", "-ac", "2", "-b:a", "192k",
+                "-movflags", "+faststart",
+                str(out_path),
+            ]
+            audio_note = f"Giọng đọc AI + {used_bgm_name}"
+        else:
+            cmd_a = [
+                ffmpeg, "-y",
+                "-i", str(video_only),
+                "-i", str(voice_wav_path),
+                "-filter_complex",
+                f"[1:a]apad=whole_dur={total_dur:.2f},atrim=0:{total_dur:.2f},asetpts=PTS-STARTPTS,volume={voice_vol:.2f}[aout]",
+                "-map", "0:v:0", "-map", "[aout]",
+                "-t", f"{total_dur:.2f}",
+                "-c:v", "copy",
+                "-c:a", "aac", "-ar", "44100", "-ac", "2", "-b:a", "192k",
+                "-movflags", "+faststart",
+                str(out_path),
+            ]
+            audio_note = "Giọng đọc AI (không BGM)"
+        p_a = subprocess.run(cmd_a, capture_output=True, text=True, timeout=90)
+        if p_a.returncode == 0 and out_path.exists() and out_path.stat().st_size > 15_000:
+            return True, audio_note
 
     if clean_bgm_wav is not None and clean_bgm_wav.exists():
         if "Chỉ nhạc nền" in mix_mode or not _has_audio_stream(merged_raw):
@@ -1621,7 +2070,7 @@ def _build_mashup_video(
                 "-i", str(video_only),
                 "-i", str(clean_bgm_wav),
                 "-filter_complex",
-                f"[1:a]atrim=0:{total_dur:.2f},asetpts=PTS-STARTPTS,volume={bgm_vol:.2f},afade=t=in:d=0.35,afade=t=out:st={fade_out_st:.2f}:d=0.75[aout]",
+                f"[1:a]atrim=0:{total_dur:.2f},asetpts=PTS-STARTPTS,volume={bgm_vol_cfg:.2f},afade=t=in:d=0.35,afade=t=out:st={fade_out_st:.2f}:d=0.75[aout]",
                 "-map", "0:v:0", "-map", "[aout]",
                 "-t", f"{total_dur:.2f}",
                 "-c:v", "copy",
@@ -1638,7 +2087,7 @@ def _build_mashup_video(
                 "-i", str(clean_bgm_wav),
                 "-filter_complex",
                 f"[1:a]volume={orig_vol:.2f}[aorig];"
-                f"[2:a]atrim=0:{total_dur:.2f},asetpts=PTS-STARTPTS,volume={bgm_vol:.2f},afade=t=in:d=0.35,afade=t=out:st={fade_out_st:.2f}:d=0.75[abgm];"
+                f"[2:a]atrim=0:{total_dur:.2f},asetpts=PTS-STARTPTS,volume={bgm_vol_cfg:.2f},afade=t=in:d=0.35,afade=t=out:st={fade_out_st:.2f}:d=0.75[abgm];"
                 f"[aorig][abgm]amix=inputs=2:duration=first:dropout_transition=2:normalize=0[aout]",
                 "-map", "0:v:0", "-map", "[aout]",
                 "-t", f"{total_dur:.2f}",
@@ -1648,10 +2097,9 @@ def _build_mashup_video(
                 str(out_path),
             ]
         p_a = subprocess.run(cmd_a, capture_output=True, text=True, timeout=90)
-        if p_a.returncode == 0 and out_path.exists() and out_path.stat().st_size > 50_000:
+        if p_a.returncode == 0 and out_path.exists() and out_path.stat().st_size > 15_000:
             return True, used_bgm_name
 
-    # Dự phòng cuối cùng nếu không giải mã được nhạc nền: ghép lại tiếng gốc của merged_raw
     cmd_fb = [
         ffmpeg, "-y",
         "-i", str(video_only),
@@ -1664,7 +2112,7 @@ def _build_mashup_video(
         str(out_path),
     ]
     p_fb = subprocess.run(cmd_fb, capture_output=True, text=True, timeout=90)
-    if p_fb.returncode == 0 and out_path.exists() and out_path.stat().st_size > 50_000:
+    if p_fb.returncode == 0 and out_path.exists() and out_path.stat().st_size > 15_000:
         return True, "(dự phòng tiếng gốc)"
     return False, f"Lỗi chặng ghép âm thanh (Chặng B):\n{_extract_ffmpeg_error(p_fb.stderr or p_fb.stdout)}"
 
@@ -1929,6 +2377,19 @@ with st.expander("🎨 Cấu hình Watermark, Logo góc dưới phải, Sub chu�
             cfg["bgm_lock_single"] = False
 
         # Nút lưu cấu hình trực tiếp vào Preset dùng chung
+        st.markdown("**5. Giọng đọc AI đọc Sub (TTS) & AI Vision chọn cảnh hay**")
+        tts_c1, tts_c2, tts_c3, tts_c4 = st.columns(4)
+        with tts_c1:
+            cfg["tts_chk"] = st.checkbox("Bật giọng AI đọc Sub", value=bool(cfg.get("tts_chk", True)))
+        with tts_c2:
+            cur_vid = _resolve_voice_id(str(cfg.get("voice_pick") or ""))
+            v_idx = 1 if cur_vid == "vi-VN-NamMinhNeural" else 0
+            cfg["voice_pick"] = st.selectbox("Giọng đọc AI", _VOICE_OPTIONS, index=v_idx)
+        with tts_c3:
+            cfg["speed_pct"] = st.slider("Tốc độ đọc (%)", -10, 25, int(cfg.get("speed_pct", 8)))
+        with tts_c4:
+            cfg["ai_highlight_cut"] = st.checkbox("AI Vision chọn cảnh hay", value=bool(cfg.get("ai_highlight_cut", True)))
+
         save_c1, save_c2 = st.columns([2, 1])
         with save_c1:
             save_as_name = st.text_input("Tên Preset muốn lưu đè / tạo mới", value=selected_preset)
@@ -2049,16 +2510,46 @@ if st.button("🚀 Tìm đúng video sản phẩm trên TikTok, lắp ghép & xu
                         st.code(e)
             st.stop()
 
-        st.write("✍️ Đang tạo tiêu đề, mô tả & phụ đề Shopee sạch...")
+        st.write(f"Đang viết kịch bản & chia câu Sub chuẩn theo thời lượng {target_duration} giây...")
         api_key = _get_gemini_key(gemini_key_input)
         script_data = _generate_shopee_script(
             product_name.strip(),
             raw_captions,
             api_key,
             slogan=str(cfg.get("channel_slogan") or ""),
+            target_duration=target_duration,
+            speed_pct=int(cfg.get("speed_pct", 8)),
         )
+        sub_lines = script_data.get("sub_lines") or [script_data["sub_text"]]
+        st.caption(f"Đã tạo **{len(sub_lines)} câu sub** (~{len(script_data['sub_text'].split())} từ) khớp thời lượng `{target_duration}s`.")
 
-        st.write(f"🎬 Đang ghép {len(downloaded)} clip 9:16 + Sub chuẩn TikTok ({cfg.get('sub_y_pct')}%) + Logo góc dưới phải + Watermark + Nhạc nền...")
+        voice_wav_path: Path | None = None
+        sub_cues: list[tuple[float, float, str]] = []
+        eff_target_dur = float(target_duration)
+        if cfg.get("tts_chk", True):
+            st.write(f"Đang tạo giọng đọc AI ({cfg.get('voice_pick', 'Hoài My')}) & căn mốc giây Sub từng câu...")
+            voice_wav_path, sub_cues, voice_dur, tts_engine_lbl = _synthesize_tts_with_sub_cues(sub_lines, cfg, work_dir)
+            if voice_wav_path and voice_dur > 1.0:
+                eff_target_dur = max(float(target_duration), voice_dur + 0.45)
+                st.caption(f"Giọng đọc **{tts_engine_lbl}**: dài `{voice_dur:.1f}s` với `{len(sub_cues)}` nhịp nhảy chữ khớp 100%.")
+            else:
+                st.warning(f"Không tạo được giọng đọc AI ({tts_engine_lbl}), tạm xuất bằng nhạc nền.")
+
+        st.write(f"Đang phân tích khung hình {len(downloaded)} video để bắt các đoạn giới thiệu sản phẩm & cảnh hay nhất...")
+        cut_plan_ai, cut_note = _plan_ai_highlight_cuts(
+            video_paths=downloaded,
+            product_name=product_name.strip(),
+            target_duration=eff_target_dur,
+            api_key=api_key,
+            work_dir=work_dir,
+            use_ai_vision=bool(cfg.get("ai_highlight_cut", True)),
+        )
+        st.caption(f"Kế hoạch cắt ghép: {cut_note}")
+        with st.expander(f"Chi tiết {len(cut_plan_ai)} cảnh đã cắt ghép đan xen", expanded=False):
+            for c_i, (vp_c, st_c, ln_c, rsn_c) in enumerate(cut_plan_ai, 1):
+                st.markdown(f"- **Cảnh {c_i}** (`{vp_c.name}`, `{st_c:.1f}s -> {st_c+ln_c:.1f}s`): {rsn_c}")
+
+        st.write(f"Đang ghép {len(cut_plan_ai)} cảnh 9:16 + Giọng AI đọc Sub + Sub ({cfg.get('sub_y_pct')}%) + Logo góc dưới phải + Watermark + Nhạc nền...")
         out_root = ROOT_DIR / "outputs" / "product_mashup"
         out_root.mkdir(parents=True, exist_ok=True)
         safe_prod_slug = re.sub(r"[^a-zA-Z0-9]+", "_", _strip_accents(product_name)).strip("_")[:36] or "san_pham"
@@ -2069,11 +2560,14 @@ if st.button("🚀 Tìm đúng video sản phẩm trên TikTok, lắp ghép & xu
             video_paths=downloaded,
             out_path=out_mp4,
             work_dir=work_dir,
-            target_duration=target_duration,
+            target_duration=int(round(eff_target_dur)),
             sub_text=script_data["sub_text"],
             cfg=cfg,
             logo_bytes=active_logo_bytes,
             bgm_path=(random.choice(bgms) if (bgms and auto_shuffle_each_run and not cfg.get("bgm_local_name")) else chosen_bgm_path),
+            sub_cues=sub_cues,
+            voice_wav_path=voice_wav_path,
+            cut_plan_override=cut_plan_ai,
         )
 
         if not ok_build or not out_mp4.exists():
@@ -2114,7 +2608,11 @@ if last_res:
             link_parts.append(f"[🎬 Xem video trên Drive]({v_url})")
         st.success(f"☁️ Đã đẩy lên Google Drive (**{f_name}**) — " + (" | ".join(link_parts) if link_parts else "Thành công!"))
     elif d_res.get("error"):
-        st.warning(f"⚠️ Chưa đẩy được lên Google Drive: {d_res.get('error')}")
+        err_gd = str(d_res.get("error") or "")
+        if "invalid_grant" in err_gd.lower():
+            st.warning("Token Google Drive đã hết hạn hoặc bị thu hồi (invalid_grant). Video vẫn đã xuất & tải về bình thường bên dưới - bạn chỉ cần cập nhật lại refresh_token Google Drive mới trong Admin Cấu Hình / Streamlit Secrets và chuyển OAuth App sang In Production.")
+        else:
+            st.warning(f"Chưa đẩy được lên Google Drive: {err_gd}")
 
     st.caption(f"💾 File lưu trên server: `{last_res.get('local_path')}` | 🎵 Nhạc nền đã ghép: `{last_res.get('used_bgm') or 'Mặc định'}`")
 
