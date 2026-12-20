@@ -73,6 +73,7 @@ _DEFAULT_CFG: dict[str, Any] = {
     "speed_pct": 8,
     "pitch_hz": 0,
     "tts_vol": 1.15,
+    "bgm_under_voice_vol": 0.14,
     "ai_highlight_cut": True,
     "sub_y_pct": 86,
     "sub_font_size": 32,
@@ -1340,16 +1341,33 @@ def _render_live_preview(cfg: dict[str, Any], logo_bytes: bytes | None, sample_s
 # ========================== AI VIẾT KỊCH BẢN SHOPEE SẠCH ==========================
 
 _VOICE_OPTIONS = [
-    "Hoài My - Nữ miền Nam (Tự nhiên)",
-    "Nam Minh - Nam miền Bắc (Trầm ấm)",
+    "Hoài My - Nữ miền Nam (Edge-TTS)",
+    "Nam Minh - Nam miền Bắc (Edge-TTS)",
+    "Google Nữ Việt Nam (gTTS - Đồng nhất 100%)",
 ]
 
 
-def _resolve_voice_id(voice_label: str) -> str:
+def _resolve_voice_spec(voice_label: str) -> tuple[str, str]:
+    """Trả về (engine, voice_id) để khóa đồng nhất đúng 1 giọng đọc xuyên suốt toàn video."""
     norm = _strip_accents(str(voice_label or "")).lower()
+    if "gtts" in norm or "google" in norm:
+        return "gtts", "vi"
     if "nam minh" in norm or "mien bac" in norm or "namminh" in norm:
-        return "vi-VN-NamMinhNeural"
-    return "vi-VN-HoaiMyNeural"
+        return "edge", "vi-VN-NamMinhNeural"
+    return "edge", "vi-VN-HoaiMyNeural"
+
+
+def _resolve_voice_id(voice_label: str) -> str:
+    return _resolve_voice_spec(voice_label)[1]
+
+
+def _normalize_voice_option(voice_label: str) -> str:
+    eng, vid = _resolve_voice_spec(voice_label)
+    if eng == "gtts":
+        return _VOICE_OPTIONS[2]
+    if vid == "vi-VN-NamMinhNeural":
+        return _VOICE_OPTIONS[1]
+    return _VOICE_OPTIONS[0]
 
 
 def _run_coro_safe(coro):
@@ -1466,24 +1484,76 @@ def _generate_shopee_script(
     return fallback
 
 
+def _synthesize_voice_preview(voice_label: str, speed_pct: int = 8, sample_text: str = "") -> tuple[bytes | None, str]:
+    """Tạo đoạn âm thanh ngắn để người dùng nghe thử trực tiếp giọng đọc đã chọn."""
+    text = (sample_text or "Xin chào, đây là giọng đọc AI đồng nhất cho video sản phẩm Shopee của bạn.").strip()
+    engine, voice_id = _resolve_voice_spec(voice_label)
+    tmp_dir = Path(tempfile.mkdtemp(prefix="tts_preview_"))
+    mp3_p = tmp_dir / "preview.mp3"
+    try:
+        if engine == "edge":
+            import edge_tts
+
+            async def _gen():
+                comm = edge_tts.Communicate(text=text, voice=voice_id, rate=f"{int(speed_pct):+d}%")
+                await comm.save(str(mp3_p))
+
+            last_e = ""
+            for attempt in range(3):
+                try:
+                    _run_coro_safe(_gen())
+                    if mp3_p.exists() and mp3_p.stat().st_size > 1_000:
+                        return mp3_p.read_bytes(), f"Edge-TTS ({voice_id})"
+                except Exception as _e:
+                    last_e = str(_e)
+                    time.sleep(0.35 * (attempt + 1))
+            return None, f"Edge-TTS tạm gián đoạn ({last_e[:120]}) — hãy thử lại hoặc chọn Google Nữ Việt Nam (gTTS)."
+
+        from gtts import gTTS
+        tts = gTTS(text=text, lang="vi", slow=False)
+        tts.save(str(mp3_p))
+        if mp3_p.exists() and mp3_p.stat().st_size > 1_000:
+            return mp3_p.read_bytes(), "Google gTTS (Nữ Việt Nam)"
+        return None, "Không tạo được mẫu nghe thử gTTS."
+    except Exception as exc:
+        return None, str(exc)
+    finally:
+        shutil.rmtree(tmp_dir, ignore_errors=True)
+
+
 def _synthesize_tts_with_sub_cues(
     sub_lines: list[str],
     cfg: dict[str, Any],
     work_dir: Path,
 ) -> tuple[Path | None, list[tuple[float, float, str]], float, str]:
-    """Tạo giọng đọc AI (Edge-TTS Hoài My / Nam Minh, dự phòng gTTS) từng câu và tính mốc giây Sub khớp 100%."""
+    """
+    Tạo giọng đọc AI ĐỒNG NHẤT 100% MỘT GIỌNG DUY NHẤT cho toàn bộ video (tuyệt đối không lẫn 2 giọng).
+    - Nếu chọn Edge-TTS (Hoài My / Nam Minh): thử lại tối đa 3 lần cho mỗi câu.
+    - Nếu vẫn có bất kỳ câu nào lỗi Edge-TTS -> hủy toàn bộ bản dở và chuyển ĐỒNG NHẤT 100% tất cả các câu sang gTTS.
+    """
     clean_lines = [re.sub(r"\s+", " ", str(s)).strip() for s in sub_lines if str(s).strip()]
     if not clean_lines:
         return None, [], 0.0, "Không có nội dung sub"
 
     ffmpeg = _get_ffmpeg_exe()
-    voice_id = _resolve_voice_id(str(cfg.get("voice_pick") or ""))
+    engine_pref, voice_id = _resolve_voice_spec(str(cfg.get("voice_pick") or ""))
     speed_pct = int(cfg.get("speed_pct", 8))
     pitch_hz = int(cfg.get("pitch_hz", 0))
     rate_str = f"{speed_pct:+d}%"
     pitch_str = f"{pitch_hz:+d}Hz"
     words_per_chunk = max(3, int(cfg.get("words_per_chunk", 5)))
     pause_sec = 0.16
+
+    pause_wav = work_dir / "tts_pause.wav"
+    subprocess.run(
+        [
+            ffmpeg, "-y",
+            "-f", "lavfi", "-t", f"{pause_sec:.2f}", "-i", "anullsrc=r=44100:cl=stereo",
+            "-c:a", "pcm_s16le", "-ar", "44100", "-ac", "2",
+            str(pause_wav),
+        ],
+        capture_output=True, text=True, timeout=20,
+    )
 
     async def _gen_edge_one(text: str, mp3_out: Path) -> bool:
         import edge_tts
@@ -1497,100 +1567,115 @@ def _synthesize_tts_with_sub_cues(
         tts.save(str(mp3_out))
         return mp3_out.exists() and mp3_out.stat().st_size > 1_000
 
-    pause_wav = work_dir / "tts_pause.wav"
-    subprocess.run(
-        [
-            ffmpeg, "-y",
-            "-f", "lavfi", "-t", f"{pause_sec:.2f}", "-i", "anullsrc=r=44100:cl=stereo",
-            "-c:a", "pcm_s16le", "-ar", "44100", "-ac", "2",
-            str(pause_wav),
-        ],
-        capture_output=True, text=True, timeout=20,
-    )
+    def _build_all_with_single_engine(engine: str) -> tuple[Path | None, list[tuple[float, float, str]], float, bool]:
+        """Chỉ trả về thành công khi TẤT CẢ các câu đều tạo xong bằng ĐÚNG 1 engine duy nhất."""
+        tag = f"tts_{engine}"
+        line_wavs: list[Path] = []
+        sub_cues: list[tuple[float, float, str]] = []
+        cur_t = 0.0
 
-    line_wavs: list[Path] = []
-    sub_cues: list[tuple[float, float, str]] = []
-    cur_t = 0.0
-    engine_used = ""
+        for idx, line in enumerate(clean_lines):
+            mp3_p = work_dir / f"{tag}_{idx:02d}.mp3"
+            wav_p = work_dir / f"{tag}_{idx:02d}.wav"
+            ok_line = False
 
-    for idx, line in enumerate(clean_lines):
-        mp3_p = work_dir / f"tts_line_{idx:02d}.mp3"
-        wav_p = work_dir / f"tts_line_{idx:02d}.wav"
-        ok_tts = False
-        try:
-            ok_tts = bool(_run_coro_safe(_gen_edge_one(line, mp3_p)))
-            if ok_tts:
-                engine_used = f"Edge-TTS ({voice_id})"
-        except Exception:
-            ok_tts = False
+            max_tries = 3 if engine == "edge" else 2
+            for attempt in range(max_tries):
+                if mp3_p.exists():
+                    mp3_p.unlink(missing_ok=True)
+                try:
+                    if engine == "edge":
+                        ok_line = bool(_run_coro_safe(_gen_edge_one(line, mp3_p)))
+                    else:
+                        ok_line = _gen_gtts_one(line, mp3_p)
+                except Exception:
+                    ok_line = False
+                if ok_line:
+                    break
+                time.sleep(0.35 * (attempt + 1))
 
-        if not ok_tts:
-            try:
-                ok_tts = _gen_gtts_one(line, mp3_p)
-                if ok_tts and not engine_used:
-                    engine_used = "gTTS (vi)"
-            except Exception:
-                ok_tts = False
+            # Nếu bất kỳ câu nào lỗi -> dừng ngay toàn bộ lượt này để KHÔNG BAO GIỜ trộn 2 giọng
+            if not ok_line:
+                return None, [], 0.0, False
 
-        if not ok_tts:
-            continue
+            # Chuẩn hóa sang WAV 44100Hz stereo sạch; áp dụng atempo nếu chạy gTTS có chỉnh tốc độ
+            af_parts = ["silenceremove=start_periods=1:start_silence=0.04:start_threshold=-42dB:stop_periods=-1:stop_duration=0.12:stop_threshold=-42dB"]
+            if engine == "gtts" and speed_pct != 0:
+                tempo = max(0.85, min(1.30, 1.0 + float(speed_pct) / 100.0))
+                af_parts.append(f"atempo={tempo:.2f}")
 
-        p_conv = subprocess.run(
-            [
-                ffmpeg, "-y",
-                "-i", str(mp3_p),
-                "-af", "silenceremove=start_periods=1:start_silence=0.04:start_threshold=-42dB:stop_periods=-1:stop_duration=0.12:stop_threshold=-42dB",
-                "-c:a", "pcm_s16le", "-ar", "44100", "-ac", "2",
-                str(wav_p),
-            ],
-            capture_output=True, text=True, timeout=30,
-        )
-        if p_conv.returncode != 0 or not wav_p.exists() or wav_p.stat().st_size < 4_000:
-            subprocess.run(
-                [ffmpeg, "-y", "-i", str(mp3_p), "-c:a", "pcm_s16le", "-ar", "44100", "-ac", "2", str(wav_p)],
+            p_conv = subprocess.run(
+                [
+                    ffmpeg, "-y",
+                    "-i", str(mp3_p),
+                    "-af", ",".join(af_parts),
+                    "-c:a", "pcm_s16le", "-ar", "44100", "-ac", "2",
+                    str(wav_p),
+                ],
                 capture_output=True, text=True, timeout=30,
             )
-        if not wav_p.exists() or wav_p.stat().st_size < 4_000:
-            continue
+            if p_conv.returncode != 0 or not wav_p.exists() or wav_p.stat().st_size < 4_000:
+                subprocess.run(
+                    [ffmpeg, "-y", "-i", str(mp3_p), "-c:a", "pcm_s16le", "-ar", "44100", "-ac", "2", str(wav_p)],
+                    capture_output=True, text=True, timeout=30,
+                )
+            if not wav_p.exists() or wav_p.stat().st_size < 4_000:
+                return None, [], 0.0, False
 
-        line_dur = max(0.5, _get_duration(wav_p))
-        chunks = _split_sub_chunks(line, words_per_chunk) or [line]
-        weights = [max(3, len(c)) for c in chunks]
-        total_w = sum(weights)
-        local_t = cur_t
-        for c_i, (ch, w_val) in enumerate(zip(chunks, weights)):
-            ch_dur = line_dur * (w_val / total_w)
-            t_end = (cur_t + line_dur) if c_i == len(chunks) - 1 else (local_t + ch_dur)
-            sub_cues.append((local_t, t_end, ch))
-            local_t = t_end
+            line_dur = max(0.5, _get_duration(wav_p))
+            chunks = _split_sub_chunks(line, words_per_chunk) or [line]
+            weights = [max(3, len(c)) for c in chunks]
+            total_w = sum(weights)
+            local_t = cur_t
+            for c_i, (ch, w_val) in enumerate(zip(chunks, weights)):
+                ch_dur = line_dur * (w_val / total_w)
+                t_end = (cur_t + line_dur) if c_i == len(chunks) - 1 else (local_t + ch_dur)
+                sub_cues.append((local_t, t_end, ch))
+                local_t = t_end
 
-        line_wavs.append(wav_p)
-        cur_t += line_dur
-        if idx < len(clean_lines) - 1 and pause_wav.exists():
-            line_wavs.append(pause_wav)
-            cur_t += pause_sec
+            line_wavs.append(wav_p)
+            cur_t += line_dur
+            if idx < len(clean_lines) - 1 and pause_wav.exists():
+                line_wavs.append(pause_wav)
+                cur_t += pause_sec
 
-    if not line_wavs:
-        return None, [], 0.0, "Không tạo được file giọng đọc TTS"
+        if not line_wavs:
+            return None, [], 0.0, False
 
-    tts_concat_txt = work_dir / "tts_concat.txt"
-    tts_concat_txt.write_text(
-        "\n".join(f"file '{wf.resolve().as_posix()}'" for wf in line_wavs),
-        encoding="utf-8",
-    )
-    voice_full = work_dir / "voice_full.wav"
-    p_join = subprocess.run(
-        [
-            ffmpeg, "-y",
-            "-f", "concat", "-safe", "0", "-i", str(tts_concat_txt),
-            "-c:a", "pcm_s16le", "-ar", "44100", "-ac", "2",
-            str(voice_full),
-        ],
-        capture_output=True, text=True, timeout=60,
-    )
-    if p_join.returncode == 0 and voice_full.exists() and voice_full.stat().st_size > 10_000:
-        return voice_full, sub_cues, _get_duration(voice_full), engine_used
-    return None, [], 0.0, "Lỗi nối giọng đọc TTS"
+        concat_f = work_dir / f"{tag}_concat.txt"
+        concat_f.write_text(
+            "\n".join(f"file '{wf.resolve().as_posix()}'" for wf in line_wavs),
+            encoding="utf-8",
+        )
+        voice_full = work_dir / f"{tag}_full.wav"
+        p_join = subprocess.run(
+            [
+                ffmpeg, "-y",
+                "-f", "concat", "-safe", "0", "-i", str(concat_f),
+                "-c:a", "pcm_s16le", "-ar", "44100", "-ac", "2",
+                str(voice_full),
+            ],
+            capture_output=True, text=True, timeout=60,
+        )
+        if p_join.returncode == 0 and voice_full.exists() and voice_full.stat().st_size > 10_000:
+            return voice_full, sub_cues, _get_duration(voice_full), True
+        return None, [], 0.0, False
+
+    if engine_pref == "gtts":
+        vf, cues, dur, ok = _build_all_with_single_engine("gtts")
+        if ok:
+            return vf, cues, dur, "Đồng nhất 100% Google Nữ Việt Nam (gTTS)"
+        return None, [], 0.0, "Lỗi tạo giọng đọc gTTS"
+
+    # Ưu tiên 100% Edge-TTS đúng giọng chọn; nếu rớt bất kỳ câu nào -> chuyển ĐỒNG NHẤT 100% sang gTTS (không lẫn 2 giọng)
+    vf, cues, dur, ok = _build_all_with_single_engine("edge")
+    if ok:
+        return vf, cues, dur, f"Đồng nhất 100% Edge-TTS ({voice_id})"
+
+    vf_g, cues_g, dur_g, ok_g = _build_all_with_single_engine("gtts")
+    if ok_g:
+        return vf_g, cues_g, dur_g, "Đồng nhất 100% Google gTTS (Edge-TTS gián đoạn -> đã tự đồng bộ 1 giọng)"
+    return None, [], 0.0, "Không tạo được giọng đọc TTS"
 
 
 def _build_video_contact_sheet(video_path: Path, video_idx: int, work_dir: Path, max_frames: int = 8) -> tuple[bytes | None, float]:
@@ -2078,8 +2163,8 @@ def _build_mashup_video(
     fade_out_st = max(0.5, total_dur - 0.8)
 
     if has_voice and voice_wav_path:
-        bgm_under_voice = min(bgm_vol_cfg, 0.28)
-        if clean_bgm_wav is not None and clean_bgm_wav.exists():
+        bgm_under_voice = max(0.0, min(0.50, float(cfg.get("bgm_under_voice_vol", 0.14))))
+        if bgm_under_voice > 0.01 and clean_bgm_wav is not None and clean_bgm_wav.exists():
             cmd_a = [
                 ffmpeg, "-y",
                 "-i", str(video_only),
@@ -2430,18 +2515,24 @@ with st.expander("🎨 Cấu hình Watermark, Logo góc dưới phải, Sub chu�
             cfg["bgm_lock_single"] = False
 
         # Nút lưu cấu hình trực tiếp vào Preset dùng chung
-        st.markdown("**5. Giọng đọc AI đọc Sub (TTS) & AI Vision chọn cảnh hay**")
-        tts_c1, tts_c2, tts_c3, tts_c4 = st.columns(4)
-        with tts_c1:
-            cfg["tts_chk"] = st.checkbox("Bật giọng AI đọc Sub", value=bool(cfg.get("tts_chk", True)))
-        with tts_c2:
-            cur_vid = _resolve_voice_id(str(cfg.get("voice_pick") or ""))
-            v_idx = 1 if cur_vid == "vi-VN-NamMinhNeural" else 0
-            cfg["voice_pick"] = st.selectbox("Giọng đọc AI", _VOICE_OPTIONS, index=v_idx)
-        with tts_c3:
-            cfg["speed_pct"] = st.slider("Tốc độ đọc (%)", -10, 25, int(cfg.get("speed_pct", 8)))
-        with tts_c4:
+        st.markdown("**5. Tùy chỉnh nâng cao Giọng đọc AI & AI Vision cắt cảnh**")
+        adv_c1, adv_c2, adv_c3 = st.columns(3)
+        with adv_c1:
+            cfg["tts_vol"] = st.slider("Âm lượng giọng đọc AI", 0.60, 1.80, float(cfg.get("tts_vol", 1.15)), 0.05)
+        with adv_c2:
+            cfg["pitch_hz"] = st.slider("Cao độ giọng (Hz - Edge-TTS)", -10, 10, int(cfg.get("pitch_hz", 0)))
+        with adv_c3:
             cfg["ai_highlight_cut"] = st.checkbox("AI Vision chọn cảnh hay", value=bool(cfg.get("ai_highlight_cut", True)))
+
+        # Đồng bộ lựa chọn giọng ngoài màn hình chính vào cfg trước khi bấm Lưu Preset
+        if "p8_tts_chk_main" in st.session_state:
+            cfg["tts_chk"] = bool(st.session_state["p8_tts_chk_main"])
+        if "p8_voice_pick_main" in st.session_state:
+            cfg["voice_pick"] = str(st.session_state["p8_voice_pick_main"])
+        if "p8_speed_pct_main" in st.session_state:
+            cfg["speed_pct"] = int(st.session_state["p8_speed_pct_main"])
+        if "p8_bgm_under_voice_main" in st.session_state:
+            cfg["bgm_under_voice_vol"] = float(st.session_state["p8_bgm_under_voice_main"])
 
         save_c1, save_c2 = st.columns([2, 1])
         with save_c1:
@@ -2504,6 +2595,57 @@ else:
     st.warning("⚠️ Chưa tìm thấy file nhạc `.mp3/.wav` nào trong `assets/bgm_drops/`, `studio_all_in_one/bgm/` hoặc `bgm/`.")
 
 # ========================== NÚT CHẠY CHÍNH ==========================
+
+# Khung chọn GIỌNG ĐỌC AI ĐỒNG NHẤT & NGHE THỬ ngay trên màn hình chính
+with st.container(border=True):
+    st.markdown("**Giọng đọc AI đọc Sub (Khóa đồng nhất 100% một giọng duy nhất — không lẫn 2 giọng)**")
+    vc1, vc2, vc3 = st.columns([1.0, 1.7, 1.0])
+    with vc1:
+        cfg["tts_chk"] = st.checkbox(
+            "Bật giọng AI đọc Sub",
+            value=bool(cfg.get("tts_chk", True)),
+            key="p8_tts_chk_main",
+        )
+        cfg["bgm_under_voice_vol"] = st.slider(
+            "Nhạc nền khi có giọng (0 = tắt nhạc)",
+            0.00,
+            0.35,
+            float(cfg.get("bgm_under_voice_vol", 0.14)),
+            0.02,
+            key="p8_bgm_under_voice_main",
+            disabled=not cfg["tts_chk"],
+        )
+    with vc2:
+        norm_v = _normalize_voice_option(str(cfg.get("voice_pick") or ""))
+        v_idx = _VOICE_OPTIONS.index(norm_v) if norm_v in _VOICE_OPTIONS else 0
+        cfg["voice_pick"] = st.selectbox(
+            "Chọn 1 giọng đọc đồng nhất toàn video",
+            _VOICE_OPTIONS,
+            index=v_idx,
+            key="p8_voice_pick_main",
+            disabled=not cfg["tts_chk"],
+        )
+        cfg["speed_pct"] = st.slider(
+            "Tốc độ đọc (%)",
+            -10,
+            25,
+            int(cfg.get("speed_pct", 8)),
+            key="p8_speed_pct_main",
+            disabled=not cfg["tts_chk"],
+        )
+    with vc3:
+        st.write("")
+        if st.button("Nghe thử giọng đọc", use_container_width=True, disabled=not cfg["tts_chk"]):
+            with st.spinner("Đang tạo mẫu giọng..."):
+                _sample_txt = f"Review {product_name.strip() or 'sản phẩm hot'} thực tế cực kỳ ưng ý, bấm ngay giỏ hàng góc trái nha."
+                _pv_bytes, _pv_info = _synthesize_voice_preview(cfg["voice_pick"], int(cfg["speed_pct"]), _sample_txt)
+                st.session_state["p8_voice_preview_bytes"] = _pv_bytes
+                st.session_state["p8_voice_preview_info"] = _pv_info
+        if st.session_state.get("p8_voice_preview_bytes"):
+            st.audio(st.session_state["p8_voice_preview_bytes"], format="audio/mpeg")
+            st.caption(f"Đang nghe: `{st.session_state.get('p8_voice_preview_info', '')}`")
+        elif st.session_state.get("p8_voice_preview_info"):
+            st.warning(st.session_state["p8_voice_preview_info"])
 
 auto_expand_kw = st.checkbox(
     "🔄 Tự động xoay vòng & mở rộng từ khóa để tìm bằng ra video sản phẩm (tách tên hãng dính/rời, hashtag, dòng sản phẩm)",
