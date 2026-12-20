@@ -224,26 +224,43 @@ def _download_video(item: dict[str, str], out_path: Path) -> bool:
         except Exception as _e:
             _LAST_DOWNLOAD_ERRORS.append(f"Direct ({url[:60]}): {_e}")
 
-    # Tải qua yt-dlp (hỗ trợ tốt cả TikTok và YouTube Shorts)
-    try:
-        cmd = [
-            sys.executable, "-m", "yt_dlp",
-            "--extractor-args", "youtube:player_client=android,ios,web",
-            "--force-ipv4",
-            "-f", "b[ext=mp4]/b/bv*[ext=mp4]+ba[ext=m4a]",
-            "--merge-output-format", "mp4",
-            "--no-playlist",
-            "--no-warnings",
-            "-o", str(out_path),
-            url,
-        ]
-        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=90)
-        if out_path.exists() and out_path.stat().st_size > 50_000:
-            return True
-        err_txt = (proc.stderr or proc.stdout or "Không rõ lỗi").strip()[:300]
-        _LAST_DOWNLOAD_ERRORS.append(f"yt-dlp ({url[:60]}): {err_txt}")
-    except Exception as _e_dl:
-        _LAST_DOWNLOAD_ERRORS.append(f"yt-dlp exception ({url[:60]}): {_e_dl}")
+    # Tải qua yt-dlp: ưu tiên dùng cookies.txt nếu có, sau đó thử --cookies-from-browser (edge/chrome/firefox)
+    cookies_file = Path("cookies.txt")
+    cookie_modes: list[list[str]] = []
+    if cookies_file.exists() and cookies_file.stat().st_size > 100:
+        cookie_modes.append(["--cookies", str(cookies_file)])
+    cookie_modes += [
+        ["--cookies-from-browser", "edge"],
+        ["--cookies-from-browser", "chrome"],
+        ["--cookies-from-browser", "firefox"],
+        [],
+    ]
+
+    last_err = "Không rõ lỗi"
+    for c_args in cookie_modes:
+        try:
+            cmd = [
+                sys.executable, "-m", "yt_dlp",
+                *c_args,
+                "--extractor-args", "youtube:player_client=android,ios,web",
+                "--force-ipv4",
+                "-f", "b[ext=mp4]/b/bv*[ext=mp4]+ba[ext=m4a]",
+                "--merge-output-format", "mp4",
+                "--no-playlist",
+                "--no-warnings",
+                "-o", str(out_path),
+                url,
+            ]
+            proc = subprocess.run(cmd, capture_output=True, text=True, timeout=90)
+            if out_path.exists() and out_path.stat().st_size > 50_000:
+                return True
+            last_err = (proc.stderr or proc.stdout or last_err).strip()[:300]
+            # Nếu không phải lỗi bot/cookies thì dừng sớm để khỏi thử lặp lại
+            if not any(k in last_err.lower() for k in ("sign in", "bot", "cookie", "could not copy")):
+                break
+        except Exception as _e_dl:
+            last_err = str(_e_dl)
+    _LAST_DOWNLOAD_ERRORS.append(f"yt-dlp ({url[:60]}): {last_err}")
     return False
 
 def _get_duration(path: Path) -> float:
