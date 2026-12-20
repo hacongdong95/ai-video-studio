@@ -1,3 +1,6 @@
+import streamlit as _st_admin_gd
+_st_admin_gd._active_gd_tab_key = ''
+
 import sys
 from pathlib import Path
 
@@ -411,7 +414,10 @@ if "_t9_videos" in globals():
 
         _c_vid, _c_act = st.columns([2, 1])
         with _c_vid:
-            st.video(str(_sel_vp))
+            if _sel_vp.exists():
+                st.video(_sel_vp.read_bytes())
+            else:
+                st.warning('File video không còn trên ổ đĩa tạm (đã được đẩy lên Google Drive).')
             # === TAB5_INLINE_GDRIVE_PROGRESS_START ===
             try:
                 from studio_all_in_one.gdrive_sync import list_background_gdrive_jobs as _t5_list_bg_j

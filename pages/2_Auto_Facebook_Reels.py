@@ -462,14 +462,31 @@ def _t7_wrap_heavy_callables(ns: dict):
 # _AUTO_GDRIVE_TAB_HOOK_
 try:
     import streamlit as _st_gd_hook
+    from pathlib import Path as _GdPath
     from studio_all_in_one.gdrive_sync import auto_sync_tab_video_to_gdrive as _auto_gd_sync
-    if not getattr(_st_gd_hook.video, "_gd_wrapped_tab7", False):
-        _orig_st_video_tab7 = _st_gd_hook.video
-        def _wrapped_st_video_tab7(data, *args, **kwargs):
-            _auto_gd_sync(data, tab_key="tab7", only_recent_sec=300)
-            return _orig_st_video_tab7(data, *args, **kwargs)
-        _wrapped_st_video_tab7._gd_wrapped_tab7 = True
-        _st_gd_hook.video = _wrapped_st_video_tab7
+    _st_gd_hook._active_gd_tab_key = 'tab7'
+    if not hasattr(_st_gd_hook, '_orig_st_video_unwrapped'):
+        _st_gd_hook._orig_st_video_unwrapped = _st_gd_hook.video
+    if not getattr(_st_gd_hook.video, '_gd_safe_ram_wrapped', False):
+        def _wrapped_st_video_safe(data, *args, **kwargs):
+            _play_data = data
+            _is_path = isinstance(data, (str, _GdPath))
+            if _is_path:
+                _p_obj = _GdPath(str(data))
+                if _p_obj.exists() and _p_obj.is_file():
+                    try:
+                        _play_data = _p_obj.read_bytes()
+                    except Exception:
+                        _play_data = data
+            _tkey = getattr(_st_gd_hook, '_active_gd_tab_key', '')
+            if _tkey and _is_path:
+                try:
+                    _auto_gd_sync(data, tab_key=_tkey, only_recent_sec=300)
+                except Exception:
+                    pass
+            return _st_gd_hook._orig_st_video_unwrapped(_play_data, *args, **kwargs)
+        _wrapped_st_video_safe._gd_safe_ram_wrapped = True
+        _st_gd_hook.video = _wrapped_st_video_safe
 except Exception:
     pass
 # _END_AUTO_GDRIVE_TAB_HOOK_
