@@ -1669,6 +1669,125 @@ def _build_mashup_video(
     return False, f"Lỗi chặng ghép âm thanh (Chặng B):\n{_extract_ffmpeg_error(p_fb.stderr or p_fb.stdout)}"
 
 
+def _upload_mashup_to_gdrive(
+    video_path: Path,
+    product_name: str,
+    script_data: dict[str, Any],
+) -> dict[str, Any]:
+    """
+    Đẩy video lên Google Drive (nhánh 03_Videos_Shopee_Tab8) bằng bản copy riêng
+    để tránh rename_video_by_product_name làm mất đường dẫn file gốc, đồng thời trả về link Drive trực tiếp.
+    """
+    if not video_path.exists() or video_path.stat().st_size < 10_000:
+        return {"ok": False, "error": f"File video không tồn tại: {video_path}"}
+
+    safe_stem = re.sub(r"[^a-zA-Z0-9]+", "_", _strip_accents(product_name)).strip("_")[:40] or "video_san_pham"
+    ts_tag = time.strftime("%Y%m%d_%H%M%S")
+    drive_copy = video_path.parent / f"{safe_stem}_{ts_tag}_gdrive.mp4"
+    try:
+        shutil.copy2(video_path, drive_copy)
+    except Exception:
+        drive_copy = video_path
+
+    # Bước 1: Thử đẩy qua hàm bundle chuẩn của hệ thống (nhánh tab8)
+    first_err = ""
+    try:
+        from studio_all_in_one import gdrive_sync as _gds
+        if hasattr(_gds, "save_auto_ai_product_bundle_to_gdrive"):
+            sig = inspect.signature(_gds.save_auto_ai_product_bundle_to_gdrive)
+            kwargs: dict[str, Any] = {"video_path": str(drive_copy), "source_tab": "tab8"}
+            if "extra_ctx" in sig.parameters:
+                kwargs["extra_ctx"] = {
+                    "product_name": product_name,
+                    "title": script_data.get("shopee_title", ""),
+                    "caption": script_data.get("shopee_caption", ""),
+                    "sub_text": script_data.get("sub_text", ""),
+                }
+            res = _gds.save_auto_ai_product_bundle_to_gdrive(**kwargs)
+            if isinstance(res, dict) and res.get("ok"):
+                return res
+            first_err = str((res or {}).get("error") or "")
+    except Exception as _e1:
+        first_err = str(_e1)
+
+    # Bước 2: Fallback gọi trực tiếp Google Drive API bằng service/root_id của gdrive_sync (không đổi tên file gốc)
+    try:
+        from googleapiclient.http import MediaFileUpload
+        from studio_all_in_one import gdrive_sync as _gds
+
+        service, raw_root_id = _gds._build_gdrive_oauth_or_sa_service()
+        if service is None:
+            return {"ok": False, "error": first_err or "Chưa cấu hình kết nối Google Drive trong Admin Cấu Hình / Secrets."}
+
+        root_id = (
+            _gds._ensure_valid_root_folder_id(service, raw_root_id)
+            if hasattr(_gds, "_ensure_valid_root_folder_id")
+            else raw_root_id
+        )
+
+        def _get_or_make_dir(parent_id: str, name: str) -> str:
+            esc = name.replace("'", "\\'")
+            q = f"'{parent_id}' in parents and name = '{esc}' and mimeType = 'application/vnd.google-apps.folder' and trashed = false"
+            found = service.files().list(q=q, fields="files(id)", pageSize=1).execute().get("files", [])
+            if found:
+                return found[0]["id"]
+            created = service.files().create(
+                body={"name": name, "mimeType": "application/vnd.google-apps.folder", "parents": [parent_id]},
+                fields="id",
+            ).execute()
+            return created["id"]
+
+        tab_folder_name = "03_Videos_Shopee_Tab8"
+        tab_fid = _get_or_make_dir(root_id, tab_folder_name)
+        prod_clean = re.sub(r'[\\/:*?"<>|]+', " ", product_name).strip()[:60] or "San_Pham_Shopee"
+        prod_folder_name = f"{prod_clean} ({time.strftime('%d-%m-%Y %Hh%M')})"
+        prod_fid = _get_or_make_dir(tab_fid, prod_folder_name)
+
+        up_name = f"{safe_stem}_{ts_tag}.mp4"
+        media = MediaFileUpload(str(video_path), mimetype="video/mp4", resumable=True)
+        uploaded = service.files().create(
+            body={"name": up_name, "parents": [prod_fid]},
+            media_body=media,
+            fields="id, webViewLink",
+        ).execute()
+        vid_id = uploaded.get("id", "")
+        view_url = uploaded.get("webViewLink") or (f"https://drive.google.com/file/d/{vid_id}/view" if vid_id else "")
+
+        # Đẩy kèm file nội dung đăng Shopee (.txt)
+        try:
+            txt_p = video_path.parent / f"{safe_stem}_noidung.txt"
+            txt_p.write_text(
+                f"Sản phẩm: {product_name}\n"
+                f"Tiêu đề Shopee: {script_data.get('shopee_title', '')}\n\n"
+                f"Caption Shopee:\n{script_data.get('shopee_caption', '')}\n\n"
+                f"Phụ đề video:\n{script_data.get('sub_text', '')}\n",
+                encoding="utf-8",
+            )
+            service.files().create(
+                body={"name": "noi_dung_dang_shopee.txt", "parents": [prod_fid]},
+                media_body=MediaFileUpload(str(txt_p), mimetype="text/plain"),
+                fields="id",
+            ).execute()
+        except Exception:
+            pass
+
+        return {
+            "ok": True,
+            "folder_name": f"{tab_folder_name} / {prod_folder_name}",
+            "folder_url": f"https://drive.google.com/drive/folders/{prod_fid}",
+            "view_url": view_url,
+            "name": up_name,
+        }
+    except Exception as _e2:
+        return {"ok": False, "error": f"{first_err} | Fallback Drive API: {_e2}".strip(" |")}
+    finally:
+        if drive_copy != video_path and drive_copy.exists():
+            try:
+                drive_copy.unlink(missing_ok=True)
+            except Exception:
+                pass
+
+
 # ========================== GIAO DIỆN STREAMLIT ==========================
 
 st.title("🔥 Auto Product Mashup — Shopee Affiliate Sạch")
@@ -1940,8 +2059,13 @@ if st.button("🚀 Tìm đúng video sản phẩm trên TikTok, lắp ghép & xu
         )
 
         st.write(f"🎬 Đang ghép {len(downloaded)} clip 9:16 + Sub chuẩn TikTok ({cfg.get('sub_y_pct')}%) + Logo góc dưới phải + Watermark + Nhạc nền...")
-        out_mp4 = work_dir / f"shopee_mashup_{int(time.time())}.mp4"
-        ok_build, err_build = _build_mashup_video(
+        out_root = ROOT_DIR / "outputs" / "product_mashup"
+        out_root.mkdir(parents=True, exist_ok=True)
+        safe_prod_slug = re.sub(r"[^a-zA-Z0-9]+", "_", _strip_accents(product_name)).strip("_")[:36] or "san_pham"
+        out_filename = f"{safe_prod_slug}_{time.strftime('%Y%m%d_%H%M%S')}.mp4"
+        out_mp4 = out_root / out_filename
+
+        ok_build, build_info = _build_mashup_video(
             video_paths=downloaded,
             out_path=out_mp4,
             work_dir=work_dir,
@@ -1952,37 +2076,75 @@ if st.button("🚀 Tìm đúng video sản phẩm trên TikTok, lắp ghép & xu
             bgm_path=(random.choice(bgms) if (bgms and auto_shuffle_each_run and not cfg.get("bgm_local_name")) else chosen_bgm_path),
         )
 
-        if not ok_build:
+        if not ok_build or not out_mp4.exists():
             status.update(label="Lỗi khi ghép video bằng FFmpeg.", state="error")
-            st.code(err_build)
+            st.code(build_info or "Không tạo được file MP4 đầu ra.")
             st.stop()
 
+        # Đọc ngay bytes vào RAM trước khi đẩy Drive -> tuyệt đối không bao giờ lỗi FileNotFoundError khi phát st.video
+        mp4_bytes = out_mp4.read_bytes()
+
+        st.write("☁️ Đang lưu video & nội dung đăng Shopee lên Google Drive...")
+        drive_res = _upload_mashup_to_gdrive(out_mp4, product_name.strip(), script_data)
+
+        st.session_state["p8_last_result"] = {
+            "mp4_bytes": mp4_bytes,
+            "filename": out_filename,
+            "local_path": str(out_mp4),
+            "product_name": product_name.strip(),
+            "script_data": script_data,
+            "items": items,
+            "used_bgm": build_info,
+            "drive_res": drive_res,
+        }
         status.update(label="✅ Hoàn thành video Shopee Affiliate sạch!", state="complete")
+
+# Hiển thị kết quả từ session_state (giữ nguyên trình phát & link Drive kể cả khi bấm nút Tải về)
+last_res = st.session_state.get("p8_last_result")
+if last_res:
+    d_res = last_res.get("drive_res") or {}
+    if d_res.get("ok"):
+        f_name = d_res.get("folder_name") or "Google Drive"
+        f_url = d_res.get("folder_url") or ""
+        v_url = d_res.get("view_url") or ""
+        link_parts = []
+        if f_url:
+            link_parts.append(f"[📂 Mở thư mục Google Drive]({f_url})")
+        if v_url:
+            link_parts.append(f"[🎬 Xem video trên Drive]({v_url})")
+        st.success(f"☁️ Đã đẩy lên Google Drive (**{f_name}**) — " + (" | ".join(link_parts) if link_parts else "Thành công!"))
+    elif d_res.get("error"):
+        st.warning(f"⚠️ Chưa đẩy được lên Google Drive: {d_res.get('error')}")
+
+    st.caption(f"💾 File lưu trên server: `{last_res.get('local_path')}` | 🎵 Nhạc nền đã ghép: `{last_res.get('used_bgm') or 'Mặc định'}`")
 
     res_c1, res_c2 = st.columns([1, 1.3])
     with res_c1:
-        st.video(str(out_mp4))
+        # Truyền trực tiếp bytes để không bị hook st.video(path) đổi tên file hoặc gây FileNotFoundError
+        st.video(last_res["mp4_bytes"])
         st.download_button(
             "⬇️ Tải video MP4 về máy",
-            data=out_mp4.read_bytes(),
-            file_name=f"shopee_mashup_{re.sub(r'[^a-zA-Z0-9]+', '_', _strip_accents(product_name))[:32]}.mp4",
+            data=last_res["mp4_bytes"],
+            file_name=last_res["filename"],
             mime="video/mp4",
             use_container_width=True,
         )
     with res_c2:
+        sd = last_res["script_data"]
         st.subheader("Thông tin đăng Shopee Video (đã làm sạch)")
-        st.text_input("Tiêu đề Shopee", value=script_data["shopee_title"])
-        st.text_area("Mô tả / Caption Shopee", value=script_data["shopee_caption"], height=100)
-        st.text_area("Phụ đề đã chèn vào video", value=script_data["sub_text"], height=80)
+        st.text_input("Tiêu đề Shopee", value=sd["shopee_title"], key="p8_res_title")
+        st.text_area("Mô tả / Caption Shopee", value=sd["shopee_caption"], height=100, key="p8_res_caption")
+        st.text_area("Phụ đề đã chèn vào video", value=sd["sub_text"], height=80, key="p8_res_sub")
         csv_buf = io.StringIO()
         w_csv = csv.writer(csv_buf)
-        w_csv.writerow(["product_name", "shopee_title", "shopee_caption", "sub_text", "source_urls"])
+        w_csv.writerow(["product_name", "shopee_title", "shopee_caption", "sub_text", "source_urls", "gdrive_folder_url"])
         w_csv.writerow([
-            product_name.strip(),
-            script_data["shopee_title"],
-            script_data["shopee_caption"],
-            script_data["sub_text"],
-            " | ".join(it["url"] for it in items),
+            last_res["product_name"],
+            sd["shopee_title"],
+            sd["shopee_caption"],
+            sd["sub_text"],
+            " | ".join(it["url"] for it in last_res["items"]),
+            d_res.get("folder_url", ""),
         ])
         st.download_button(
             "📄 Tải file CSV nội dung đăng",
