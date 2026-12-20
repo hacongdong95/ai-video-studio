@@ -319,6 +319,17 @@ def _resolve_logo_bytes(cfg: dict[str, Any], uploaded_bytes: bytes | None = None
     return None, "Chưa có file logo"
 
 
+def _audio_mime_for_path(p: Path) -> str:
+    ext = p.suffix.lower()
+    return {
+        ".mp3": "audio/mpeg",
+        ".wav": "audio/wav",
+        ".m4a": "audio/mp4",
+        ".aac": "audio/aac",
+        ".ogg": "audio/ogg",
+    }.get(ext, "audio/mpeg")
+
+
 def _list_all_bgms() -> list[Path]:
     exts = {".mp3", ".wav", ".m4a", ".aac", ".ogg"}
     dirs = [
@@ -1642,12 +1653,14 @@ with st.expander("🎨 Cấu hình Watermark, Logo góc dưới phải, Sub chu�
             cfg["sub_stroke_w"] = st.slider("Độ dày viền chữ", 0, 6, int(cfg.get("sub_stroke_w", 2)))
 
         st.markdown("**4. Âm thanh nền (BGM)**")
-        bgm_names = ["🎲 Ngẫu nhiên từ kho nhạc hệ thống"] + [b.name for b in bgms]
+        _RANDOM_BGM_LABEL = "🎲 Ngẫu nhiên từ kho nhạc hệ thống"
+        bgm_names = [_RANDOM_BGM_LABEL] + [b.name for b in bgms]
         saved_bgm = str(cfg.get("bgm_local_name") or "")
-        bgm_idx = bgm_names.index(saved_bgm) if saved_bgm in bgm_names else 0
+        lock_single = bool(cfg.get("bgm_lock_single", False))
+        bgm_idx = bgm_names.index(saved_bgm) if (lock_single and saved_bgm in bgm_names) else 0
         bgm_c1, bgm_c2, bgm_c3 = st.columns(3)
         with bgm_c1:
-            picked_bgm_label = st.selectbox("Chọn nhạc nền", bgm_names, index=bgm_idx)
+            picked_bgm_label = st.selectbox("Chế độ chọn nhạc nền", bgm_names, index=bgm_idx)
         with bgm_c2:
             mix_modes = ["Chỉ nhạc nền (Tắt tiếng gốc cho sạch)", "Trộn nhạc nền + tiếng gốc nhỏ"]
             cur_mix = str(cfg.get("bgm_mix_mode") or mix_modes[0])
@@ -1655,10 +1668,12 @@ with st.expander("🎨 Cấu hình Watermark, Logo góc dưới phải, Sub chu�
         with bgm_c3:
             cfg["bgm_vol"] = st.slider("Âm lượng nhạc nền", 0.10, 1.20, float(cfg.get("bgm_vol", 0.40)), 0.05)
 
-        if picked_bgm_label != "🎲 Ngẫu nhiên từ kho nhạc hệ thống":
+        if picked_bgm_label != _RANDOM_BGM_LABEL:
             cfg["bgm_local_name"] = picked_bgm_label
+            cfg["bgm_lock_single"] = True
         else:
             cfg["bgm_local_name"] = ""
+            cfg["bgm_lock_single"] = False
 
         # Nút lưu cấu hình trực tiếp vào Preset dùng chung
         save_c1, save_c2 = st.columns([2, 1])
@@ -1682,17 +1697,42 @@ with st.expander("🎨 Cấu hình Watermark, Logo góc dưới phải, Sub chu�
         preview_txt = f"{product_name.strip() or 'Sữa hạt lợi sữa Cari Mum'} dùng cực mê"
         st.image(_render_live_preview(cfg, active_logo_bytes, preview_txt), use_container_width=True)
 
-# Chọn file BGM thực tế cho lần chạy
+# Chọn & nghe thử file BGM ngay trên màn hình chính (mặc định ngẫu nhiên, không khóa cứng 1 bài)
 chosen_bgm_path: Path | None = None
+auto_shuffle_each_run = False
 if bgms:
-    if cfg.get("bgm_local_name"):
-        for b in bgms:
-            if b.name == cfg["bgm_local_name"]:
-                chosen_bgm_path = b
-                break
-    if chosen_bgm_path is None:
-        chosen_bgm_path = random.choice(bgms)
-    st.caption(f"🎵 Kho nhạc nền hệ thống: **{len(bgms)} bài** | Sẽ dùng: `{chosen_bgm_path.name}` (âm lượng `{cfg.get('bgm_vol', 0.40):.2f}`).")
+    bgm_by_name = {b.name: b for b in bgms}
+    if cfg.get("bgm_local_name") and cfg["bgm_local_name"] in bgm_by_name:
+        chosen_bgm_path = bgm_by_name[cfg["bgm_local_name"]]
+    else:
+        cur_rand = st.session_state.get("p8_rand_bgm_name")
+        if not cur_rand or cur_rand not in bgm_by_name:
+            st.session_state["p8_rand_bgm_name"] = random.choice(bgms).name
+        chosen_bgm_path = bgm_by_name[st.session_state["p8_rand_bgm_name"]]
+
+    with st.container(border=True):
+        bc1, bc2, bc3 = st.columns([1.6, 1.8, 1.1])
+        with bc1:
+            mode_txt = "Cố định theo chọn tay" if cfg.get("bgm_local_name") else "Ngẫu nhiên từ kho nhạc"
+            st.markdown(f"**🎵 Nhạc nền ({len(bgms)} bài — {mode_txt})**")
+            st.caption(f"Đang chọn: `{chosen_bgm_path.name}` | Âm lượng: `{cfg.get('bgm_vol', 0.40):.2f}`")
+            if not cfg.get("bgm_local_name"):
+                auto_shuffle_each_run = st.checkbox(
+                    "🔀 Tự bốc bài ngẫu nhiên mới mỗi lần bấm Xuất",
+                    value=False,
+                    key="p8_auto_shuffle_run",
+                )
+        with bc2:
+            try:
+                st.audio(chosen_bgm_path.read_bytes(), format=_audio_mime_for_path(chosen_bgm_path))
+            except Exception as _e_aud:
+                st.warning(f"Không phát thử được bài này ({_e_aud}). Bấm đổi bài khác!")
+        with bc3:
+            st.write("")
+            if st.button("🎲 Đổi bài ngẫu nhiên khác", use_container_width=True, disabled=bool(cfg.get("bgm_local_name"))):
+                pool_other = [b.name for b in bgms if b.name != chosen_bgm_path.name] or [chosen_bgm_path.name]
+                st.session_state["p8_rand_bgm_name"] = random.choice(pool_other)
+                st.rerun()
 else:
     st.warning("⚠️ Chưa tìm thấy file nhạc `.mp3/.wav` nào trong `assets/bgm_drops/`, `studio_all_in_one/bgm/` hoặc `bgm/`.")
 
@@ -1775,7 +1815,7 @@ if st.button("🚀 Tìm đúng video sản phẩm trên TikTok, lắp ghép & xu
             sub_text=script_data["sub_text"],
             cfg=cfg,
             logo_bytes=active_logo_bytes,
-            bgm_path=chosen_bgm_path,
+            bgm_path=(random.choice(bgms) if (bgms and auto_shuffle_each_run and not cfg.get("bgm_local_name")) else chosen_bgm_path),
         )
 
         if not ok_build:
