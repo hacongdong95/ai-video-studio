@@ -2185,6 +2185,41 @@ def _build_mashup_video(
         last_v = "[vlg]"
         next_idx += 1
 
+    # === TAB8_CLEAN_WM_AND_OLD_SUB_START ===
+    if cfg.get('mirror_video', False):
+        v_filters.append(f'{last_v}hflip[vmir]')
+        last_v = '[vmir]'
+    if cfg.get('clean_wm_corners', True):
+        cw = max(16, (int(out_w * 0.94) // 2) * 2)
+        ch = max(16, (int(out_h * 0.94) // 2) * 2)
+        v_filters.append(f'{last_v}crop={cw}:{ch}:(iw-{cw})/2:(ih-{ch})/2,scale={out_w}:{out_h},setsar=1[vzc]')
+        last_v = '[vzc]'
+        w1 = max(32, (int(out_w * 0.30) // 2) * 2)
+        h1 = max(24, (int(out_h * 0.065) // 2) * 2)
+        x1, y1 = 10, int(out_h * 0.04)
+        w2 = max(32, (int(out_w * 0.34) // 2) * 2)
+        h2 = max(24, (int(out_h * 0.065) // 2) * 2)
+        x2, y2 = max(10, out_w - w2 - 10), int(out_h * 0.80)
+        v_filters.append(
+            f'{last_v}split=3[vwc_b][vwc_tl][vwc_br];'
+            f'[vwc_tl]crop={w1}:{h1}:{x1}:{y1},boxblur=10:2[vwc_tlb];'
+            f'[vwc_br]crop={w2}:{h2}:{x2}:{y2},boxblur=10:2[vwc_brb];'
+            f'[vwc_b][vwc_tlb]overlay={x1}:{y1}[vwc_t1];'
+            f'[vwc_t1][vwc_brb]overlay={x2}:{y2}[vwc_out]'
+        )
+        last_v = '[vwc_out]'
+    if cfg.get('blur_old_sub', True):
+        sh = max(32, (int(out_h * 0.16) // 2) * 2)
+        sy = max(0, (int(out_h * 0.72) // 2) * 2)
+        if sy + sh <= out_h:
+            v_filters.append(
+                f'{last_v}split=2[vsb_b][vsb_c];'
+                f'[vsb_c]crop={out_w}:{sh}:0:{sy},boxblur=14:2[vsb_bl];'
+                f'[vsb_b][vsb_bl]overlay=0:{sy}[vsb_out]'
+            )
+            last_v = '[vsb_out]'
+    # === TAB8_CLEAN_WM_AND_OLD_SUB_END ===
+
     wm_img = _render_wm_text_image(cfg, (out_w, out_h))
     if wm_img is not None:
         wm_path = work_dir / "overlay_wm.png"
@@ -2572,6 +2607,12 @@ with st.expander("🎨 Cấu hình Watermark, Logo góc dưới phải, Sub chu�
             cur_wm_mode = wm_modes[0]
         wm_c5, wm_c6 = st.columns(2)
         with wm_c5:
+            # === TAB8_UI_CLEANUP_OPTS_START ===
+            c_cl1, c_cl2, c_cl3 = st.columns(3)
+            cfg['clean_wm_corners'] = c_cl1.checkbox('X\u00f3a / m\u1edd Watermark & ID g\u1ed1c (c\u1eaft vi\u1ec1n 6% + m\u1edd 2 g\u00f3c)', value=bool(cfg.get('clean_wm_corners', True)), key='p8_clean_wm')
+            cfg['blur_old_sub'] = c_cl2.checkbox('L\u00e0m m\u1edd ph\u1ee5 \u0111\u1ec1 c\u0169 \u1edf \u0111\u00e1y video (ki\u1ec3u Tab 7)', value=bool(cfg.get('blur_old_sub', True)), key='p8_blur_old_sub')
+            cfg['mirror_video'] = c_cl3.checkbox('L\u1eadt ngang khung h\u00ecnh (ch\u1ed1ng tr\u00f9ng l\u1eb7p)', value=bool(cfg.get('mirror_video', False)), key='p8_mirror_vid')
+            # === TAB8_UI_CLEANUP_OPTS_END ===
             cfg["wm_mode"] = st.selectbox("Kiểu chạy Watermark", wm_modes, index=wm_modes.index(cur_wm_mode))
         with wm_c6:
             cfg["wm_margin"] = st.number_input("Lề Logo (px)", 8, 80, int(cfg.get("wm_margin", 24)))

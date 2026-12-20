@@ -2,6 +2,43 @@
 import json
 import shutil
 import re
+# === GD_SCRUB_STALE_PRODUCT_START ===
+import re as _gd_re
+import unicodedata as _gd_ud
+
+_GD_STALE_TOKENS = ('tokyolife', 'balo chong trom', 'chong tham nuoc')
+
+def _gd_norm_ascii(s: str) -> str:
+    s = _gd_ud.normalize('NFD', str(s or ''))
+    s = ''.join(ch for ch in s if _gd_ud.category(ch) != 'Mn')
+    s = s.replace('\u0111', 'd').replace('\u0110', 'D')
+    return _gd_re.sub(r'\s+', ' ', s).strip().lower()
+
+def _gd_clean_prod_name(label: str) -> str:
+    s = str(label or '').strip()
+    s = _gd_re.sub(r'(?i)^video[_\s-]*', '', s)
+    s = _gd_re.sub(r'[_\s-]\d{3,6}$', '', s)
+    s = _gd_re.sub(r'[_-]+', ' ', s).strip()
+    return s or 's\u1ea3n ph\u1ea9m ch\u00ednh h\u00e3ng'
+
+def _gd_sanitize_pack(pack: dict, label: str = '') -> dict:
+    out = dict(pack or {})
+    prod = _gd_clean_prod_name(label or out.get('product_name', ''))
+    p_norm = _gd_norm_ascii(prod)
+    cap = str(out.get('caption') or '').strip()
+    cap_norm = _gd_norm_ascii(cap)
+    if any((tok in cap_norm and tok not in p_norm) for tok in _GD_STALE_TOKENS) or not cap:
+        out['caption'] = (
+            f'Tr\u1ea3i nghi\u1ec7m th\u1ef1c t\u1ebf {prod} c\u1ef1c k\u1ef3 \u01b0ng \u00fd. '
+            'B\u1ea5m ngay gi\u1ecf h\u00e0ng g\u00f3c tr\u00e1i m\u00e0n h\u00ecnh \u0111\u1ec3 \u0111\u1eb7t h\u00e0ng gi\u00e1 t\u1ed1t nh\u00e9!'
+        )
+    title = str(out.get('title') or '').strip()
+    t_norm = _gd_norm_ascii(title)
+    if (not title) or ('san pham sieu tien loi' in t_norm) or any((tok in t_norm and tok not in p_norm) for tok in _GD_STALE_TOKENS):
+        out['title'] = f'Review th\u1ef1c t\u1ebf {prod} - \u0110\u00e1ng mua nh\u1ea5t h\u00f4m nay'
+    return out
+# === GD_SCRUB_STALE_PRODUCT_END ===
+
 def _get_google_one_pro_credentials():
     cid = csec = rt = ""
     try:
@@ -1259,6 +1296,7 @@ def save_auto_ai_product_bundle_to_gdrive(video_path: str, source_tab: str = "ta
         video_drive_name = f"{stem}_{ts_file}{vp.suffix}"
         txt_drive_name = f"{stem}_{ts_file}.txt"
 
+        pack = _gd_sanitize_pack(pack, pack.get("product_name", ""))
         txt_content = [
             f"TÊN SẢN PHẨM: {pack['product_name']}",
             f"NGÀY GIỜ TẠO: {now_dt.strftime('%d/%m/%Y %H:%M:%S')}",
@@ -1410,6 +1448,7 @@ def save_auto_ai_product_bundle_to_gdrive(video_path: str, source_tab: str = "ta
         vid_drive_name = f"{file_stem}{vp.suffix}"
         txt_drive_name = f"{file_stem}.txt"
 
+        pack = _gd_sanitize_pack(pack, prod_label)
         txt_lines = [
             f"TÊN SẢN PHẨM: {prod_label}",
             f"NGÀY GIỜ TẠO: {_mg_now_vn('%d/%m/%Y %H:%M:%S')}",
