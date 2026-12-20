@@ -2029,6 +2029,115 @@ def _prepare_clean_bgm_wav(
     return None, ""
 
 
+# === TAB8_PRO_3VARIANTS_ENGINE_START ===
+def _t8_strict_shopee_clean(text: str) -> str:
+    s = str(text or '')
+    s = re.sub(r'@[A-Za-z0-9_\.\-]+', '', s)
+    s = re.sub(r'#[\w]*?(?:tiktok|douyin|fyp|xuhuongtiktok|fb|facebook|zalo|lazada|tiki|shop\w*)[\w]*', '', s, flags=re.I)
+    s = re.sub(r'\b(?:tiktok|douyin|facebook|zalo|lazada|tiki|instagram|youtube|tokyolife)\b', '', s, flags=re.I)
+    s = re.sub(r'\b0\d{8,10}\b', '', s)
+    s = re.sub(r'\s+', ' ', s).strip(' ,.-')
+    return s
+
+def _t8_is_static_video(vp: Path, ffmpeg_exe: str) -> tuple[bool, float]:
+    try:
+        dur = max(1.0, float(_get_duration(vp) or 8.0))
+        probe_t = min(dur, 12.0)
+        proc = subprocess.run(
+            [ffmpeg_exe, '-hide_banner', '-i', str(vp), '-t', f'{probe_t:.1f}',
+             '-vf', 'freezedetect=n=0.005:d=1.0', '-an', '-f', 'null', '-'],
+            capture_output=True, text=True, timeout=25,
+        )
+        err = proc.stderr or ''
+        starts = [float(x) for x in re.findall(r'freeze_start:\s*([0-9\.]+)', err)]
+        fdurs = [float(x) for x in re.findall(r'freeze_duration:\s*([0-9\.]+)', err)]
+        total_f = sum(fdurs)
+        if len(starts) > len(fdurs):
+            total_f += max(0.0, probe_t - starts[-1])
+        ratio = min(1.0, total_f / max(1.0, probe_t))
+        return (ratio >= 0.65), ratio
+    except Exception:
+        return False, 0.0
+
+def _t8_filter_static_videos(video_paths: list[Path]) -> tuple[list[Path], list[str]]:
+    ffmpeg_exe = _get_ffmpeg_exe()
+    kept, dropped = [], []
+    for vp in video_paths:
+        is_st, ratio = _t8_is_static_video(vp, ffmpeg_exe)
+        if is_st:
+            dropped.append(f'{vp.name} (\u0111\u1ee9ng h\u00ecnh {int(ratio*100)}%)')
+        else:
+            kept.append(vp)
+    if not kept:
+        return list(video_paths), []
+    return kept, dropped
+
+def _t8_build_variant_cut_plan(video_paths: list[Path], base_plan: list, target_duration: float, variant_idx: int) -> list:
+    if variant_idx == 0 and base_plan:
+        return list(base_plan)
+    n = len(video_paths)
+    if n == 0:
+        return list(base_plan or [])
+    durs = [max(3.5, float(_get_duration(vp) or 10.0)) for vp in video_paths]
+    if variant_idx == 1:
+        order = list(reversed(range(n)))
+        seg_len, phase, tag = 2.2, 0.42, 'Bi\u1ebfn th\u1ec3 2 (\u0111\u1ea3o c\u1ea3nh + d\u1ecbch m\u1ed1c)'
+    elif variant_idx == 2:
+        order = [((i * 2) + 1) % n for i in range(n)]
+        seg_len, phase, tag = 1.65, 0.23, 'Bi\u1ebfn th\u1ec3 3 (nh\u1ecbp nhanh xen k\u1ebd)'
+    else:
+        order = [(i + variant_idx) % n for i in range(n)]
+        seg_len, phase, tag = 1.9, (0.17 * (variant_idx + 1)) % 0.65, f'Bi\u1ebfn th\u1ec3 {variant_idx+1}'
+    plan = []
+    acc = 0.0
+    step = 0
+    while acc < float(target_duration) + 0.5 and step < 30:
+        vi = order[step % len(order)]
+        vp = video_paths[vi]
+        d = durs[vi]
+        usable = max(0.8, d - seg_len - 0.6)
+        st_t = 0.5 + ((d * phase) + (step // max(1, len(order))) * (seg_len + 0.9)) % usable
+        ln_t = min(seg_len, max(1.2, d - st_t - 0.2))
+        plan.append((vp, round(st_t, 2), round(ln_t, 2), tag))
+        acc += ln_t
+        step += 1
+    return plan
+
+def _t8_build_variant_script(product_name: str, raw_captions: list[str], api_key: str, slogan: str, target_duration: int, speed_pct: int, variant_idx: int) -> dict:
+    clean_caps = [_t8_strict_shopee_clean(c) for c in (raw_captions or []) if _t8_strict_shopee_clean(c)]
+    angles = [
+        'G\u00f3c nh\u00ecn 1: T\u1eadp trung c\u00f4ng d\u1ee5ng n\u1ed5i b\u1eadt v\u00e0 gi\u1ea3i ph\u00e1p ngay 3 gi\u00e2y \u0111\u1ea7u',
+        'G\u00f3c nh\u00ecn 2: K\u1ec3 tr\u1ea3i nghi\u1ec7m s\u1eed d\u1ee5ng th\u1ef1c t\u1ebf h\u00e0ng ng\u00e0y, t\u1ef1 nhi\u00ean, ch\u00e2n th\u1eadt',
+        'G\u00f3c nh\u00ecn 3: Review ng\u1eafn g\u1ecdn s\u00fac t\u00edch, nh\u1ea5n m\u1ea1nh \u0111\u00e1ng ti\u1ec1n v\u00e0 ch\u1ed1t deal nhanh',
+    ]
+    angle_hint = angles[variant_idx % len(angles)]
+    sd = _generate_shopee_script(
+        product_name,
+        [angle_hint] + clean_caps,
+        api_key,
+        slogan='',
+        target_duration=target_duration,
+        speed_pct=speed_pct,
+    )
+    prod = _t8_infer_product_name(product_name)
+    hooks = [
+        f'Ai \u0111ang t\u00ecm {prod} th\u00ec xem ngay nh\u00e9.',
+        f'D\u00f9ng th\u1eed {prod} th\u1ef1c t\u1ebf m\u1edbi th\u1ea5y c\u1ef1c k\u1ef3 \u0111\u00e1ng ti\u1ec1n.',
+        f'L\u00fd do r\u1ea5t nhi\u1ec1u ng\u01b0\u1eddi ch\u1ecdn {prod} m\u1ed7i ng\u00e0y.',
+    ]
+    lines = [_t8_strict_shopee_clean(ln) for ln in (sd.get('sub_lines') or []) if _t8_strict_shopee_clean(ln)]
+    if lines and variant_idx > 0:
+        lines[0] = hooks[variant_idx % len(hooks)]
+    lines = _ensure_left_cart_cta(lines, '')
+    sd['sub_lines'] = lines
+    sd['sub_text'] = ' '.join(lines)
+    sd['shopee_title'] = _t8_strict_shopee_clean(_t8_scrub_stale_product(sd.get('shopee_title', ''), prod)) or f'Review th\u1ef1c t\u1ebf {prod}'
+    sd['shopee_caption'] = _t8_strict_shopee_clean(_t8_scrub_stale_product(sd.get('shopee_caption', ''), prod))
+    if 'goc trai' not in _t8_norm_ascii(sd['shopee_caption']):
+        sd['shopee_caption'] = sd['shopee_caption'].rstrip(' .') + '. B\u1ea5m \u0111\u1eb7t h\u00e0ng ngay \u1edf gi\u1ecf h\u00e0ng g\u00f3c tr\u00e1i m\u00e0n h\u00ecnh nh\u00e9!'
+    return sd
+# === TAB8_PRO_3VARIANTS_ENGINE_END ===
+
 def _build_mashup_video(
     video_paths: list[Path],
     out_path: Path,
@@ -2219,6 +2328,17 @@ def _build_mashup_video(
             )
             last_v = '[vsb_out]'
     # === TAB8_CLEAN_WM_AND_OLD_SUB_END ===
+    # === TAB8_COMMERCIAL_GRADE_START ===
+    _g_idx = int(cfg.get('variant_idx', 0) or 0) % 3
+    if _g_idx == 0:
+        _eq = 'eq=contrast=1.06:saturation=1.14:brightness=0.02,unsharp=3:3:0.5:3:3:0.0'
+    elif _g_idx == 1:
+        _eq = 'eq=contrast=1.08:saturation=1.18:brightness=0.015:gamma=1.03,unsharp=3:3:0.4:3:3:0.0'
+    else:
+        _eq = 'eq=contrast=1.05:saturation=1.12:brightness=0.03,unsharp=3:3:0.6:3:3:0.0'
+    v_filters.append(f'{last_v}{_eq}[vgrd]')
+    last_v = '[vgrd]'
+    # === TAB8_COMMERCIAL_GRADE_END ===
 
     wm_img = _render_wm_text_image(cfg, (out_w, out_h))
     if wm_img is not None:
@@ -2557,6 +2677,11 @@ with c_opt2:
 with c_opt3:
     gemini_key_input = st.text_input("Gemini API Key (để trống tự lấy từ cấu hình)", type="password")
 
+num_variants = st.slider(
+    'S\u1ed1 bi\u1ebfn th\u1ec3 video c\u1ea7n xu\u1ea5t (kh\u00e1c nhau <50% tr\u00f9ng l\u1eb7p: \u0111\u1ea3o c\u1ea3nh, l\u1eadt ngang, \u0111\u1ed5i hook & nh\u1ea1c)',
+    1, 5, 3, key='p8_num_variants'
+)
+
 # Panel chỉnh Watermark + Logo + Sub + BGM đồng bộ & có nút Lưu Preset
 with st.expander("🎨 Cấu hình Watermark, Logo góc dưới phải, Sub chuẩn TikTok & Âm thanh nền (tự chỉnh & Lưu)", expanded=False):
     col_cfg, col_prev = st.columns([1.8, 1.0])
@@ -2884,88 +3009,121 @@ if st.button("🚀 Tìm đúng video sản phẩm trên TikTok, lắp ghép & xu
                         st.code(e)
             st.stop()
 
-        st.write(f"Đang viết kịch bản & chia câu Sub chuẩn theo thời lượng {target_duration} giây...")
+        # Loc bo 100% clip anh tinh / slideshow truoc khi dung
+        downloaded, dropped_static = _t8_filter_static_videos(downloaded)
+        if dropped_static:
+            st.info('\u0110\u00e3 t\u1ef1 \u0111\u1ed9ng lo\u1ea1i clip \u1ea3nh t\u0129nh / \u0111\u1ee9ng h\u00ecnh: ' + ', '.join(dropped_static))
+
         api_key = _get_gemini_key(gemini_key_input)
-        script_data = _generate_shopee_script(
-            product_name.strip(),
-            raw_captions,
-            api_key,
-            slogan=str(cfg.get("channel_slogan") or ""),
-            target_duration=target_duration,
-            speed_pct=int(cfg.get("speed_pct", 8)),
-        )
-        sub_lines = script_data.get("sub_lines") or [script_data["sub_text"]]
-        st.caption(f"Đã tạo **{len(sub_lines)} câu sub** (~{len(script_data['sub_text'].split())} từ) khớp thời lượng `{target_duration}s`.")
-
-        voice_wav_path: Path | None = None
-        sub_cues: list[tuple[float, float, str]] = []
-        eff_target_dur = float(target_duration)
-        if cfg.get("tts_chk", True):
-            st.write(f"Đang tạo giọng đọc AI ({cfg.get('voice_pick', 'Hoài My')}) & căn mốc giây Sub từng câu...")
-            voice_wav_path, sub_cues, voice_dur, tts_engine_lbl = _synthesize_tts_with_sub_cues(sub_lines, cfg, work_dir)
-            if voice_wav_path and voice_dur > 1.0:
-                eff_target_dur = max(float(target_duration), voice_dur + 0.45)
-                st.caption(f"Giọng đọc **{tts_engine_lbl}**: dài `{voice_dur:.1f}s` với `{len(sub_cues)}` nhịp nhảy chữ khớp 100%.")
-            else:
-                st.warning(f"Không tạo được giọng đọc AI ({tts_engine_lbl}), tạm xuất bằng nhạc nền.")
-
-        st.write(f"Đang phân tích khung hình {len(downloaded)} video để bắt các đoạn giới thiệu sản phẩm & cảnh hay nhất...")
-        cut_plan_ai, cut_note = _plan_ai_highlight_cuts(
+        st.write(f'\u0110ang ph\u00e2n t\u00edch khung h\u00ecnh {len(downloaded)} video \u0111\u1ec3 b\u1eaft c\u1ea3nh h\u1ea5p d\u1eabn nh\u1ea5t l\u00ean 3 gi\u00e2y \u0111\u1ea7u...')
+        base_cut_plan, cut_note = _plan_ai_highlight_cuts(
             video_paths=downloaded,
             product_name=product_name.strip(),
-            target_duration=eff_target_dur,
+            target_duration=float(target_duration),
             api_key=api_key,
             work_dir=work_dir,
-            use_ai_vision=bool(cfg.get("ai_highlight_cut", True)),
+            use_ai_vision=bool(cfg.get('ai_highlight_cut', True)),
         )
-        st.caption(f"Kế hoạch cắt ghép: {cut_note}")
-        with st.expander(f"Chi tiết {len(cut_plan_ai)} cảnh đã cắt ghép đan xen", expanded=False):
-            for c_i, (vp_c, st_c, ln_c, rsn_c) in enumerate(cut_plan_ai, 1):
-                st.markdown(f"- **Cảnh {c_i}** (`{vp_c.name}`, `{st_c:.1f}s -> {st_c+ln_c:.1f}s`): {rsn_c}")
+        st.caption(f'K\u1ebf ho\u1ea1ch c\u1eaft g\u1ed1c: {cut_note}')
 
-        st.write(f"Đang ghép {len(cut_plan_ai)} cảnh 9:16 + Giọng AI đọc Sub + Sub ({cfg.get('sub_y_pct')}%) + Logo góc dưới phải + Watermark + Nhạc nền...")
-        out_root = ROOT_DIR / "outputs" / "product_mashup"
+        out_root = ROOT_DIR / 'outputs' / 'product_mashup'
         out_root.mkdir(parents=True, exist_ok=True)
-        safe_prod_slug = re.sub(r"[^a-zA-Z0-9]+", "_", _strip_accents(product_name)).strip("_")[:36] or "san_pham"
-        out_filename = f"{safe_prod_slug}_{time.strftime('%Y%m%d_%H%M%S')}.mp4"
-        out_mp4 = out_root / out_filename
+        safe_prod_slug = re.sub(r'[^a-zA-Z0-9]+', '_', _strip_accents(product_name)).strip('_')[:32] or 'san_pham'
+        bgm_pool = list(bgms) if bgms else []
+        random.shuffle(bgm_pool)
+        variant_results = []
+        n_vars = max(1, int(num_variants))
 
-        ok_build, build_info = _build_mashup_video(
-            video_paths=downloaded,
-            out_path=out_mp4,
-            work_dir=work_dir,
-            target_duration=int(round(eff_target_dur)),
-            sub_text=script_data["sub_text"],
-            cfg=cfg,
-            logo_bytes=active_logo_bytes,
-            bgm_path=(random.choice(bgms) if (bgms and auto_shuffle_each_run and not cfg.get("bgm_local_name")) else chosen_bgm_path),
-            sub_cues=sub_cues,
-            voice_wav_path=voice_wav_path,
-            cut_plan_override=cut_plan_ai,
-        )
+        for v_idx in range(n_vars):
+            v_num = v_idx + 1
+            v_work = work_dir / f'var_{v_num}'
+            v_work.mkdir(parents=True, exist_ok=True)
+            v_cfg = dict(cfg)
+            v_cfg['variant_idx'] = v_idx
+            v_cfg['clean_wm_corners'] = bool(cfg.get('clean_wm_corners', True))
+            v_cfg['blur_old_sub'] = bool(cfg.get('blur_old_sub', True))
+            v_cfg['mirror_video'] = True if (v_idx % 2 == 1) else bool(cfg.get('mirror_video', False))
+            v_cfg['speed_pct'] = [8, 12, 10, 9, 11][v_idx % 5]
 
-        if not ok_build or not out_mp4.exists():
-            status.update(label="Lỗi khi ghép video bằng FFmpeg.", state="error")
-            st.code(build_info or "Không tạo được file MP4 đầu ra.")
+            st.write(f'**Bi\u1ebfn th\u1ec3 {v_num}/{n_vars}**: Vi\u1ebft k\u1ecbch b\u1ea3n s\u1ea1ch Shopee + t\u1ea1o gi\u1ecdng \u0111\u1ecdc AI & c\u1eaft gh\u00e9p kh\u00e1c bi\u1ec7t (<50% tr\u00f9ng)...')
+            script_data = _t8_build_variant_script(
+                product_name.strip(), raw_captions, api_key, '',
+                target_duration=target_duration, speed_pct=int(v_cfg['speed_pct']), variant_idx=v_idx,
+            )
+            sub_lines = script_data.get('sub_lines') or [script_data['sub_text']]
+            voice_wav_path = None
+            sub_cues = []
+            eff_dur = float(target_duration)
+            if v_cfg.get('tts_chk', True):
+                voice_wav_path, sub_cues, voice_dur, tts_lbl = _synthesize_tts_with_sub_cues(sub_lines, v_cfg, v_work)
+                if voice_wav_path and voice_dur > 1.0:
+                    eff_dur = max(float(target_duration), voice_dur + 0.45)
+
+            v_cut_plan = _t8_build_variant_cut_plan(downloaded, base_cut_plan, eff_dur, v_idx)
+            v_bgm = bgm_pool[v_idx % len(bgm_pool)] if bgm_pool else chosen_bgm_path
+            out_filename = f'{safe_prod_slug}_V{v_num}_{time.strftime("%Y%m%d_%H%M%S")}.mp4'
+            out_mp4 = out_root / out_filename
+
+            ok_build, build_info = _build_mashup_video(
+                video_paths=downloaded,
+                out_path=out_mp4,
+                work_dir=v_work,
+                target_duration=int(round(eff_dur)),
+                sub_text=script_data['sub_text'],
+                cfg=v_cfg,
+                logo_bytes=active_logo_bytes,
+                bgm_path=v_bgm,
+                sub_cues=sub_cues,
+                voice_wav_path=voice_wav_path,
+                cut_plan_override=v_cut_plan,
+            )
+            if not ok_build or not out_mp4.exists():
+                st.warning(f'Bi\u1ebfn th\u1ec3 {v_num} b\u1ecb l\u1ed7i FFmpeg: {build_info}')
+                continue
+
+            mp4_bytes = out_mp4.read_bytes()
+            drive_res = _upload_mashup_to_gdrive(out_mp4, f'{product_name.strip()} V{v_num}', script_data)
+            variant_results.append({
+                'variant_num': v_num,
+                'mp4_bytes': mp4_bytes,
+                'filename': out_filename,
+                'local_path': str(out_mp4),
+                'product_name': product_name.strip(),
+                'script_data': script_data,
+                'items': items,
+                'used_bgm': build_info,
+                'drive_res': drive_res,
+            })
+
+        if not variant_results:
+            status.update(label='Kh\u00f4ng xu\u1ea5t \u0111\u01b0\u1ee3c bi\u1ebfn th\u1ec3 video n\u00e0o.', state='error')
             st.stop()
 
-        # Đọc ngay bytes vào RAM trước khi đẩy Drive -> tuyệt đối không bao giờ lỗi FileNotFoundError khi phát st.video
-        mp4_bytes = out_mp4.read_bytes()
+        st.session_state['p8_last_variants'] = variant_results
+        st.session_state['p8_last_result'] = variant_results[0]
+        status.update(label=f'\u2705 Ho\u00e0n th\u00e0nh {len(variant_results)} bi\u1ebfn th\u1ec3 Shopee Affiliate s\u1ea1ch & kh\u00e1c bi\u1ec7t!', state='complete')
 
-        st.write("☁️ Đang lưu video & nội dung đăng Shopee lên Google Drive...")
-        drive_res = _upload_mashup_to_gdrive(out_mp4, product_name.strip(), script_data)
-
-        st.session_state["p8_last_result"] = {
-            "mp4_bytes": mp4_bytes,
-            "filename": out_filename,
-            "local_path": str(out_mp4),
-            "product_name": product_name.strip(),
-            "script_data": script_data,
-            "items": items,
-            "used_bgm": build_info,
-            "drive_res": drive_res,
-        }
-        status.update(label="✅ Hoàn thành video Shopee Affiliate sạch!", state="complete")
+if len(st.session_state.get('p8_last_variants') or []) > 1:
+    _vlist = st.session_state['p8_last_variants']
+    st.subheader(f'K\u1ebft qu\u1ea3 {len(_vlist)} bi\u1ebfn th\u1ec3 kh\u00e1c bi\u1ec7t (<50% tr\u00f9ng l\u1eb7p)')
+    _vtabs = st.tabs([f'Bi\u1ebfn th\u1ec3 {v["variant_num"]}' for v in _vlist])
+    for _vt, _vr in zip(_vtabs, _vlist):
+        with _vt:
+            _vc1, _vc2 = st.columns([1.0, 1.4])
+            with _vc1:
+                st.video(_vr['mp4_bytes'])
+                st.download_button(
+                    f'T\u1ea3i Bi\u1ebfn th\u1ec3 {_vr["variant_num"]} (.mp4)',
+                    data=_vr['mp4_bytes'], file_name=_vr['filename'], mime='video/mp4',
+                    key=f'p8_dl_var_{_vr["variant_num"]}_{_vr["filename"]}',
+                )
+            with _vc2:
+                _vsd = _vr['script_data']
+                st.markdown(f'**Ti\u00eau \u0111\u1ec1:** {_vsd.get("shopee_title", "")}')
+                st.text_area('Caption Shopee s\u1ea1ch', value=_vsd.get('shopee_caption', ''), height=90, key=f'p8_cap_var_{_vr["variant_num"]}')
+                _vdr = _vr.get('drive_res') or {}
+                if _vdr.get('folder_url') or _vdr.get('video_url'):
+                    st.success(f'\u0110\u00e3 l\u01b0u Google Drive: {_vdr.get("folder_url") or _vdr.get("video_url")}')
 
 # Hiển thị kết quả từ session_state (giữ nguyên trình phát & link Drive kể cả khi bấm nút Tải về)
 last_res = st.session_state.get("p8_last_result")
