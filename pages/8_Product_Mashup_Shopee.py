@@ -1051,6 +1051,24 @@ def _search_tiktok_videos(query: str, max_results: int = 8, auto_expand: bool = 
     return exact_found[:max_results]
 
 
+def _is_valid_video_file(path: Path) -> bool:
+    """Xác thực file tải về đúng là video có luồng hình hợp lệ (loại trang HTML/JSON lỗi hoặc file hỏng)."""
+    try:
+        if not path.exists() or path.stat().st_size < 30_000:
+            return False
+        head = path.read_bytes()[:64].lstrip().lower()
+        if head.startswith((b"<html", b"<!doc", b"{", b"[", b"<?xml")):
+            return False
+        proc = subprocess.run(
+            [_get_ffmpeg_exe(), "-i", str(path)],
+            capture_output=True, text=True, timeout=15,
+        )
+        stderr = proc.stderr or ""
+        return ("Video:" in stderr) and ("Invalid data found" not in stderr)
+    except Exception:
+        return False
+
+
 def _download_video(item: dict[str, Any], out_path: Path) -> bool:
     url = str(item.get("url") or "")
     direct_mp4 = str(item.get("direct_mp4") or "")
