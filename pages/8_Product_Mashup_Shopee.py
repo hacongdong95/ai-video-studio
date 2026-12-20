@@ -1423,6 +1423,37 @@ def _call_gemini_parts(parts: list[dict[str, Any]], api_key: str, timeout: int =
     return ""
 
 
+def _ensure_left_cart_cta(lines: list[str], slogan: str = "") -> list[str]:
+    """Đảm bảo câu cuối cùng của Sub & giọng đọc AI luôn có lời nhắc đặt hàng ở giỏ hàng góc trái."""
+    cleaned = [re.sub(r"\s+", " ", str(x)).strip() for x in lines if str(x).strip()]
+    if not cleaned:
+        return ["Bấm đặt hàng ngay ở giỏ hàng góc trái màn hình nhé."]
+
+    tail_norm = _strip_accents(cleaned[-1]).lower()
+    has_left_cart = ("goc trai" in tail_norm) and any(
+        k in tail_norm for k in ("dat hang", "dat ngay", "gio hang", "mua ngay", "san deal", "bam")
+    )
+    if has_left_cart:
+        return cleaned
+
+    cta_pool = [
+        "Cả nhà bấm đặt hàng ngay ở giỏ hàng góc trái màn hình nhé.",
+        "Đặt hàng chính hãng ngay tại giỏ hàng góc trái màn hình nha.",
+        "Bấm ngay giỏ hàng góc trái màn hình để đặt hàng giá hời nhé.",
+    ]
+    cta_line = random.choice(cta_pool)
+    if slogan:
+        sl_clean = _sanitize_for_shopee(slogan).strip(" .")
+        if sl_clean and "goc trai" in _strip_accents(sl_clean).lower():
+            cta_line = sl_clean + "."
+
+    if any(k in tail_norm for k in ("gio hang", "san deal", "mua ngay", "dat hang", "uu dai", "theo doi")):
+        cleaned[-1] = cta_line
+    else:
+        cleaned.append(cta_line)
+    return cleaned
+
+
 def _generate_shopee_script(
     product_name: str,
     raw_captions: list[str],
@@ -1431,7 +1462,7 @@ def _generate_shopee_script(
     target_duration: int = 25,
     speed_pct: int = 8,
 ) -> dict[str, Any]:
-    """Tạo kịch bản Shopee sạch có số câu & số từ khớp chuẩn thời lượng video."""
+    """Tạo kịch bản Shopee sạch có số câu & số từ khớp chuẩn thời lượng video, luôn có CTA đặt hàng góc trái."""
     clean_prod = _sanitize_for_shopee(product_name)
     clean_slogan = _sanitize_for_shopee(slogan) if slogan else ""
     words_per_sec = 2.85 * max(0.75, min(1.4, 1.0 + float(speed_pct) / 100.0))
@@ -1447,8 +1478,8 @@ def _generate_shopee_script(
         f"Trải nghiệm thực tế rất ưng, xứng đáng đồng tiền.",
         f"Nhiều khách dùng xong đều quay lại đặt thêm.",
         f"Đợt này giá đang ưu đãi rất hời luôn.",
-        f"Mình có gắn sẵn ngay giỏ hàng góc trái.",
-        clean_slogan or "Bấm giỏ hàng góc trái săn deal ngay nhé.",
+        f"Mình có gắn sẵn {clean_prod} ngay góc trái màn hình.",
+        "Cả nhà bấm đặt hàng ngay ở giỏ hàng góc trái màn hình nhé.",
     ]
     if num_lines <= len(base_pool):
         fb_lines = base_pool[: max(1, num_lines - 1)] + [base_pool[-1]]
@@ -1456,10 +1487,11 @@ def _generate_shopee_script(
         fb_lines = list(base_pool)
         while len(fb_lines) < num_lines:
             fb_lines.insert(-1, f"Chọn đúng {clean_prod} chuẩn chính hãng để yên tâm sử dụng mỗi ngày.")
+    fb_lines = _ensure_left_cart_cta(fb_lines, clean_slogan)
 
     fallback = {
         "shopee_title": f"Review {clean_prod} thực tế - Đáng mua nhất hôm nay"[:75],
-        "shopee_caption": f"Trải nghiệm thực tế {clean_prod} cực kỳ ưng ý. Bấm ngay giỏ hàng màu cam góc trái màn hình để săn giá tốt nhé!",
+        "shopee_caption": f"Trải nghiệm thực tế {clean_prod} cực kỳ ưng ý. Đặt hàng ngay ở giỏ hàng góc trái màn hình để săn giá tốt nhé!",
         "sub_lines": fb_lines,
         "sub_text": " ".join(fb_lines),
     }
@@ -1474,12 +1506,13 @@ def _generate_shopee_script(
         f"Thời lượng video mục tiêu: {target_duration} giây.\n"
         f"YÊU CẦU BẮT BUỘC:\n"
         f"- Viết ĐÚNG {num_lines} câu thoại ngắn (mảng sub_lines), tổng khoảng {target_words} từ (mỗi câu {max(5, words_per_line-2)} den {words_per_line+2} từ) để đọc vừa khít {target_duration} giây.\n"
-        f"- Bố cục tự nhiên, cuốn hút: Câu 1 là Hook giữ chân; Câu 2 va 3 giới thiệu sản phẩm; các câu giữa nêu công dụng/điểm nổi bật/trải nghiệm thật; Câu cuối kêu gọi bấm giỏ hàng màu cam góc trái"
+        f"- Bố cục tự nhiên, cuốn hút: Câu 1 là Hook giữ chân; Câu 2 va 3 giới thiệu sản phẩm; các câu giữa nêu công dụng/điểm nổi bật/trải nghiệm thật.\n"
+        f"- CÂU CUỐI CÙNG BẮT BUỘC phải kêu gọi người xem bấm ĐẶT HÀNG ngay ở GIỎ HÀNG GÓC TRÁI màn hình (phải có rõ cụm 'đặt hàng' và 'góc trái')"
         + (f" (có thể lồng nhẹ câu kết: {clean_slogan})" if clean_slogan else "")
         + ".\n"
         f"- TUYỆT ĐỐI KHÔNG nhắc tên nền tảng khác (TikTok, Douyin, Facebook, Zalo, Lazada, Tiki), không emoji, không hashtag, không @.\n"
         f"Chỉ trả về duy nhất 1 JSON hợp lệ gồm 3 trường:\n"
-        f'{{"shopee_title": "tiêu đề ngắn dưới 75 ký tự", "shopee_caption": "mô tả 2 câu kèm lời kêu gọi bấm giỏ hàng góc trái", "sub_lines": ["câu 1", "câu 2", ...]}}'
+        f'{{"shopee_title": "tiêu đề ngắn dưới 75 ký tự", "shopee_caption": "mô tả 2 câu nhắc đặt hàng ở giỏ hàng góc trái", "sub_lines": ["câu 1", "câu 2", ...]}}'
     )
 
     raw_txt = _call_gemini_parts([{"text": prompt}], api_key=api_key, timeout=35)
@@ -1491,9 +1524,13 @@ def _generate_shopee_script(
                 raw_lines = jd.get("sub_lines") or []
                 clean_lines = [_sanitize_for_shopee(str(ln)) for ln in raw_lines if _sanitize_for_shopee(str(ln))]
                 if len(clean_lines) >= 3:
+                    clean_lines = _ensure_left_cart_cta(clean_lines, clean_slogan)
+                    cap = _sanitize_for_shopee(str(jd.get("shopee_caption") or fallback["shopee_caption"]))
+                    if "goc trai" not in _strip_accents(cap).lower():
+                        cap = cap.rstrip(" .") + ". Đặt hàng ngay ở giỏ hàng góc trái màn hình nhé!"
                     return {
                         "shopee_title": _sanitize_for_shopee(str(jd.get("shopee_title") or fallback["shopee_title"]))[:80],
-                        "shopee_caption": _sanitize_for_shopee(str(jd.get("shopee_caption") or fallback["shopee_caption"])),
+                        "shopee_caption": cap,
                         "sub_lines": clean_lines,
                         "sub_text": " ".join(clean_lines),
                     }
@@ -2116,16 +2153,36 @@ def _build_mashup_video(
         wm_path = work_dir / "overlay_wm.png"
         wm_img.save(wm_path, "PNG")
         inputs_v += ["-i", str(wm_path)]
-        wm_mode = str(cfg.get("wm_mode") or "Chạy random")
+        wm_w, wm_h = wm_img.size
+        wm_mode = str(cfg.get("wm_mode") or "Va cạnh màn hình (DVD mượt)")
+
         if "Cố định" in wm_mode:
             x_e, y_e = "(W-w)/2", "H*0.14"
-        elif "viền" in wm_mode.lower():
-            x_e = "30+(W-w-60)*(0.5+0.48*sin(t*0.85))"
-            y_e = "60+(H-h-240)*(0.5+0.48*cos(t*0.65))"
-        else:
+        elif "elip" in wm_mode.lower():
             p1, p2 = round(random.uniform(0.5, 1.8), 2), round(random.uniform(0.5, 1.8), 2)
             x_e = f"(W-w)/2+(W-w-80)*0.42*sin(t*0.75+{p1})"
             y_e = f"(H-h)/2+(H-h-260)*0.36*cos(t*0.58+{p2})"
+        else:
+            # Chuyển động va cạnh màn hình mượt chuẩn DVD (chạy thẳng đều, chạm 4 mép bật ngược phản xạ mượt)
+            mx = max(4, min(14, (out_w - wm_w) // 2))
+            my_top = 36
+            my_bot = 155
+            if out_h - wm_h - my_top - my_bot < 24:
+                my_top, my_bot = 12, 12
+            rx = max(2, out_w - wm_w - 2 * mx)
+            ry = max(2, out_h - wm_h - my_top - my_bot)
+
+            if "viền" in wm_mode.lower():
+                vx = round(random.uniform(135.0, 175.0), 1)
+                vy = round(random.uniform(155.0, 200.0), 1)
+            else:
+                vx = round(random.uniform(95.0, 138.0), 1)
+                vy = round(random.uniform(118.0, 165.0), 1)
+            sx = round(random.uniform(0.0, 2.0 * rx), 1)
+            sy = round(random.uniform(0.0, 2.0 * ry), 1)
+            x_e = f"{mx}+abs(mod({sx}+{vx}*t,{2 * rx})-{rx})"
+            y_e = f"{my_top}+abs(mod({sy}+{vy}*t,{2 * ry})-{ry})"
+
         v_filters.append(f"{last_v}[{next_idx}:v]overlay=x='{x_e}':y='{y_e}':eof_action=repeat:format=auto[vwm]")
         last_v = "[vwm]"
         next_idx += 1
