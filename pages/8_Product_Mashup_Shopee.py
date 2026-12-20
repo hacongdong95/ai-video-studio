@@ -100,6 +100,8 @@ _DEFAULT_CFG: dict[str, Any] = {
     "wm_logo_opacity": 75,
     "wm_margin": 24,
     "wm_logo_pos": "bottom_right",
+    "wm_logo_x": 82,
+    "wm_logo_y": 84,
     "wm_logo_b64": "",
     "bgm_vol": 0.40,
     "bgm_local_name": "",
@@ -1343,7 +1345,13 @@ def _render_live_preview(cfg: dict[str, Any], logo_bytes: bytes | None, sample_s
         lg_sm = lg_im.resize((max(1, lg_im.width // 2), max(1, lg_im.height // 2)), Image.Resampling.LANCZOS)
         m = max(6, int(float(cfg.get("wm_margin", 24)) / 2))
         pos = str(cfg.get("wm_logo_pos") or "bottom_right")
-        if pos == "bottom_right":
+        if pos == "custom":
+            px = max(0.0, min(100.0, float(cfg.get("wm_logo_x", 82)))) / 100.0
+            py = max(0.0, min(100.0, float(cfg.get("wm_logo_y", 84)))) / 100.0
+            cx = int(round((W - lg_sm.width) * px))
+            cy = int(round((H - lg_sm.height) * py))
+            xy = (max(0, min(W - lg_sm.width, cx)), max(0, min(H - lg_sm.height, cy)))
+        elif pos == "bottom_right":
             xy = (W - lg_sm.width - m, H - lg_sm.height - m)
         elif pos == "bottom_left":
             xy = (m, H - lg_sm.height - m)
@@ -3572,6 +3580,10 @@ with st.expander("🎨 Cấu hình Watermark, Logo góc dưới phải, Sub chu�
                 index=pos_options.index(cur_pos),
                 format_func=lambda x: pos_labels[x],
             )
+            if cfg["wm_logo_pos"] == "custom":
+                _lpc1, _lpc2 = st.columns(2)
+                cfg["wm_logo_x"] = _lpc1.slider("Vị trí Logo X (%)", 0, 100, int(cfg.get("wm_logo_x", 82)), key="p8_logo_x")
+                cfg["wm_logo_y"] = _lpc2.slider("Vị trí Logo Y (%)", 0, 100, int(cfg.get("wm_logo_y", 84)), key="p8_logo_y")
         with lg_c2:
             cfg["wm_logo_w"] = st.slider("Cỡ Logo (% chiều rộng)", 8, 30, int(cfg.get("wm_logo_w", 15)))
         with lg_c3:
