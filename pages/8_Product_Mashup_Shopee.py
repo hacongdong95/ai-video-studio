@@ -3048,6 +3048,7 @@ def _download_video(item: dict, out_path: Path) -> bool:
 
 
 # === TAB8_SHOPEE_DIRECT_START ===
+import json as _sh_json
 import re as _sh_re
 import requests as _sh_req
 
@@ -3055,6 +3056,7 @@ _SH_HDR_PC = {
     'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
     'Accept-Language': 'vi-VN,vi;q=0.9,en;q=0.8',
 }
+_SH_CLEAN_ORDER = ['default', 'raw']
 
 def _sh_extract_links(raw_text: str) -> list[str]:
     if not raw_text:
@@ -3069,56 +3071,143 @@ def _sh_extract_links(raw_text: str) -> list[str]:
             out.append(u)
     return out
 
-def _sh_resolve_clean_mp4(url: str) -> tuple[str, str]:
+def _sh_clean_caption_text(cap: str) -> str:
+    txt = str(cap or '').strip()
+    txt = _sh_re.sub(r'#(?:sponsoredcontent|luotvuimualien|shopeecreator|shopeevideo|shopee|viral|xuhuong|fyp)\b', '', txt, flags=_sh_re.I)
+    txt = _sh_re.sub(r'\s+', ' ', txt).strip(' |,-')
+    return txt
+
+def _sh_collect_clean_urls(obj, found: list[str]) -> None:
+    if isinstance(obj, dict):
+        for k, v in obj.items():
+            kl = str(k).lower()
+            if isinstance(v, str) and v.startswith('http') and '.mp4' in v.lower():
+                if any(tag in kl for tag in ('nowatermark', 'no_watermark', 'origin', 'raw', 'clean')) and 'watermark' not in kl.replace('nowatermark', '').replace('no_watermark', ''):
+                    found.append(v)
+            else:
+                _sh_collect_clean_urls(v, found)
+    elif isinstance(obj, list):
+        for it in obj:
+            _sh_collect_clean_urls(it, found)
+
+def _sh_build_cdn_candidates(wm_url: str, extra_clean: list[str]) -> list[tuple[str, bool]]:
+    cands: list[tuple[str, bool]] = []
+    for u in extra_clean:
+        if u and all(u != x[0] for x in cands):
+            cands.append((u, False))
+    no_q = str(wm_url or '').split('?', 1)[0].strip()
+    m_base = _sh_re.sub(r'\.\d{8,}\.\d+\.mp4$', '', no_q)
+    if m_base != no_q and m_base.startswith('http'):
+        mapping = {
+            'default': (m_base + '.default.mp4', False),
+            'raw': (m_base + '.mp4', False),
+        }
+        for key in _SH_CLEAN_ORDER:
+            cand = mapping.get(key)
+            if cand and all(cand[0] != x[0] for x in cands):
+                cands.append(cand)
+    elif no_q.lower().endswith('.mp4'):
+        cands.append((no_q, True))
+    if wm_url and all(wm_url != x[0] for x in cands):
+        cands.append((wm_url, True))
+    return cands
+
+def _sh_resolve_clean_mp4(url: str) -> dict:
     u = str(url or '').strip()
     if not u:
-        return '', ''
+        return {}
     if '.mp4' in u.lower() and 'susercontent.com' in u.lower():
-        return u, 'Shopee Video'
+        is_wm = bool(_sh_re.search(r'\.\d{8,}\.\d+\.mp4', u.split('?', 1)[0]))
+        cands = _sh_build_cdn_candidates(u, []) if is_wm else [(u, False)]
+        return {
+            'play': cands[0][0],
+            'candidates': cands,
+            'title': 'Shopee Video sạch',
+            'author': '',
+            'is_watermarked': cands[0][1],
+        }
     try:
-        r = _sh_req.get(u, headers=_SH_HDR_PC, allow_redirects=True, timeout=18)
-        txt = (r.text or '').replace('\\u002F', '/').replace('\\/', '/')
-        mp4s = _sh_re.findall(r'https?://[^\s"\'<>\\]+\.mp4[^\s"\'<>\\]*', txt)
-        # Uu tien link vod.susercontent.com
-        mp4s.sort(key=lambda x: (0 if 'susercontent.com' in x.lower() else 1, len(x)))
-        m_title = _sh_re.search(r'<meta[^>]+property=["\']og:title["\'][^>]+content=["\']([^"\']+)', txt, flags=_sh_re.I)
-        title = m_title.group(1).strip() if m_title else 'Shopee Video sạch'
-        if mp4s:
-            return mp4s[0], title
+        r = _sh_req.get(u, headers=_SH_HDR_PC, allow_redirects=True, timeout=20)
+        txt = r.text or ''
+        wm_url, cap, author = '', '', ''
+        extra_clean: list[str] = []
+        m_nd = _sh_re.search(r'<script[^>]+id=["\']__NEXT_DATA__["\'][^>]*>(.*?)</script>', txt, flags=_sh_re.S | _sh_re.I)
+        if m_nd:
+            try:
+                nd = _sh_json.loads(m_nd.group(1))
+                _sh_collect_clean_urls(nd, extra_clean)
+                pp = ((nd.get('props') or {}).get('pageProps') or {})
+                vi = ((pp.get('mediaInfo') or {}).get('video') or {})
+                ui = ((pp.get('mediaInfo') or {}).get('userInfo') or {})
+                wm_url = str(vi.get('watermarkVideoUrl') or '').strip()
+                cap = _sh_clean_caption_text(vi.get('caption') or '')
+                author = str(ui.get('videoUserName') or '').strip()
+            except Exception:
+                pass
+        if not wm_url:
+            norm_txt = txt.replace('\\u002F', '/').replace('\\/', '/')
+            mp4s = _sh_re.findall(r'https?://[^\s"\'<>\\]+\.mp4[^\s"\'<>\\]*', norm_txt)
+            mp4s.sort(key=lambda x: (0 if 'susercontent.com' in x.lower() else 1, len(x)))
+            wm_url = mp4s[0] if mp4s else ''
+        if not cap:
+            m_desc = _sh_re.search(r'<meta[^>]+property=["\']og:description["\'][^>]+content=["\']([^"\']+)', txt, flags=_sh_re.I)
+            if m_desc:
+                cap = _sh_clean_caption_text(m_desc.group(1).split('|')[0])
+        cands = _sh_build_cdn_candidates(wm_url, extra_clean)
+        if cands:
+            return {
+                'play': cands[0][0],
+                'candidates': cands,
+                'title': cap or 'Shopee Video sạch',
+                'author': author,
+                'is_watermarked': cands[0][1],
+            }
     except Exception:
         pass
-    return '', ''
+    return {}
+
+def _sh_search_direct(raw_links_text: str) -> tuple[list[dict], list[str]]:
+    sh_links = _sh_extract_links(raw_links_text)
+    if not sh_links:
+        return [], []
+    items, errs = [], []
+    for idx, lk in enumerate(sh_links, 1):
+        meta = _sh_resolve_clean_mp4(lk)
+        if meta and meta.get('candidates'):
+            items.append({
+                'url': lk,
+                'play': meta['play'],
+                'candidates': meta['candidates'],
+                'title': meta.get('title') or f'Shopee Video #{idx}',
+                'author': meta.get('author') or '',
+                'source': 'shopee_clean',
+                'score': 1.0,
+                'match_score': 100,
+                'match_pct': 100,
+                'relevance_pct': 100,
+                '_score': 10,
+                'is_watermarked': bool(meta.get('is_watermarked', False)),
+            })
+        else:
+            errs.append(f'{lk}: Không bóc được link MP4 sạch từ Shopee Video này')
+    return items, errs
 
 _sh_prev_search = _search_tiktok_videos
-def _search_tiktok_videos(query: str, max_results: int = 8, auto_expand: bool = True) -> list[dict]:
-    raw_box = ''
-    try:
-        raw_box = str(st.session_state.get('tab8_shopee_links_raw', '') or '').strip()
-    except Exception:
-        raw_box = ''
-    sh_links = _sh_extract_links(raw_box) or _sh_extract_links(query)
-    if sh_links:
-        items = []
-        for idx, lk in enumerate(sh_links, 1):
-            mp4_u, title = _sh_resolve_clean_mp4(lk)
-            if mp4_u:
-                items.append({
-                    'url': lk,
-                    'play': mp4_u,
-                    'title': title or f'Shopee Video #{idx}',
-                    'source': 'shopee_clean',
-                    'match_score': 100,
-                    'match_pct': 100,
-                    'relevance_pct': 100,
-                    '_score': 10,
-                })
-            else:
-                try:
-                    _LAST_DOWNLOAD_ERRORS.append(f'{lk}: Không bóc được link MP4 từ Shopee Video này')
-                except Exception:
-                    pass
-        if items:
-            return items
+def _search_tiktok_videos(query: str, max_results: int = 8, auto_expand: bool = True, shopee_links_raw: str = '') -> list[dict]:
+    sh_src = str(shopee_links_raw or '').strip()
+    if not sh_src:
+        try:
+            sh_src = str(st.session_state.get('tab8_shopee_links_raw', '') or '').strip()
+        except Exception:
+            sh_src = ''
+    items, errs = _sh_search_direct(sh_src or (query if _sh_extract_links(query) else ''))
+    if errs:
+        try:
+            _LAST_DOWNLOAD_ERRORS.extend(errs)
+        except Exception:
+            pass
+    if items:
+        return items
     return _sh_prev_search(query, max_results=max_results, auto_expand=auto_expand)
 
 _sh_prev_download = _download_video
@@ -3127,26 +3216,47 @@ def _download_video(item: dict, out_path: Path) -> bool:
     play_u = str((item or {}).get('play') or '').strip()
     is_shopee = any(d in (vu + ' ' + play_u).lower() for d in ('shp.ee', 'shopee.', 'susercontent.com'))
     if is_shopee:
-        dl_u = play_u if ('.mp4' in play_u.lower()) else _sh_resolve_clean_mp4(vu)[0]
-        if dl_u:
+        cands = list((item or {}).get('candidates') or [])
+        if not cands:
+            meta = _sh_resolve_clean_mp4(vu or play_u)
+            cands = list(meta.get('candidates') or [])
+        if not cands and play_u.startswith('http'):
+            cands = [(play_u, False)]
+        last_err = ''
+        for dl_u, is_wm in cands:
             try:
-                r = _sh_req.get(dl_u, headers=_SH_HDR_PC, timeout=40, stream=True)
-                if r.status_code == 200:
-                    out_path.parent.mkdir(parents=True, exist_ok=True)
-                    with open(out_path, 'wb') as f:
-                        for chunk in r.iter_content(chunk_size=131072):
-                            if chunk:
-                                f.write(chunk)
-                    if out_path.exists() and out_path.stat().st_size > 50_000:
-                        if b'ftyp' in out_path.read_bytes()[:64]:
-                            return True
-                    out_path.unlink(missing_ok=True)
-            except Exception as ex:
-                try:
-                    _LAST_DOWNLOAD_ERRORS.append(f'{vu}: Lỗi tải MP4 Shopee ({ex})')
-                except Exception:
-                    pass
+                out_path.parent.mkdir(parents=True, exist_ok=True)
                 out_path.unlink(missing_ok=True)
+                with _sh_req.get(dl_u, headers=_SH_HDR_PC, timeout=60, stream=True) as r:
+                    if r.status_code != 200:
+                        last_err = f'HTTP {r.status_code} ({dl_u.split("/")[-1]})'
+                        continue
+                    total = 0
+                    max_bytes = 120 * 1024 * 1024
+                    with open(out_path, 'wb') as f:
+                        for chunk in r.iter_content(chunk_size=262144):
+                            if not chunk:
+                                continue
+                            total += len(chunk)
+                            if total > max_bytes:
+                                last_err = 'File Shopee vượt giới hạn 120MB'
+                                total = -1
+                                break
+                            f.write(chunk)
+                if total > 50_000 and out_path.exists() and b'ftyp' in out_path.read_bytes()[:64]:
+                    item['used_url'] = dl_u
+                    item['used_watermarked'] = bool(is_wm)
+                    return True
+                out_path.unlink(missing_ok=True)
+                if not last_err:
+                    last_err = f'File rỗng/lỗi ({dl_u.split("/")[-1]})'
+            except Exception as ex:
+                out_path.unlink(missing_ok=True)
+                last_err = f'{dl_u.split("/")[-1]}: {ex}'
+        try:
+            _LAST_DOWNLOAD_ERRORS.append(f'{vu}: {last_err or "Không tải được MP4 Shopee"}')
+        except Exception:
+            pass
         return False
     return _sh_prev_download(item, out_path)
 # === TAB8_SHOPEE_DIRECT_END ===
@@ -3461,255 +3571,462 @@ require_multi_video = st.checkbox(
     value=True,
 )
 
-if st.button("🚀 Tìm đúng video sản phẩm trên TikTok, lắp ghép & xuất video sạch", type="primary", use_container_width=True):
+import threading as _t8_threading
+import traceback as _t8_tb
+import uuid as _t8_uuid
+from studio_all_in_one import tab8_bg_state as _t8_bg
+
+def _t8_run_background_job(job_id: str, snap: dict) -> None:
+    _t8_bg.mark_active(job_id)
+    jdata = _t8_bg.read_job(job_id) or {"job_id": job_id}
+
+    def _upd(pct: int | None = None, stage: str | None = None, log: str | None = None, warn: str | None = None, status: str | None = None, extra: dict | None = None) -> None:
+        if pct is not None:
+            jdata["progress"] = max(0, min(100, int(pct)))
+        if stage is not None:
+            jdata["stage"] = stage
+        if log:
+            logs = list(jdata.get("logs") or [])
+            logs.append(f"[{time.strftime('%H:%M:%S')}] {log}")
+            jdata["logs"] = logs[-60:]
+        if warn:
+            ws = list(jdata.get("warnings") or [])
+            ws.append(warn)
+            jdata["warnings"] = ws[-20:]
+        if status is not None:
+            jdata["status"] = status
+        if extra:
+            jdata.update(extra)
+        _t8_bg.write_job(job_id, jdata)
+
+    try:
+        _upd(status="queued", pct=2, stage="Đang chờ lượt xử lý trên server...", log="Đã đưa job vào hàng đợi chạy ngầm.")
+        with _t8_bg.JOB_LOCK:
+            product_name = str(snap["product_name"]).strip()
+            raw_shopee = str(snap.get("shopee_links_raw") or "").strip()
+            num_videos = int(snap["num_videos"])
+            target_duration = int(snap["target_duration"])
+            num_variants = max(1, int(snap["num_variants"]))
+            auto_expand_kw = bool(snap["auto_expand_kw"])
+            require_multi_video = bool(snap["require_multi_video"])
+            api_key = str(snap.get("api_key") or "").strip()
+            cfg_snap = dict(snap.get("cfg") or {})
+            bgm_pool_src = [Path(x) for x in (snap.get("bgms") or []) if x]
+            chosen_bgm = Path(snap["chosen_bgm_path"]) if snap.get("chosen_bgm_path") else None
+            active_logo_bytes = snap.get("active_logo_bytes")
+
+            _LAST_DOWNLOAD_ERRORS.clear()
+            _LAST_REJECTED_CANDIDATES.clear()
+            _LAST_SEARCH_ERRORS.clear()
+
+            has_shopee_links = bool(_sh_extract_links(raw_shopee))
+            if has_shopee_links:
+                _upd(status="running", pct=8, stage="Đang bóc link Shopee Video gốc sạch không watermark...", log=f"Bóc link Shopee Video trực tiếp cho: {product_name}")
+                items, sh_errs = _sh_search_direct(raw_shopee)
+                if sh_errs:
+                    _LAST_DOWNLOAD_ERRORS.extend(sh_errs)
+            else:
+                _upd(status="running", pct=8, stage=f"Đang tìm video sản phẩm cho: {product_name}...", log=f"Tìm tự động trên TikTok/YouTube cho: {product_name}")
+                pool_target = max(num_videos * 2, num_videos + 4)
+                items = _search_tiktok_videos(product_name, max_results=pool_target, auto_expand=auto_expand_kw, shopee_links_raw="")
+
+            if not items:
+                _upd(
+                    status="error", pct=100,
+                    stage="Không tìm/bóc được video nào khớp sản phẩm.",
+                    extra={
+                        "error_msg": "Không bóc được link MP4 từ Shopee hoặc không tìm thấy video phù hợp. Kiểm tra lại link Shopee Video hoặc rút gọn tên sản phẩm.",
+                        "download_errors": list(_LAST_DOWNLOAD_ERRORS),
+                        "search_errors": list(_LAST_SEARCH_ERRORS),
+                        "rejected": list(_LAST_REJECTED_CANDIDATES[:15]),
+                    },
+                )
+                return
+
+            jdata["candidates"] = [
+                {
+                    "title": str(it.get("title") or "(không tiêu đề)"),
+                    "url": str(it.get("url") or ""),
+                    "source": str(it.get("source") or ""),
+                    "pct": int(round(float(it.get("score", 0) or 0) * 100)),
+                    "author": str(it.get("author") or ""),
+                }
+                for it in items[:max(num_videos, 8)]
+            ]
+            _upd(pct=16, stage=f"Đã có {len(items)} nguồn video — bắt đầu tải...", log=f"Tìm/bóc được {len(items)} video nguồn.")
+
+            work_dir = _t8_bg.job_dir(job_id) / "work"
+            work_dir.mkdir(parents=True, exist_ok=True)
+            downloaded: list[Path] = []
+            used_items: list[dict] = []
+            raw_captions: list[str] = []
+
+            target_dl = len(items) if has_shopee_links else num_videos
+            for idx, it in enumerate(items, 1):
+                if len(downloaded) >= target_dl:
+                    break
+                dl_pct = 16 + int(24 * (len(downloaded) / max(1, target_dl)))
+                _upd(
+                    pct=dl_pct,
+                    stage=f"Đang tải video ({len(downloaded)+1}/{target_dl} — nguồn #{idx})...",
+                    log=f"Tải nguồn #{idx}: {str(it.get('title') or '')[:60]}",
+                )
+                dest = work_dir / f"src_{len(downloaded)+1:02d}.mp4"
+                if _download_video(it, dest):
+                    downloaded.append(dest)
+                    used_items.append(it)
+                    if it.get("title"):
+                        raw_captions.append(str(it["title"]))
+                    if it.get("used_watermarked"):
+                        _upd(warn=f"Nguồn #{idx} ({it.get('url')}) không có bản sạch trên CDN nên phải tạm dùng watermarkVideoUrl — AI Vision sẽ cố che/xóa logo.")
+                    else:
+                        used_tag = str(it.get("used_url") or "").split("/")[-1]
+                        _upd(log=f"Đã tải sạch nguồn #{idx}: {used_tag}")
+
+            if used_items:
+                items = used_items
+
+            if not downloaded:
+                _upd(
+                    status="error", pct=100,
+                    stage="Không tải được video nào.",
+                    extra={
+                        "error_msg": "Tất cả nguồn đều tải thất bại (xem chi tiết lỗi bên dưới).",
+                        "download_errors": list(_LAST_DOWNLOAD_ERRORS),
+                        "search_errors": list(_LAST_SEARCH_ERRORS),
+                    },
+                )
+                return
+
+            if num_videos >= 2 and len(downloaded) == 1 and require_multi_video and not has_shopee_links:
+                _upd(
+                    status="error", pct=100,
+                    stage="Mới tải được 1 video — dừng theo tùy chọn bắt buộc >= 2 video.",
+                    extra={
+                        "error_msg": "Chỉ tải được 1 video khớp từ khóa. Hãy rút gọn tên sản phẩm hoặc bỏ tích 'Bắt buộc có ít nhất 2 video khác nhau'.",
+                        "rejected": list(_LAST_REJECTED_CANDIDATES[:15]),
+                    },
+                )
+                return
+
+            downloaded, dropped_static = _t8_filter_static_videos(downloaded)
+            if dropped_static:
+                _upd(log="Đã loại clip ảnh tĩnh: " + ", ".join(dropped_static))
+            if not downloaded:
+                _upd(status="error", pct=100, stage="Tất cả clip đều là ảnh tĩnh.", extra={"error_msg": "Các nguồn tải về đều bị đứng hình/ảnh tĩnh."})
+                return
+
+            _upd(pct=44, stage=f"AI đang chọn cảnh đẹp nhất từ {len(downloaded)} video...", log="Phân tích khung hình bắt highlight 3 giây đầu.")
+            base_cut_plan, cut_note = _plan_ai_highlight_cuts(
+                video_paths=downloaded,
+                product_name=product_name,
+                target_duration=float(target_duration),
+                api_key=api_key,
+                work_dir=work_dir,
+                use_ai_vision=bool(cfg_snap.get("ai_highlight_cut", True)),
+            )
+            _upd(pct=50, log=f"Kế hoạch cắt gốc: {cut_note}")
+
+            ai_wm_boxes_map = {}
+            if cfg_snap.get("clean_wm_corners", True) and api_key:
+                _upd(pct=54, stage="AI Vision đang quét chữ cũ / tên kênh / hashtag trên từng clip...", log="Chạy AI Vision quét overlay.")
+                total_b = 0
+                for _vp in downloaded:
+                    _bxs = _t8_detect_overlay_boxes_ai(_vp, api_key, 720, 1280)
+                    ai_wm_boxes_map[str(_vp)] = _bxs
+                    total_b += len(_bxs)
+                _upd(pct=60, log=f"AI Vision phát hiện {total_b} vùng overlay trên {len(downloaded)} clip.")
+
+            out_root = ROOT_DIR / "outputs" / "product_mashup"
+            out_root.mkdir(parents=True, exist_ok=True)
+            safe_prod_slug = re.sub(r"[^a-zA-Z0-9]+", "_", _strip_accents(product_name)).strip("_")[:32] or "san_pham"
+            bgm_pool = list(bgm_pool_src)
+            random.shuffle(bgm_pool)
+            variant_results = []
+
+            for v_idx in range(num_variants):
+                v_num = v_idx + 1
+                p_base = 60 + int(36 * (v_idx / num_variants))
+                _upd(
+                    pct=p_base,
+                    stage=f"Biến thể {v_num}/{num_variants}: viết kịch bản, lồng giọng AI & dựng video...",
+                    log=f"Bắt đầu xuất Biến thể {v_num}/{num_variants}.",
+                )
+                v_work = work_dir / f"var_{v_num}"
+                v_work.mkdir(parents=True, exist_ok=True)
+                v_cfg = dict(cfg_snap)
+                v_cfg["variant_idx"] = v_idx
+                v_cfg["_ai_wm_boxes_map"] = ai_wm_boxes_map
+                v_cfg["clean_wm_corners"] = bool(cfg_snap.get("clean_wm_corners", True))
+                v_cfg["blur_old_sub"] = bool(cfg_snap.get("blur_old_sub", True))
+                v_cfg["mirror_video"] = True if (v_idx % 2 == 1) else bool(cfg_snap.get("mirror_video", False))
+                v_cfg["speed_pct"] = [8, 12, 10, 9, 11][v_idx % 5]
+
+                script_data = _t8_build_variant_script(
+                    product_name, raw_captions, api_key, "",
+                    target_duration=target_duration, speed_pct=int(v_cfg["speed_pct"]), variant_idx=v_idx,
+                )
+                sub_lines = script_data.get("sub_lines") or [script_data["sub_text"]]
+                voice_wav_path = None
+                sub_cues = []
+                eff_dur = float(target_duration)
+                if v_cfg.get("tts_chk", True):
+                    voice_wav_path, sub_cues, voice_dur, _tts_lbl = _synthesize_tts_with_sub_cues(sub_lines, v_cfg, v_work)
+                    if voice_wav_path and voice_dur > 1.0:
+                        eff_dur = max(float(target_duration), voice_dur + 0.45)
+
+                v_cut_plan = _t8_build_variant_cut_plan(downloaded, base_cut_plan, eff_dur, v_idx)
+                v_bgm = bgm_pool[v_idx % len(bgm_pool)] if bgm_pool else chosen_bgm
+                out_filename = f"{safe_prod_slug}_V{v_num}_{time.strftime('%Y%m%d_%H%M%S')}.mp4"
+                out_mp4 = out_root / out_filename
+
+                ok_build, build_info = _build_mashup_video(
+                    video_paths=downloaded,
+                    out_path=out_mp4,
+                    work_dir=v_work,
+                    target_duration=int(round(eff_dur)),
+                    sub_text=script_data["sub_text"],
+                    cfg=v_cfg,
+                    logo_bytes=active_logo_bytes,
+                    bgm_path=v_bgm,
+                    sub_cues=sub_cues,
+                    voice_wav_path=voice_wav_path,
+                    cut_plan_override=v_cut_plan,
+                )
+                if not ok_build or not out_mp4.exists():
+                    _upd(warn=f"Biến thể {v_num} lỗi FFmpeg: {build_info}")
+                    continue
+
+                _upd(pct=min(96, p_base + int(24 / num_variants)), stage=f"Biến thể {v_num}/{num_variants}: đang đẩy lên Google Drive...", log=f"Xuất xong {out_filename}, bắt đầu đẩy Drive.")
+                drive_res = _upload_mashup_to_gdrive(out_mp4, f"{product_name} V{v_num}", script_data)
+                variant_results.append({
+                    "variant_num": v_num,
+                    "filename": out_filename,
+                    "local_path": str(out_mp4),
+                    "product_name": product_name,
+                    "script_data": script_data,
+                    "items": [
+                        {"url": str(it.get("url") or ""), "title": str(it.get("title") or ""), "used_watermarked": bool(it.get("used_watermarked", False))}
+                        for it in items
+                    ],
+                    "used_bgm": str(build_info or ""),
+                    "drive_res": drive_res if isinstance(drive_res, dict) else {},
+                })
+                _upd(extra={"variants": variant_results})
+
+            if not variant_results:
+                _upd(status="error", pct=100, stage="Không xuất được biến thể video nào.", extra={"error_msg": "FFmpeg không tạo được biến thể nào (xem cảnh báo bên dưới)."})
+                return
+
+            _upd(
+                status="done",
+                pct=100,
+                stage=f"✅ Hoàn thành {len(variant_results)} biến thể Shopee Affiliate sạch!",
+                log=f"Đã hoàn tất {len(variant_results)}/{num_variants} biến thể.",
+                extra={"variants": variant_results, "download_errors": list(_LAST_DOWNLOAD_ERRORS)},
+            )
+    except Exception as exc:
+        _upd(
+            status="error",
+            pct=100,
+            stage=f"Lỗi: {type(exc).__name__}",
+            extra={"error_msg": f"{type(exc).__name__}: {exc}", "traceback": _t8_tb.format_exc()[-1500:]},
+        )
+    finally:
+        _t8_bg.unmark_active(job_id)
+
+def _t8_get_video_bytes(path_str: str, job_id: str) -> bytes | None:
+    p = Path(str(path_str or ""))
+    if not p.exists() or not p.is_file():
+        return None
+    cache = st.session_state.setdefault("p8_bytes_cache", {})
+    if cache.get("_job_id") != job_id:
+        cache = {"_job_id": job_id}
+        st.session_state["p8_bytes_cache"] = cache
+    st_info = p.stat()
+    ck = f"{p}|{st_info.st_size}|{int(st_info.st_mtime)}"
+    if ck not in cache:
+        cache[ck] = p.read_bytes()
+    return cache[ck]
+
+if st.button("🚀 Chạy ngầm: tải Shopee sạch / tìm video, lắp ghép & xuất biến thể", type="primary", use_container_width=True):
     if not product_name.strip():
         st.warning("Hãy nhập tên sản phẩm trước khi chạy.")
         st.stop()
+    new_jid = f"t8_{time.strftime('%Y%m%d_%H%M%S')}_{_t8_uuid.uuid4().hex[:6]}"
+    init_data = {
+        "job_id": new_jid,
+        "status": "queued",
+        "progress": 1,
+        "stage": "Đang khởi tạo tiến trình chạy ngầm trên server...",
+        "product_name": product_name.strip(),
+        "num_videos": int(num_videos),
+        "num_variants": int(num_variants),
+        "created_at": time.strftime("%H:%M %d/%m"),
+        "logs": [],
+        "warnings": [],
+        "candidates": [],
+        "variants": [],
+        "download_errors": [],
+        "search_errors": [],
+        "rejected": [],
+        "error_msg": "",
+    }
+    _t8_bg.write_job(new_jid, init_data, set_latest=True)
+    snap_payload = {
+        "product_name": product_name.strip(),
+        "shopee_links_raw": str(st.session_state.get("tab8_shopee_links_raw", "") or "").strip(),
+        "num_videos": int(num_videos),
+        "target_duration": int(target_duration),
+        "num_variants": int(num_variants),
+        "auto_expand_kw": bool(auto_expand_kw),
+        "require_multi_video": bool(require_multi_video),
+        "api_key": _get_gemini_key(gemini_key_input),
+        "cfg": dict(cfg),
+        "bgms": [str(x) for x in (bgms or [])],
+        "chosen_bgm_path": str(chosen_bgm_path) if chosen_bgm_path else "",
+        "active_logo_bytes": active_logo_bytes,
+    }
+    _t8_bg.mark_active(new_jid)
+    t_bg = _t8_threading.Thread(target=_t8_run_background_job, args=(new_jid, snap_payload), daemon=True)
+    t_bg.start()
+    st.rerun()
 
-    with st.status("Đang tìm đúng video sản phẩm & dựng mashup...", expanded=True) as status:
-        st.write(f"🔍 Đang tìm và xác thực caption thật trên TikTok cho: **{product_name.strip()}**...")
-        pool_target = max(num_videos * 2, num_videos + 4)
-        items = _search_tiktok_videos(product_name.strip(), max_results=pool_target, auto_expand=auto_expand_kw)
+# --- THEO DOI TIEN TRINH CHAY NGAM (THOAT TAB DIEN THOAI QUAY LAI VAN CO KET QUA) ---
+_latest_job = _t8_bg.read_latest_job()
 
-        if not items:
-            status.update(label="Không tìm thấy video TikTok nào khớp đúng sản phẩm này.", state="error")
-            st.error("Thử rút gọn tên sản phẩm về đúng **Loại sản phẩm + Tên hãng** (VD: `Sữa hạt Cari Mum`, `Sữa rửa mặt CeraVe`, `Nồi chiên Lock&Lock`).")
-            if _LAST_REJECTED_CANDIDATES:
-                with st.expander(f"Các video tìm thấy nhưng bị LOẠI vì sai sản phẩm ({len(_LAST_REJECTED_CANDIDATES)})", expanded=True):
-                    for rj in _LAST_REJECTED_CANDIDATES[:12]:
-                        st.code(rj)
-            if _LAST_SEARCH_ERRORS:
-                with st.expander("Chi tiết lỗi kỹ thuật nguồn tìm kiếm", expanded=False):
-                    for err in _LAST_SEARCH_ERRORS:
-                        st.code(err)
-            st.stop()
+if _latest_job and _latest_job.get("status") in ("queued", "running"):
+    _active_jid = str(_latest_job["job_id"])
 
-        st.success(f"Đã tìm & xác thực đúng **{len(items)} video TikTok** của sản phẩm (cần tải đủ **{num_videos}** video để mix):")
-        for idx, it in enumerate(items[:max(num_videos, 6)], 1):
-            st.markdown(f"- **Ứng viên {idx}** [Đúng SP `{int(it.get('score', 0)*100)}%` | `{it.get('source','')}`]: {it.get('title') or '(không tiêu đề)'} — [Link]({it.get('url')})")
-
-        work_dir = Path(tempfile.mkdtemp(prefix="shopee_mashup_"))
-        _LAST_DOWNLOAD_ERRORS.clear()
-        downloaded: list[Path] = []
-        used_items: list[dict[str, Any]] = []
-        raw_captions: list[str] = []
-
-        # Tải lần lượt từ hàng đợi dự phòng cho đến khi đủ đúng số num_videos bạn yêu cầu
-        for idx, it in enumerate(items, 1):
-            if len(downloaded) >= num_videos:
-                break
-            st.write(f"Đang tải video ({len(downloaded)+1}/{num_videos} — thử nguồn #{idx}): {str(it.get('title') or '')[:65]}...")
-            dest = work_dir / f"src_{len(downloaded)+1:02d}.mp4"
-            if _download_video(it, dest):
-                downloaded.append(dest)
-                used_items.append(it)
-                if it.get("title"):
-                    raw_captions.append(str(it["title"]))
-
-        if used_items:
-            items = used_items
-
-        if len(downloaded) < num_videos:
-            if num_videos >= 2 and len(downloaded) == 1 and require_multi_video:
-                status.update(label=f"Mới chỉ tìm & tải được 1/{num_videos} video đúng sản phẩm — đã dừng để không xuất clip chỉ 1 video.", state="error")
-                st.warning("Chỉ có **1 video** khớp đúng từ khóa vừa nhập. Hãy thử rút gọn tên sản phẩm (bỏ bớt chữ mô tả phụ, chỉ giữ **Loại SP + Tên hãng**) hoặc bỏ tích ô **Bắt buộc có ít nhất 2 video khác nhau** nếu bạn vẫn muốn xuất từ 1 video này.")
-                if _LAST_REJECTED_CANDIDATES:
-                    with st.expander(f"Xem các video bị loại ({len(_LAST_REJECTED_CANDIDATES)}) để chỉnh từ khóa", expanded=True):
-                        for rj in _LAST_REJECTED_CANDIDATES[:12]:
-                            st.code(rj)
-                st.stop()
-            elif len(downloaded) > 0:
-                st.warning(f"Trên TikTok hiện chỉ tìm & tải được **{len(downloaded)}/{num_videos} video** khớp chính xác sản phẩm này — hệ thống sẽ cắt ghép đan xen nhiều góc máy từ {len(downloaded)} video này.")
-
-        if not downloaded:
-            status.update(label="Không tải được video nào (xem chi tiết lỗi bên dưới).", state="error")
-            if _LAST_DOWNLOAD_ERRORS:
-                with st.expander("Chi tiết lỗi tải video", expanded=True):
-                    for e in _LAST_DOWNLOAD_ERRORS:
-                        st.code(e)
-            st.stop()
-
-        # Loc bo 100% clip anh tinh / slideshow truoc khi dung
-        downloaded, dropped_static = _t8_filter_static_videos(downloaded)
-        if dropped_static:
-            st.info('\u0110\u00e3 t\u1ef1 \u0111\u1ed9ng lo\u1ea1i clip \u1ea3nh t\u0129nh / \u0111\u1ee9ng h\u00ecnh: ' + ', '.join(dropped_static))
-
-        api_key = _get_gemini_key(gemini_key_input)
-        st.write(f'\u0110ang ph\u00e2n t\u00edch khung h\u00ecnh {len(downloaded)} video \u0111\u1ec3 b\u1eaft c\u1ea3nh h\u1ea5p d\u1eabn nh\u1ea5t l\u00ean 3 gi\u00e2y \u0111\u1ea7u...')
-        base_cut_plan, cut_note = _plan_ai_highlight_cuts(
-            video_paths=downloaded,
-            product_name=product_name.strip(),
-            target_duration=float(target_duration),
-            api_key=api_key,
-            work_dir=work_dir,
-            use_ai_vision=bool(cfg.get('ai_highlight_cut', True)),
-        )
-        st.caption(f'K\u1ebf ho\u1ea1ch c\u1eaft g\u1ed1c: {cut_note}')
-
-        out_root = ROOT_DIR / 'outputs' / 'product_mashup'
-        out_root.mkdir(parents=True, exist_ok=True)
-        safe_prod_slug = re.sub(r'[^a-zA-Z0-9]+', '_', _strip_accents(product_name)).strip('_')[:32] or 'san_pham'
-        bgm_pool = list(bgms) if bgms else []
-        random.shuffle(bgm_pool)
-        variant_results = []
-        n_vars = max(1, int(num_variants))
-
-        ai_wm_boxes_map = {}
-        if cfg.get('clean_wm_corners', True) and api_key:
-            st.write('AI Vision \u0111ang qu\u00e9t t\u1ecda \u0111\u1ed9 hashtag, t\u00ean k\u00eanh & ch\u1eef c\u0169 tr\u00ean t\u1eebng clip ngu\u1ed3n \u0111\u1ec3 x\u00f3a s\u1ea1ch...')
-            _total_b = 0
-            for _vp in downloaded:
-                _bxs = _t8_detect_overlay_boxes_ai(_vp, api_key, 720, 1280)
-                ai_wm_boxes_map[str(_vp)] = _bxs
-                _total_b += len(_bxs)
-            st.caption(f'AI Vision \u0111\u00e3 ph\u00e1t hi\u1ec7n & x\u00f3a **{_total_b} v\u00f9ng** hashtag/logo/ch\u1eef c\u0169 tr\u00ean {len(downloaded)} clip (kh\u00f4ng che m\u00f9 c\u1ed1 \u0111\u1ecbnh).')
-
-        for v_idx in range(n_vars):
-            v_num = v_idx + 1
-            v_work = work_dir / f'var_{v_num}'
-            v_work.mkdir(parents=True, exist_ok=True)
-            v_cfg = dict(cfg)
-            v_cfg['variant_idx'] = v_idx
-            v_cfg['_ai_wm_boxes_map'] = ai_wm_boxes_map
-            v_cfg['clean_wm_corners'] = bool(cfg.get('clean_wm_corners', True))
-            v_cfg['blur_old_sub'] = bool(cfg.get('blur_old_sub', True))
-            v_cfg['mirror_video'] = True if (v_idx % 2 == 1) else bool(cfg.get('mirror_video', False))
-            v_cfg['speed_pct'] = [8, 12, 10, 9, 11][v_idx % 5]
-
-            st.write(f'**Bi\u1ebfn th\u1ec3 {v_num}/{n_vars}**: Vi\u1ebft k\u1ecbch b\u1ea3n s\u1ea1ch Shopee + t\u1ea1o gi\u1ecdng \u0111\u1ecdc AI & c\u1eaft gh\u00e9p kh\u00e1c bi\u1ec7t (<50% tr\u00f9ng)...')
-            script_data = _t8_build_variant_script(
-                product_name.strip(), raw_captions, api_key, '',
-                target_duration=target_duration, speed_pct=int(v_cfg['speed_pct']), variant_idx=v_idx,
+    @st.fragment(run_every=2.0)
+    def _t8_live_job_monitor() -> None:
+        jb = _t8_bg.read_job(_active_jid)
+        if not jb:
+            return
+        st_val = jb.get("status", "running")
+        if st_val in ("done", "error"):
+            st.rerun()
+        with st.container(border=True):
+            hc1, hc2 = st.columns([3.2, 1.0])
+            hc1.markdown(
+                f"### ⚙️ Đang chạy ngầm: **{jb.get('product_name', '')}** (`{jb.get('created_at', '')}`)\n"
+                "Bạn có thể **thoát sang Facebook / tắt màn hình điện thoại** — tiến trình vẫn chạy trên server và sẽ hiện kết quả ngay khi quay lại."
             )
-            sub_lines = script_data.get('sub_lines') or [script_data['sub_text']]
-            voice_wav_path = None
-            sub_cues = []
-            eff_dur = float(target_duration)
-            if v_cfg.get('tts_chk', True):
-                voice_wav_path, sub_cues, voice_dur, tts_lbl = _synthesize_tts_with_sub_cues(sub_lines, v_cfg, v_work)
-                if voice_wav_path and voice_dur > 1.0:
-                    eff_dur = max(float(target_duration), voice_dur + 0.45)
+            if hc2.button("🔄 Làm mới", key=f"t8_ref_{_active_jid}", use_container_width=True):
+                st.rerun(scope="fragment")
+            pct = max(1, min(99, int(jb.get("progress") or 1)))
+            st.progress(pct / 100.0, text=f"{pct}% — {jb.get('stage') or 'Đang xử lý...'}")
+            cands = jb.get("candidates") or []
+            if cands:
+                with st.expander(f"Nguồn video đã xác thực ({len(cands)})", expanded=False):
+                    for idx_c, c_it in enumerate(cands, 1):
+                        st.markdown(f"- **#{idx_c}** [`{c_it.get('pct', 0)}%` | `{c_it.get('source', '')}`]: {c_it.get('title', '')} — [Link]({c_it.get('url', '')})")
+            logs = jb.get("logs") or []
+            if logs:
+                with st.expander("Nhật ký xử lý trực tiếp", expanded=False):
+                    st.code("\n".join(logs[-20:]))
 
-            v_cut_plan = _t8_build_variant_cut_plan(downloaded, base_cut_plan, eff_dur, v_idx)
-            v_bgm = bgm_pool[v_idx % len(bgm_pool)] if bgm_pool else chosen_bgm_path
-            out_filename = f'{safe_prod_slug}_V{v_num}_{time.strftime("%Y%m%d_%H%M%S")}.mp4'
-            out_mp4 = out_root / out_filename
+    _t8_live_job_monitor()
 
-            ok_build, build_info = _build_mashup_video(
-                video_paths=downloaded,
-                out_path=out_mp4,
-                work_dir=v_work,
-                target_duration=int(round(eff_dur)),
-                sub_text=script_data['sub_text'],
-                cfg=v_cfg,
-                logo_bytes=active_logo_bytes,
-                bgm_path=v_bgm,
-                sub_cues=sub_cues,
-                voice_wav_path=voice_wav_path,
-                cut_plan_override=v_cut_plan,
-            )
-            if not ok_build or not out_mp4.exists():
-                st.warning(f'Bi\u1ebfn th\u1ec3 {v_num} b\u1ecb l\u1ed7i FFmpeg: {build_info}')
-                continue
+elif _latest_job and _latest_job.get("status") == "error":
+    _err_jid = str(_latest_job["job_id"])
+    with st.container(border=True):
+        st.error(f"❌ Job **{_latest_job.get('product_name', '')}** (`{_latest_job.get('created_at', '')}`): {_latest_job.get('error_msg') or _latest_job.get('stage')}")
+        if _latest_job.get("rejected"):
+            with st.expander(f"Các video bị loại ({len(_latest_job['rejected'])})", expanded=False):
+                for rj in _latest_job["rejected"]:
+                    st.code(rj)
+        if _latest_job.get("download_errors"):
+            with st.expander("Chi tiết lỗi tải video", expanded=True):
+                for e_dl in _latest_job["download_errors"]:
+                    st.code(e_dl)
+        if _latest_job.get("search_errors"):
+            with st.expander("Chi tiết lỗi tìm kiếm", expanded=False):
+                for e_s in _latest_job["search_errors"]:
+                    st.code(e_s)
+        if _latest_job.get("traceback"):
+            with st.expander("Traceback kỹ thuật", expanded=False):
+                st.code(_latest_job["traceback"])
+        if st.button("🗑️ Xóa thông báo lỗi này", key=f"t8_clr_err_{_err_jid}"):
+            _t8_bg.clear_latest_job()
+            st.rerun()
 
-            mp4_bytes = out_mp4.read_bytes()
-            drive_res = _upload_mashup_to_gdrive(out_mp4, f'{product_name.strip()} V{v_num}', script_data)
-            variant_results.append({
-                'variant_num': v_num,
-                'mp4_bytes': mp4_bytes,
-                'filename': out_filename,
-                'local_path': str(out_mp4),
-                'product_name': product_name.strip(),
-                'script_data': script_data,
-                'items': items,
-                'used_bgm': build_info,
-                'drive_res': drive_res,
-            })
+elif _latest_job and _latest_job.get("status") == "done":
+    _done_jid = str(_latest_job["job_id"])
+    _vlist = _latest_job.get("variants") or []
+    _top_c1, _top_c2 = st.columns([3.4, 1.0])
+    _top_c1.success(f"✅ Hoàn thành **{len(_vlist)} biến thể** cho **{_latest_job.get('product_name', '')}** (`{_latest_job.get('created_at', '')}`)")
+    if _top_c2.button("🗑️ Xóa kết quả cũ", key=f"t8_clr_ok_{_done_jid}", use_container_width=True):
+        _t8_bg.clear_latest_job()
+        st.session_state.pop("p8_bytes_cache", None)
+        st.rerun()
 
-        if not variant_results:
-            status.update(label='Kh\u00f4ng xu\u1ea5t \u0111\u01b0\u1ee3c bi\u1ebfn th\u1ec3 video n\u00e0o.', state='error')
-            st.stop()
+    for _wn in (_latest_job.get("warnings") or []):
+        st.warning(_wn)
 
-        st.session_state['p8_last_variants'] = variant_results
-        st.session_state['p8_last_result'] = variant_results[0]
-        status.update(label=f'\u2705 Ho\u00e0n th\u00e0nh {len(variant_results)} bi\u1ebfn th\u1ec3 Shopee Affiliate s\u1ea1ch & kh\u00e1c bi\u1ec7t!', state='complete')
+    if _vlist:
+        _vtabs = st.tabs([f"Biến thể {v['variant_num']}" for v in _vlist]) if len(_vlist) > 1 else [st.container()]
+        for _vt, _vr in zip(_vtabs, _vlist):
+            with _vt:
+                _vdr = _vr.get("drive_res") or {}
+                if _vdr.get("ok"):
+                    _fn = _vdr.get("folder_name") or "Google Drive"
+                    _fu = _vdr.get("folder_url") or ""
+                    _vu = _vdr.get("view_url") or _vdr.get("video_url") or ""
+                    _lps = []
+                    if _fu:
+                        _lps.append(f"[📂 Mở thư mục Drive]({_fu})")
+                    if _vu:
+                        _lps.append(f"[🎬 Xem video trên Drive]({_vu})")
+                    st.success(f"☁️ Đã đẩy lên Google Drive (**{_fn}**) — " + (" | ".join(_lps) if _lps else "Thành công!"))
+                elif _vdr.get("error"):
+                    _eg = str(_vdr.get("error") or "")
+                    if "invalid_grant" in _eg.lower():
+                        st.warning("Token Google Drive đã hết hạn (invalid_grant). Video vẫn tải trực tiếp bình thường bên dưới.")
+                    else:
+                        st.warning(f"Chưa đẩy được lên Google Drive: {_eg}")
 
-if len(st.session_state.get('p8_last_variants') or []) > 1:
-    _vlist = st.session_state['p8_last_variants']
-    st.subheader(f'K\u1ebft qu\u1ea3 {len(_vlist)} bi\u1ebfn th\u1ec3 kh\u00e1c bi\u1ec7t (<50% tr\u00f9ng l\u1eb7p)')
-    _vtabs = st.tabs([f'Bi\u1ebfn th\u1ec3 {v["variant_num"]}' for v in _vlist])
-    for _vt, _vr in zip(_vtabs, _vlist):
-        with _vt:
-            _vc1, _vc2 = st.columns([1.0, 1.4])
-            with _vc1:
-                st.video(_vr['mp4_bytes'])
-                st.download_button(
-                    f'T\u1ea3i Bi\u1ebfn th\u1ec3 {_vr["variant_num"]} (.mp4)',
-                    data=_vr['mp4_bytes'], file_name=_vr['filename'], mime='video/mp4',
-                    key=f'p8_dl_var_{_vr["variant_num"]}_{_vr["filename"]}',
-                )
-            with _vc2:
-                _vsd = _vr['script_data']
-                st.markdown(f'**Ti\u00eau \u0111\u1ec1:** {_vsd.get("shopee_title", "")}')
-                st.text_area('Caption Shopee s\u1ea1ch', value=_vsd.get('shopee_caption', ''), height=90, key=f'p8_cap_var_{_vr["variant_num"]}')
-                _vdr = _vr.get('drive_res') or {}
-                if _vdr.get('folder_url') or _vdr.get('video_url'):
-                    st.success(f'\u0110\u00e3 l\u01b0u Google Drive: {_vdr.get("folder_url") or _vdr.get("video_url")}')
+                st.caption(f"💾 File: `{_vr.get('local_path')}` | 🎵 Nhạc nền: `{_vr.get('used_bgm') or 'Mặc định'}`")
+                _vbytes = _t8_get_video_bytes(_vr.get("local_path", ""), _done_jid)
+                _vc1, _vc2 = st.columns([1.0, 1.3])
+                with _vc1:
+                    if _vbytes:
+                        st.video(_vbytes)
+                        st.download_button(
+                            f"⬇️ Tải Biến thể {_vr['variant_num']} (.mp4)",
+                            data=_vbytes,
+                            file_name=_vr["filename"],
+                            mime="video/mp4",
+                            key=f"p8_dl_{_done_jid}_{_vr['variant_num']}",
+                            use_container_width=True,
+                        )
+                    else:
+                        st.warning("File video không còn trên ổ đĩa tạm của server (hãy mở link Google Drive ở trên để tải).")
+                with _vc2:
+                    _vsd = _vr.get("script_data") or {}
+                    st.text_input("Tiêu đề Shopee", value=str(_vsd.get("shopee_title") or ""), key=f"p8_ti_{_done_jid}_{_vr['variant_num']}")
+                    st.text_area("Mô tả / Caption Shopee (sạch)", value=str(_vsd.get("shopee_caption") or ""), height=100, key=f"p8_ca_{_done_jid}_{_vr['variant_num']}")
+                    st.text_area("Phụ đề đã chèn", value=str(_vsd.get("sub_text") or ""), height=80, key=f"p8_su_{_done_jid}_{_vr['variant_num']}")
 
-# Hiển thị kết quả từ session_state (giữ nguyên trình phát & link Drive kể cả khi bấm nút Tải về)
-last_res = st.session_state.get("p8_last_result")
-if last_res:
-    d_res = last_res.get("drive_res") or {}
-    if d_res.get("ok"):
-        f_name = d_res.get("folder_name") or "Google Drive"
-        f_url = d_res.get("folder_url") or ""
-        v_url = d_res.get("view_url") or ""
-        link_parts = []
-        if f_url:
-            link_parts.append(f"[📂 Mở thư mục Google Drive]({f_url})")
-        if v_url:
-            link_parts.append(f"[🎬 Xem video trên Drive]({v_url})")
-        st.success(f"☁️ Đã đẩy lên Google Drive (**{f_name}**) — " + (" | ".join(link_parts) if link_parts else "Thành công!"))
-    elif d_res.get("error"):
-        err_gd = str(d_res.get("error") or "")
-        if "invalid_grant" in err_gd.lower():
-            st.warning("Token Google Drive đã hết hạn hoặc bị thu hồi (invalid_grant). Video vẫn đã xuất & tải về bình thường bên dưới - bạn chỉ cần cập nhật lại refresh_token Google Drive mới trong Admin Cấu Hình / Streamlit Secrets và chuyển OAuth App sang In Production.")
-        else:
-            st.warning(f"Chưa đẩy được lên Google Drive: {err_gd}")
-
-    st.caption(f"💾 File lưu trên server: `{last_res.get('local_path')}` | 🎵 Nhạc nền đã ghép: `{last_res.get('used_bgm') or 'Mặc định'}`")
-
-    res_c1, res_c2 = st.columns([1, 1.3])
-    with res_c1:
-        # Truyền trực tiếp bytes để không bị hook st.video(path) đổi tên file hoặc gây FileNotFoundError
-        st.video(last_res["mp4_bytes"])
-        st.download_button(
-            "⬇️ Tải video MP4 về máy",
-            data=last_res["mp4_bytes"],
-            file_name=last_res["filename"],
-            mime="video/mp4",
-            use_container_width=True,
-        )
-    with res_c2:
-        sd = last_res["script_data"]
-        st.subheader("Thông tin đăng Shopee Video (đã làm sạch)")
-        st.text_input("Tiêu đề Shopee", value=sd["shopee_title"], key="p8_res_title")
-        st.text_area("Mô tả / Caption Shopee", value=sd["shopee_caption"], height=100, key="p8_res_caption")
-        st.text_area("Phụ đề đã chèn vào video", value=sd["sub_text"], height=80, key="p8_res_sub")
+        # CSV tong hop tat ca bien the
         csv_buf = io.StringIO()
         w_csv = csv.writer(csv_buf)
-        w_csv.writerow(["product_name", "shopee_title", "shopee_caption", "sub_text", "source_urls", "gdrive_folder_url"])
-        w_csv.writerow([
-            last_res["product_name"],
-            sd["shopee_title"],
-            sd["shopee_caption"],
-            sd["sub_text"],
-            " | ".join(it["url"] for it in last_res["items"]),
-            d_res.get("folder_url", ""),
-        ])
+        w_csv.writerow(["variant", "product_name", "shopee_title", "shopee_caption", "sub_text", "source_urls", "gdrive_folder_url"])
+        for _vr in _vlist:
+            _vsd = _vr.get("script_data") or {}
+            w_csv.writerow([
+                _vr.get("variant_num"),
+                _vr.get("product_name", ""),
+                _vsd.get("shopee_title", ""),
+                _vsd.get("shopee_caption", ""),
+                _vsd.get("sub_text", ""),
+                " | ".join(it.get("url", "") for it in (_vr.get("items") or [])),
+                (_vr.get("drive_res") or {}).get("folder_url", ""),
+            ])
         st.download_button(
-            "📄 Tải file CSV nội dung đăng",
+            "📄 Tải file CSV nội dung đăng (tất cả biến thể)",
             data=csv_buf.getvalue().encode("utf-8-sig"),
-            file_name="shopee_mashup_metadata.csv",
+            file_name=f"shopee_mashup_{_done_jid}.csv",
             mime="text/csv",
+            key=f"p8_csv_{_done_jid}",
         )
