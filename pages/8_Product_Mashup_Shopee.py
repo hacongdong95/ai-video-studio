@@ -3726,9 +3726,8 @@ with st.expander("🎨 Cấu hình Watermark, Logo góc dưới phải, Sub chu�
                         pass
                     st.session_state["p8_preset_toast"] = f"✅ Đã lưu Preset **{target_name}** ({msg_s})"
                     st.session_state["p8_selected_preset"] = target_name
-                    for _k in list(st.session_state.keys()):
-                        if "preset" in str(_k).lower() and str(_k).endswith("_select"):
-                            st.session_state[_k] = target_name
+                    # Tranh ghi de truc tiep session_state cua widget da render (gay StreamlitWidgetAlreadyInstantiatedError)
+                    st.session_state["p8_pending_preset_select"] = target_name
                     st.rerun()
                 else:
                     st.error(msg_s)
