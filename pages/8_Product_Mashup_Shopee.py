@@ -420,11 +420,7 @@ def _build_keyword_plan(query: str) -> dict[str, Any]:
 
 
 def _score_product_match(plan: dict[str, Any], real_text: str, author: str = "") -> tuple[float, str]:
-    """
-    Lọc CHÍNH XÁC 100% theo sản phẩm trên CAPTION/TIÊU ĐỀ THẬT (tuyệt đối không chấm trên từ khóa truy vấn).
-    - Có tên hãng/model (VD: 'cari mum' / 'carimum'): bắt buộc khớp đúng tên hãng trong caption hoặc kênh.
-    - Tuyệt đối không nhận video khác hãng (máy làm sữa hạt, sữa hạt kê...).
-    """
+    """Lọc CHÍNH XÁC 100% theo sản phẩm trên CAPTION/TIÊU ĐỀ THẬT (không chấm trên từ khóa truy vấn)."""
     if not (real_text or "").strip():
         return 0.0, ""
 
@@ -450,7 +446,6 @@ def _score_product_match(plan: dict[str, Any], real_text: str, author: str = "")
         matched_brand = sum(1 for t in brand_tokens if (t in hay_words or (len(t) >= 4 and t in hay_compact)))
         all_brand_hit = (matched_brand == len(brand_tokens))
         long_brand_hit = len(brand_tokens) >= 3 and matched_brand >= len(brand_tokens) - 1
-
         if brand_exact_hit or all_brand_hit or long_brand_hit:
             return round(min(1.0, 0.75 + 0.25 * ratio_core), 3), "exact"
         return 0.0, ""
@@ -552,7 +547,6 @@ def _http_get_chrome(url: str, params: dict[str, Any] | None = None, timeout: in
 
 
 def _extract_videos_from_tiktok_html(html_text: str) -> list[dict[str, str]]:
-    """Chỉ bóc video CÓ CAPTION THẬT từ JSON nhúng của TikTok (bỏ qua link mù không caption)."""
     found: list[dict[str, str]] = []
     seen: set[str] = set()
     if not html_text:
@@ -589,8 +583,7 @@ def _extract_videos_from_tiktok_html(html_text: str) -> list[dict[str, str]]:
         m = re.search(rf'<script[^>]*id="{script_id}"[^>]*>(.*?)</script>', html_text, re.S)
         if m:
             try:
-                jd = json.loads(m.group(1))
-                _walk(jd)
+                _walk(json.loads(m.group(1)))
             except Exception:
                 pass
     return found
@@ -636,10 +629,7 @@ def _fetch_tiktok_meta_ytdlp(url: str) -> tuple[str, str]:
 
 
 def _search_tiktok_videos(query: str, max_results: int = 5, auto_expand: bool = True) -> list[dict[str, Any]]:
-    """
-    Tìm CHÍNH XÁC video TikTok của sản phẩm (chấm điểm 100% trên CAPTION THẬT):
-    TikWM (POST/GET) -> Yahoo VN -> DDGS -> Bing (li.b_algo + Base64) -> TikTok /discover & /tag -> Playwright.
-    """
+    """Tìm CHÍNH XÁC video TikTok của sản phẩm (chấm điểm 100% trên CAPTION THẬT)."""
     _LAST_SEARCH_ERRORS.clear()
     _LAST_REJECTED_CANDIDATES.clear()
 
@@ -875,7 +865,6 @@ def _search_tiktok_videos(query: str, max_results: int = 5, auto_expand: bool = 
                     author = yd_author
                     item["author"] = yd_author
 
-            # CHỈ chấm điểm trên caption thật (hoặc snippet thật từ công cụ tìm kiếm nếu không lấy được oEmbed)
             text_to_check = real_cap if real_cap else item.get("search_snippet", "")
             score, tier = _score_product_match(plan, real_text=text_to_check, author=author)
             if score > 0.0 and tier == "exact":
@@ -892,7 +881,6 @@ def _search_tiktok_videos(query: str, max_results: int = 5, auto_expand: bool = 
         exact_list.sort(key=lambda x: (x["score"], 1 if x.get("direct_mp4") else 0), reverse=True)
         return exact_list
 
-    # Chạy tìm sâu trên các biến thể tên sản phẩm/hãng chính xác
     _run_tikwm(plan["primary_queries"][:5])
     if len(candidates) < max_results * 3:
         _run_yahoo(plan["primary_queries"][:4])
@@ -906,7 +894,6 @@ def _search_tiktok_videos(query: str, max_results: int = 5, auto_expand: bool = 
     if len(exact_found) >= max_results:
         return exact_found[:max_results]
 
-    # Dự phòng Playwright (chỉ lấy kết quả thật từ Bing/TikTok JSON có caption)
     try:
         from playwright.sync_api import sync_playwright
         launch_kwargs: dict[str, Any] = {
