@@ -137,6 +137,9 @@ def _search_tiktok_videos(query: str, max_results: int = 5) -> list[dict[str, st
     search_url = f"https://www.tiktok.com/search/video?q={urllib.parse.quote(q_clean)}"
     try:
         from playwright.sync_api import sync_playwright
+        # Tự động tải Chromium nếu chạy trên môi trường Cloud chưa có trình duyệt
+        if not Path("/home/appuser/.cache/ms-playwright").exists() and os.name != "nt":
+            subprocess.run([sys.executable, "-m", "playwright", "install", "chromium"], capture_output=True, timeout=180)
         with sync_playwright() as p:
             browser = p.chromium.launch(headless=True)
             context = browser.new_context(
