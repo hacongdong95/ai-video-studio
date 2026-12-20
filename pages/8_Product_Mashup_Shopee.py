@@ -3046,10 +3046,125 @@ def _download_video(item: dict, out_path: Path) -> bool:
     return _ms_orig_download(item, out_path)
 # === TAB8_TIKWM_MULTI_SEARCH_END ===
 
+
+# === TAB8_SHOPEE_DIRECT_START ===
+import re as _sh_re
+import requests as _sh_req
+
+_SH_HDR_PC = {
+    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+    'Accept-Language': 'vi-VN,vi;q=0.9,en;q=0.8',
+}
+
+def _sh_extract_links(raw_text: str) -> list[str]:
+    if not raw_text:
+        return []
+    urls = _sh_re.findall(r'https?://[^\s"\'<>]+', str(raw_text))
+    out, seen = [], set()
+    for u in urls:
+        u = u.strip().rstrip('.,);]')
+        low = u.lower()
+        if any(d in low for d in ('shp.ee', 'shopee.', 'susercontent.com')) and u not in seen:
+            seen.add(u)
+            out.append(u)
+    return out
+
+def _sh_resolve_clean_mp4(url: str) -> tuple[str, str]:
+    u = str(url or '').strip()
+    if not u:
+        return '', ''
+    if '.mp4' in u.lower() and 'susercontent.com' in u.lower():
+        return u, 'Shopee Video'
+    try:
+        r = _sh_req.get(u, headers=_SH_HDR_PC, allow_redirects=True, timeout=18)
+        txt = (r.text or '').replace('\\u002F', '/').replace('\\/', '/')
+        mp4s = _sh_re.findall(r'https?://[^\s"\'<>\\]+\.mp4[^\s"\'<>\\]*', txt)
+        # Uu tien link vod.susercontent.com
+        mp4s.sort(key=lambda x: (0 if 'susercontent.com' in x.lower() else 1, len(x)))
+        m_title = _sh_re.search(r'<meta[^>]+property=["\']og:title["\'][^>]+content=["\']([^"\']+)', txt, flags=_sh_re.I)
+        title = m_title.group(1).strip() if m_title else 'Shopee Video sạch'
+        if mp4s:
+            return mp4s[0], title
+    except Exception:
+        pass
+    return '', ''
+
+_sh_prev_search = _search_tiktok_videos
+def _search_tiktok_videos(query: str, max_results: int = 8, auto_expand: bool = True) -> list[dict]:
+    raw_box = ''
+    try:
+        raw_box = str(st.session_state.get('tab8_shopee_links_raw', '') or '').strip()
+    except Exception:
+        raw_box = ''
+    sh_links = _sh_extract_links(raw_box) or _sh_extract_links(query)
+    if sh_links:
+        items = []
+        for idx, lk in enumerate(sh_links, 1):
+            mp4_u, title = _sh_resolve_clean_mp4(lk)
+            if mp4_u:
+                items.append({
+                    'url': lk,
+                    'play': mp4_u,
+                    'title': title or f'Shopee Video #{idx}',
+                    'source': 'shopee_clean',
+                    'match_score': 100,
+                    'match_pct': 100,
+                    'relevance_pct': 100,
+                    '_score': 10,
+                })
+            else:
+                try:
+                    _LAST_DOWNLOAD_ERRORS.append(f'{lk}: Không bóc được link MP4 từ Shopee Video này')
+                except Exception:
+                    pass
+        if items:
+            return items
+    return _sh_prev_search(query, max_results=max_results, auto_expand=auto_expand)
+
+_sh_prev_download = _download_video
+def _download_video(item: dict, out_path: Path) -> bool:
+    vu = str((item or {}).get('url') or '').strip()
+    play_u = str((item or {}).get('play') or '').strip()
+    is_shopee = any(d in (vu + ' ' + play_u).lower() for d in ('shp.ee', 'shopee.', 'susercontent.com'))
+    if is_shopee:
+        dl_u = play_u if ('.mp4' in play_u.lower()) else _sh_resolve_clean_mp4(vu)[0]
+        if dl_u:
+            try:
+                r = _sh_req.get(dl_u, headers=_SH_HDR_PC, timeout=40, stream=True)
+                if r.status_code == 200:
+                    out_path.parent.mkdir(parents=True, exist_ok=True)
+                    with open(out_path, 'wb') as f:
+                        for chunk in r.iter_content(chunk_size=131072):
+                            if chunk:
+                                f.write(chunk)
+                    if out_path.exists() and out_path.stat().st_size > 50_000:
+                        if b'ftyp' in out_path.read_bytes()[:64]:
+                            return True
+                    out_path.unlink(missing_ok=True)
+            except Exception as ex:
+                try:
+                    _LAST_DOWNLOAD_ERRORS.append(f'{vu}: Lỗi tải MP4 Shopee ({ex})')
+                except Exception:
+                    pass
+                out_path.unlink(missing_ok=True)
+        return False
+    return _sh_prev_download(item, out_path)
+# === TAB8_SHOPEE_DIRECT_END ===
+
 # ========================== GIAO DIỆN STREAMLIT ==========================
 
 st.title("🔥 Auto Product Mashup — Shopee Affiliate Sạch")
 st.caption("Chỉ cần nhập tên sản phẩm → Tự tìm đúng video TikTok của sản phẩm (lọc bằng caption thật) → Ghép 9:16 + Sub chuẩn TikTok + Logo góc dưới phải + Watermark chạy + Nhạc nền.")
+
+
+# === TAB8_SHOPEE_UI_START ===
+st.text_area(
+    '🛒 Dán link Shopee Video gốc (tự tải sạch không logo — khuyên dùng, mỗi dòng 1 link vn.shp.ee/... hoặc để trống để tự tìm)',
+    key='tab8_shopee_links_raw',
+    height=95,
+    placeholder='https://vn.shp.ee/axoptgts?...\nhttps://vn.shp.ee/... (dán 2-4 link video đẹp của sản phẩm để mix 3 biến thể chuẩn 100%)',
+)
+# === TAB8_SHOPEE_UI_END ===
 
 all_presets, default_preset_name = _load_all_presets()
 preset_names = list(all_presets.keys())
