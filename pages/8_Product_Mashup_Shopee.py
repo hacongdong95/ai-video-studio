@@ -4,6 +4,7 @@ import csv
 import io
 import json
 import os
+import sys
 import random
 import re
 import subprocess
@@ -64,8 +65,8 @@ def _load_shared_watermark_preset() -> dict[str, Any]:
                         if k in src and src[k] not in (None, ""):
                             defaults[d_key] = src[k]
                             break
-        except Exception:
-            pass
+        except Exception as _e:
+            _LAST_SEARCH_ERRORS.append(f"tikwm ({q}): {_e}")
     # Ép mặc định tên thương hiệu theo quy mẫu tool
     if not str(defaults.get("watermark_text", "")).strip():
         defaults["watermark_text"] = "GiaDinhSuDo"
@@ -122,7 +123,12 @@ def _list_bgms() -> list[Path]:
     return sorted([p for p in BGM_DIR.glob("*.mp3") if p.stat().st_size > 10_000])
 
 
+_LAST_SEARCH_ERRORS: list[str] = []
+
+
 def _search_tiktok_videos(query: str, max_results: int = 5) -> list[dict[str, str]]:
+    """Tìm video TikTok theo nhiều biến thể từ khóa (gốc, bỏ dấu, rút gọn) qua tikwm + fallback yt-dlp."""
+    _LAST_SEARCH_ERRORS.clear()
     """Tìm video TikTok theo nhiều biến thể từ khóa (gốc, bỏ dấu, rút gọn) qua tikwm + fallback yt-dlp."""
     q_clean = query.strip()
     words = q_clean.split()
@@ -145,7 +151,7 @@ def _search_tiktok_videos(query: str, max_results: int = 5) -> list[dict[str, st
             r = requests.get(
                 "https://www.tikwm.com/api/feed/search",
                 params={"keywords": q, "count": max_results + 6, "cursor": 0},
-                headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"},
+                headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36", "Referer": "https://www.tikwm.com/", "Accept": "application/json"},
                 timeout=20,
             )
             if r.status_code == 200:
@@ -167,8 +173,8 @@ def _search_tiktok_videos(query: str, max_results: int = 5) -> list[dict[str, st
                     })
                     if len(found) >= max_results:
                         break
-        except Exception:
-            pass
+        except Exception as _e:
+            _LAST_SEARCH_ERRORS.append(f"tikwm ({q}): {_e}")
 
     if found:
         return found[:max_results]
@@ -203,8 +209,8 @@ def _search_tiktok_videos(query: str, max_results: int = 5) -> list[dict[str, st
                     continue
             if found:
                 break
-        except Exception:
-            pass
+        except Exception as _e:
+            _LAST_SEARCH_ERRORS.append(f"tikwm ({q}): {_e}")
     return found[:max_results]
 
 
@@ -222,10 +228,10 @@ def _download_video(item: dict[str, str], out_path: Path) -> bool:
                                 f.write(chunk)
                     if out_path.exists() and out_path.stat().st_size > 50_000:
                         return True
-        except Exception:
-            pass
+        except Exception as _e:
+            _LAST_SEARCH_ERRORS.append(f"tikwm ({q}): {_e}")
     try:
-        cmd = ["yt-dlp", "-f", "mp4/best", "-o", str(out_path), "--no-warnings", url]
+        cmd = [sys.executable, "-m", "yt_dlp", "-f", "mp4/best", "-o", str(out_path), "--no-warnings", url]
         subprocess.run(cmd, capture_output=True, timeout=60)
         return out_path.exists() and out_path.stat().st_size > 50_000
     except Exception:
@@ -478,7 +484,11 @@ if st.button("🚀 Tìm video, lắp ghép & xuất video Shopee sạch", type="
         items = _search_tiktok_videos(product_query.strip(), max_results=num_videos)
         if not items:
             status.update(label="Không tìm thấy video phù hợp trên TikTok.", state="error")
-            st.error("Thử rút gọn tên sản phẩm (bỏ từ phụ) hoặc chạy lại sau vài giây.")
+            st.error("Thử rút gọn tên sản phẩm (bỏ từ phụ) hoặc dán trực tiếp 3–5 link TikTok vào ô dự phòng bên trên.")
+            if _LAST_SEARCH_ERRORS:
+                with st.expander("Chi tiết lỗi kỹ thuật (để kiểm tra)"):
+                    for _err in _LAST_SEARCH_ERRORS:
+                        st.code(_err)
             st.stop()
 
         downloaded: list[Path] = []
