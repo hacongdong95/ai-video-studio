@@ -2151,7 +2151,7 @@ def _t8_detect_overlay_boxes_ai(vp: Path, api_key: str, out_w: int = 720, out_h:
         'text': (
             'You are a strict video-cleanup detector for e-commerce videos. '
             'Inspect these 9:16 video frames and detect ALL digital overlays added on top of the video: '
-            '1) Hashtags (#...), 2) Channel names / @handles / TikTok / Douyin / CapCut watermarks or IDs, '
+            '1) Hashtags (#...), 2) Channel names / @handles / TikTok / Douyin / CapCut watermarks or IDs,  ShopeeVideo / Shopee Video / Shopee bag logos / CapCut / semi-transparent or floating watermarks, '
             '3) Text banners, white text boxes, burned-in captions or subtitles. '
             'DO NOT include text physically printed on the real product bottle, box, or packaging. '
             'Return ONLY valid JSON: {"boxes": [[ymin, xmin, ymax, xmax], ...]} using 0-1000 normalized coordinates. '
@@ -3133,7 +3133,29 @@ def _sh_fetch_myad_batch(links: list[str]) -> tuple[dict[str, dict], str]:
     err_note = ''
     try:
         with sync_playwright() as p:
-            br = p.chromium.launch(headless=True)
+            import shutil as _sh_shutil
+            _launch_args = ['--no-sandbox', '--disable-dev-shm-usage', '--disable-gpu']
+            _exe_cands = [None]
+            for _nm in ('chromium', 'chromium-browser', 'google-chrome'):
+                _wp = _sh_shutil.which(_nm)
+                if _wp and _wp not in _exe_cands:
+                    _exe_cands.append(_wp)
+            for _fixp in ('/usr/bin/chromium', '/usr/bin/chromium-browser', '/usr/bin/google-chrome'):
+                if Path(_fixp).exists() and _fixp not in _exe_cands:
+                    _exe_cands.append(_fixp)
+            br = None
+            _last_lex = None
+            for _exep in _exe_cands:
+                try:
+                    _kw = {'headless': True, 'args': _launch_args}
+                    if _exep:
+                        _kw['executable_path'] = _exep
+                    br = p.chromium.launch(**_kw)
+                    break
+                except Exception as _ex_l:
+                    _last_lex = _ex_l
+            if br is None:
+                return {}, f'playwright_launch_err: {_last_lex}'
             try:
                 pg = br.new_page(user_agent=_SH_HDR_PC['User-Agent'])
                 for lk in target_links:
@@ -3358,6 +3380,62 @@ def _download_video(item: dict, out_path: Path) -> bool:
         return False
     return _sh_prev_download(item, out_path)
 # === TAB8_SHOPEE_DIRECT_END ===
+
+# === TAB8_AUTO_TRIM_OUTRO_START ===
+def _t8_trim_black_outro(vp: Path) -> tuple[Path, float]:
+    try:
+        import numpy as _np_tr
+        from PIL import Image as _Img_tr
+        dur = float(_get_duration(vp) or 0.0)
+        if dur < 6.0 or not vp.exists():
+            return vp, 0.0
+        ffmpeg_exe = _get_ffmpeg_exe()
+        def _is_black_frame(ts: float) -> bool:
+            with tempfile.NamedTemporaryFile(suffix='.png', delete=False) as tf:
+                img_p = Path(tf.name)
+            try:
+                subprocess.run(
+                    [ffmpeg_exe, '-y', '-ss', f'{ts:.2f}', '-i', str(vp), '-frames:v', '1', '-vf', 'scale=90:160', str(img_p)],
+                    capture_output=True, timeout=15,
+                )
+                if not img_p.exists() or img_p.stat().st_size < 100:
+                    return False
+                arr = _np_tr.asarray(_Img_tr.open(img_p).convert('L'), dtype=_np_tr.float32)
+                dark_ratio = float((arr < 24.0).mean())
+                return bool(dark_ratio >= 0.85 and float(arr.mean()) < 28.0)
+            except Exception:
+                return False
+            finally:
+                img_p.unlink(missing_ok=True)
+        tail_ts = max(0.5, dur - 0.5)
+        if not _is_black_frame(tail_ts):
+            return vp, 0.0
+        min_keep = max(4.0, dur - 5.5)
+        cut_at = tail_ts
+        ts = tail_ts - 0.4
+        while ts >= min_keep:
+            if _is_black_frame(ts):
+                cut_at = ts
+                ts -= 0.4
+            else:
+                break
+        clean_end = max(4.0, cut_at - 0.15)
+        trimmed = dur - clean_end
+        if trimmed < 0.6:
+            return vp, 0.0
+        out_p = vp.with_name(vp.stem + '_nocapcut.mp4')
+        res = subprocess.run(
+            [ffmpeg_exe, '-y', '-i', str(vp), '-t', f'{clean_end:.2f}', '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '20', '-c:a', 'aac', '-b:a', '128k', str(out_p)],
+            capture_output=True, text=True, timeout=90,
+        )
+        if res.returncode == 0 and out_p.exists() and out_p.stat().st_size > 50_000:
+            return out_p, round(trimmed, 2)
+        out_p.unlink(missing_ok=True)
+    except Exception:
+        pass
+    return vp, 0.0
+# === TAB8_AUTO_TRIM_OUTRO_END ===
+
 
 # ========================== GIAO DIỆN STREAMLIT ==========================
 
@@ -3812,6 +3890,14 @@ def _t8_run_background_job(job_id: str, snap: dict) -> None:
             downloaded, dropped_static = _t8_filter_static_videos(downloaded)
             if dropped_static:
                 _upd(log="Đã loại clip ảnh tĩnh: " + ", ".join(dropped_static))
+            # _TAB8_TRIMMED_OUTRO_
+            _trimmed_list = []
+            for _vp_tr in downloaded:
+                _vp_new, _tr_sec = _t8_trim_black_outro(_vp_tr)
+                if _tr_sec > 0:
+                    _upd(log=f'Đã tự cắt bỏ {_tr_sec:.1f}s outro đen/CapCut cuối clip {_vp_tr.name}')
+                _trimmed_list.append(_vp_new)
+            downloaded = _trimmed_list
             if not downloaded:
                 _upd(status="error", pct=100, stage="Tất cả clip đều là ảnh tĩnh.", extra={"error_msg": "Các nguồn tải về đều bị đứng hình/ảnh tĩnh."})
                 return
