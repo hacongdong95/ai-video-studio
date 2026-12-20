@@ -3056,7 +3056,8 @@ _SH_HDR_PC = {
     'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
     'Accept-Language': 'vi-VN,vi;q=0.9,en;q=0.8',
 }
-_SH_CLEAN_ORDER = ['default', 'raw']
+# Khi khong co Playwright/myadlibrary (vd tren Cloud), uu tien RAW 720x1280 (26.96s) -> DEFAULT 540x960 (26.96s)
+_SH_CLEAN_ORDER = ['raw', 'default']
 
 def _sh_extract_links(raw_text: str) -> list[str]:
     if not raw_text:
@@ -3090,27 +3091,95 @@ def _sh_collect_clean_urls(obj, found: list[str]) -> None:
         for it in obj:
             _sh_collect_clean_urls(it, found)
 
-def _sh_build_cdn_candidates(wm_url: str, extra_clean: list[str]) -> list[tuple[str, bool]]:
+def _sh_build_cdn_candidates(wm_url: str, extra_clean: list[str]) -> tuple[list[tuple[str, bool]], dict[str, str]]:
     cands: list[tuple[str, bool]] = []
+    tiers: dict[str, str] = {}
+
+    def _add(u: str, is_wm: bool, tier: str) -> None:
+        u = str(u or '').strip()
+        if u and u.startswith('http') and all(u != x[0] for x in cands):
+            cands.append((u, is_wm))
+            tiers[u] = tier
+
     for u in extra_clean:
-        if u and all(u != x[0] for x in cands):
-            cands.append((u, False))
+        _add(u, False, 'shopee_clean_meta')
     no_q = str(wm_url or '').split('?', 1)[0].strip()
     m_base = _sh_re.sub(r'\.\d{8,}\.\d+\.mp4$', '', no_q)
     if m_base != no_q and m_base.startswith('http'):
         mapping = {
-            'default': (m_base + '.default.mp4', False),
-            'raw': (m_base + '.mp4', False),
+            'raw': (m_base + '.mp4', False, 'shopee_raw_720p'),
+            'default': (m_base + '.default.mp4', False, 'shopee_default_540p'),
         }
         for key in _SH_CLEAN_ORDER:
-            cand = mapping.get(key)
-            if cand and all(cand[0] != x[0] for x in cands):
-                cands.append(cand)
+            item_m = mapping.get(key)
+            if item_m:
+                _add(*item_m)
     elif no_q.lower().endswith('.mp4'):
-        cands.append((no_q, True))
-    if wm_url and all(wm_url != x[0] for x in cands):
-        cands.append((wm_url, True))
-    return cands
+        _add(no_q, True, 'shopee_direct_mp4')
+    if wm_url:
+        _add(wm_url, True, 'shopee_wm_480p')
+    return cands, tiers
+
+def _sh_fetch_myad_batch(links: list[str]) -> tuple[dict[str, dict], str]:
+    target_links = [lk for lk in links if any(d in lk.lower() for d in ('shp.ee', 'shopee.'))]
+    if not target_links:
+        return {}, ''
+    try:
+        from playwright.sync_api import sync_playwright
+    except Exception as ex:
+        return {}, f'playwright_unavailable: {ex}'
+
+    results: dict[str, dict] = {}
+    err_note = ''
+    try:
+        with sync_playwright() as p:
+            br = p.chromium.launch(headless=True)
+            try:
+                pg = br.new_page(user_agent=_SH_HDR_PC['User-Agent'])
+                for lk in target_links:
+                    try:
+                        pg.goto('https://myadlibrary.com/shopee-video-downloader', wait_until='networkidle', timeout=35000)
+                        inp = pg.locator("input[placeholder*='Shopee link' i]").first
+                        inp.wait_for(state='visible', timeout=15000)
+                        inp.fill(lk)
+                        with pg.expect_response(
+                            lambda r: 'social-download' in r.url and r.request.method == 'POST',
+                            timeout=25000,
+                        ) as resp_info:
+                            pg.locator("button:has-text('Find media')").first.click()
+                        jd = resp_info.value.json()
+                        if jd.get('code') != 100000:
+                            err_note = f"myad_code_{jd.get('code')}: {jd.get('message', '')}"
+                            continue
+                        data_obj = jd.get('data') or {}
+                        raw_items = (data_obj.get('raw') or {}).get('items') or []
+                        data_list = data_obj.get('data') or []
+                        author = str((data_obj.get('author') or {}).get('name') or '').strip()
+
+                        urls_tiered: list[tuple[str, str]] = []
+                        if raw_items:
+                            ri0 = raw_items[0] or {}
+                            no_wm = str(ri0.get('noWatermarkUrl') or '').strip()
+                            if no_wm.startswith('http'):
+                                urls_tiered.append((no_wm, 'myadlib_720p'))
+                            fmts = [f for f in (ri0.get('formats') or []) if isinstance(f, dict) and str(f.get('url') or '').startswith('http')]
+                            fmts.sort(key=lambda x: int(x.get('bitrate') or 0), reverse=True)
+                            for fm in fmts:
+                                q_lbl = str(fm.get('quality') or 'fmt').lower()
+                                urls_tiered.append((str(fm['url']).strip(), f'myadlib_{q_lbl}'))
+                        if data_list:
+                            mv = str((data_list[0] or {}).get('video') or '').strip()
+                            if mv.startswith('http'):
+                                urls_tiered.append((mv, 'myadlib_cdn'))
+                        if urls_tiered:
+                            results[lk] = {'urls_tiered': urls_tiered, 'author': author}
+                    except Exception as ex_one:
+                        err_note = f'myad_link_err: {ex_one}'
+            finally:
+                br.close()
+    except Exception as ex_br:
+        return {}, f'playwright_launch_err: {ex_br}'
+    return results, err_note
 
 def _sh_resolve_clean_mp4(url: str) -> dict:
     u = str(url or '').strip()
@@ -3118,10 +3187,11 @@ def _sh_resolve_clean_mp4(url: str) -> dict:
         return {}
     if '.mp4' in u.lower() and 'susercontent.com' in u.lower():
         is_wm = bool(_sh_re.search(r'\.\d{8,}\.\d+\.mp4', u.split('?', 1)[0]))
-        cands = _sh_build_cdn_candidates(u, []) if is_wm else [(u, False)]
+        cands, tiers = _sh_build_cdn_candidates(u, []) if is_wm else ([(u, False)], {u: 'shopee_direct_mp4'})
         return {
             'play': cands[0][0],
             'candidates': cands,
+            'tiers': tiers,
             'title': 'Shopee Video sạch',
             'author': '',
             'is_watermarked': cands[0][1],
@@ -3153,11 +3223,12 @@ def _sh_resolve_clean_mp4(url: str) -> dict:
             m_desc = _sh_re.search(r'<meta[^>]+property=["\']og:description["\'][^>]+content=["\']([^"\']+)', txt, flags=_sh_re.I)
             if m_desc:
                 cap = _sh_clean_caption_text(m_desc.group(1).split('|')[0])
-        cands = _sh_build_cdn_candidates(wm_url, extra_clean)
+        cands, tiers = _sh_build_cdn_candidates(wm_url, extra_clean)
         if cands:
             return {
                 'play': cands[0][0],
                 'candidates': cands,
+                'tiers': tiers,
                 'title': cap or 'Shopee Video sạch',
                 'author': author,
                 'is_watermarked': cands[0][1],
@@ -3170,26 +3241,50 @@ def _sh_search_direct(raw_links_text: str) -> tuple[list[dict], list[str]]:
     sh_links = _sh_extract_links(raw_links_text)
     if not sh_links:
         return [], []
+    myad_map, _myad_err = _sh_fetch_myad_batch(sh_links)
     items, errs = [], []
     for idx, lk in enumerate(sh_links, 1):
-        meta = _sh_resolve_clean_mp4(lk)
-        if meta and meta.get('candidates'):
+        meta = _sh_resolve_clean_mp4(lk) or {}
+        cands = list(meta.get('candidates') or [])
+        tiers = dict(meta.get('tiers') or {})
+        author = str(meta.get('author') or '')
+
+        myad_info = myad_map.get(lk)
+        if myad_info:
+            if not author and myad_info.get('author'):
+                author = str(myad_info['author'])
+            prepended: list[tuple[str, bool]] = []
+            seen_u = set()
+            for mu, mtier in (myad_info.get('urls_tiered') or []):
+                if mu and mu not in seen_u:
+                    seen_u.add(mu)
+                    prepended.append((mu, False))
+                    tiers[mu] = mtier
+            for cu, cwm in cands:
+                if cu not in seen_u:
+                    seen_u.add(cu)
+                    prepended.append((cu, cwm))
+            cands = prepended
+
+        if cands:
             items.append({
                 'url': lk,
-                'play': meta['play'],
-                'candidates': meta['candidates'],
+                'play': cands[0][0],
+                'candidates': cands,
+                'tiers': tiers,
                 'title': meta.get('title') or f'Shopee Video #{idx}',
-                'author': meta.get('author') or '',
-                'source': 'shopee_clean',
+                'author': author,
+                'source': 'myadlib_clean' if myad_info else 'shopee_clean',
                 'score': 1.0,
                 'match_score': 100,
                 'match_pct': 100,
                 'relevance_pct': 100,
                 '_score': 10,
-                'is_watermarked': bool(meta.get('is_watermarked', False)),
+                'is_watermarked': bool(cands[0][1]),
             })
         else:
-            errs.append(f'{lk}: Không bóc được link MP4 sạch từ Shopee Video này')
+            extra_e = f' ({_myad_err})' if _myad_err else ''
+            errs.append(f'{lk}: Không bóc được link MP4 sạch từ Shopee Video này{extra_e}')
     return items, errs
 
 _sh_prev_search = _search_tiktok_videos
@@ -3214,12 +3309,14 @@ _sh_prev_download = _download_video
 def _download_video(item: dict, out_path: Path) -> bool:
     vu = str((item or {}).get('url') or '').strip()
     play_u = str((item or {}).get('play') or '').strip()
-    is_shopee = any(d in (vu + ' ' + play_u).lower() for d in ('shp.ee', 'shopee.', 'susercontent.com'))
+    is_shopee = any(d in (vu + ' ' + play_u).lower() for d in ('shp.ee', 'shopee.', 'susercontent.com', 'creative-storage.com'))
     if is_shopee:
         cands = list((item or {}).get('candidates') or [])
+        tiers = dict((item or {}).get('tiers') or {})
         if not cands:
             meta = _sh_resolve_clean_mp4(vu or play_u)
             cands = list(meta.get('candidates') or [])
+            tiers.update(meta.get('tiers') or {})
         if not cands and play_u.startswith('http'):
             cands = [(play_u, False)]
         last_err = ''
@@ -3245,6 +3342,7 @@ def _download_video(item: dict, out_path: Path) -> bool:
                             f.write(chunk)
                 if total > 50_000 and out_path.exists() and b'ftyp' in out_path.read_bytes()[:64]:
                     item['used_url'] = dl_u
+                    item['used_tier'] = tiers.get(dl_u, 'shopee_unknown')
                     item['used_watermarked'] = bool(is_wm)
                     return True
                 out_path.unlink(missing_ok=True)
@@ -3681,7 +3779,9 @@ def _t8_run_background_job(job_id: str, snap: dict) -> None:
                         _upd(warn=f"Nguồn #{idx} ({it.get('url')}) không có bản sạch trên CDN nên phải tạm dùng watermarkVideoUrl — AI Vision sẽ cố che/xóa logo.")
                     else:
                         used_tag = str(it.get("used_url") or "").split("/")[-1]
-                        _upd(log=f"Đã tải sạch nguồn #{idx}: {used_tag}")
+                        used_tier = str(it.get("used_tier") or "direct")
+                        sz_mb = (dest.stat().st_size / (1024 * 1024)) if dest.exists() else 0.0
+                        _upd(log=f"Đã tải sạch nguồn #{idx} [{used_tier} | {sz_mb:.2f} MB]: {used_tag}")
 
             if used_items:
                 items = used_items
