@@ -203,10 +203,14 @@ def _search_tiktok_videos(query: str, max_results: int = 5) -> list[dict[str, st
 
     return found[:max_results]
 
+_LAST_DOWNLOAD_ERRORS: list[str] = []
+
+
 def _download_video(item: dict[str, str], out_path: Path) -> bool:
     url = item.get("url", "")
     if not url:
         return False
+    # Tải trực tiếp nếu là link .mp4 từ tikwm
     if "tikwm.com" in url or url.endswith(".mp4"):
         try:
             with requests.get(url, stream=True, headers={"User-Agent": "Mozilla/5.0"}, timeout=35) as r:
@@ -218,14 +222,27 @@ def _download_video(item: dict[str, str], out_path: Path) -> bool:
                     if out_path.exists() and out_path.stat().st_size > 50_000:
                         return True
         except Exception as _e:
-            _LAST_SEARCH_ERRORS.append(f"tikwm ({q}): {_e}")
-    try:
-        cmd = [sys.executable, "-m", "yt_dlp", "-f", "mp4/best", "-o", str(out_path), "--no-warnings", url]
-        subprocess.run(cmd, capture_output=True, timeout=60)
-        return out_path.exists() and out_path.stat().st_size > 50_000
-    except Exception:
-        return False
+            _LAST_DOWNLOAD_ERRORS.append(f"Direct ({url[:60]}): {_e}")
 
+    # Tải qua yt-dlp (hỗ trợ tốt cả TikTok và YouTube Shorts)
+    try:
+        cmd = [
+            sys.executable, "-m", "yt_dlp",
+            "-f", "bv*[ext=mp4]+ba[ext=m4a]/b[ext=mp4]/bv*+ba/b",
+            "--merge-output-format", "mp4",
+            "--no-playlist",
+            "--no-warnings",
+            "-o", str(out_path),
+            url,
+        ]
+        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=90)
+        if out_path.exists() and out_path.stat().st_size > 50_000:
+            return True
+        err_txt = (proc.stderr or proc.stdout or "Không rõ lỗi").strip()[:300]
+        _LAST_DOWNLOAD_ERRORS.append(f"yt-dlp ({url[:60]}): {err_txt}")
+    except Exception as _e_dl:
+        _LAST_DOWNLOAD_ERRORS.append(f"yt-dlp exception ({url[:60]}): {_e_dl}")
+    return False
 
 def _get_duration(path: Path) -> float:
     try:
@@ -490,6 +507,7 @@ if st.button("🚀 Tìm video, lắp ghép & xuất video Shopee sạch", type="
                         st.code(_err)
             st.stop()
 
+        _LAST_DOWNLOAD_ERRORS.clear()
         downloaded: list[Path] = []
         raw_caps: list[str] = []
         for idx, it in enumerate(items, start=1):
@@ -501,7 +519,11 @@ if st.button("🚀 Tìm video, lắp ghép & xuất video Shopee sạch", type="
             time.sleep(0.4)
 
         if not downloaded:
-            status.update(label="Không tải được video nào (có thể bị chặn mạng/API).", state="error")
+            status.update(label="Không tải được video nào (xem chi tiết lỗi bên dưới).", state="error")
+            if _LAST_DOWNLOAD_ERRORS:
+                with st.expander("Chi tiết lỗi tải video", expanded=True):
+                    for _err in _LAST_DOWNLOAD_ERRORS:
+                        st.code(_err)
             st.stop()
 
         status.write("🧠 Đang tạo sub sạch Shopee, tiêu đề (#giadinhsudo) & hashtag chung...")
