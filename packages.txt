@@ -2,3 +2,4 @@ ffmpeg
 chromium
 libnspr4
 libnss3
+nodejs

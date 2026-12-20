@@ -2883,8 +2883,9 @@ def _ms_search_yt_shorts(query: str, max_items: int = 10) -> list[dict]:
                     'title': title or q_clean,
                     'source': 'yt_shorts' if is_short else 'youtube',
                     '_score': score + (2 if is_short else 0),
-                    'match_score': min(100, max(65, score * 30)),
-                    'relevance_pct': min(100, max(65, score * 30)),
+                    'match_pct': min(100, max(70, score * 30)),
+                    'match_score': min(100, max(70, score * 30)),
+                    'relevance_pct': min(100, max(70, score * 30)),
                 })
         except Exception:
             continue
@@ -2938,6 +2939,32 @@ def _ms_get_yt_cookie_file() -> str:
         pass
     return ''
 
+def _ms_download_yt_pytubefix(vu: str, out_path: Path) -> tuple[bool, str]:
+    try:
+        from pytubefix import YouTube
+    except Exception as ex:
+        return False, f'pytubefix unavailable: {ex}'
+    last_err = ''
+    for cl in ('WEB', 'TV', 'ANDROID_VR', 'MWEB'):
+        try:
+            yt = YouTube(vu, client=cl)
+            st_list = (
+                yt.streams.filter(progressive=True, file_extension='mp4').order_by('resolution').desc().all()
+                or yt.streams.filter(only_video=True, file_extension='mp4').order_by('resolution').desc().all()
+                or yt.streams.filter(only_video=True).order_by('resolution').desc().all()
+            )
+            if not st_list:
+                last_err = f'pytubefix({cl}): no streams'
+                continue
+            out_path.parent.mkdir(parents=True, exist_ok=True)
+            out_path.unlink(missing_ok=True)
+            st_list[0].download(output_path=str(out_path.parent), filename=out_path.name)
+            if out_path.exists() and out_path.stat().st_size > 80_000:
+                return True, f'pytubefix:{cl}'
+        except Exception as ex:
+            last_err = f'pytubefix({cl}): {ex}'
+    return False, last_err
+
 def _download_video(item: dict, out_path: Path) -> bool:
     vu = str((item or {}).get('url') or '').strip()
     play_url = str((item or {}).get('play') or '').strip()
@@ -2965,17 +2992,17 @@ def _download_video(item: dict, out_path: Path) -> bool:
         out_path.parent.mkdir(parents=True, exist_ok=True)
         ff_exe = _get_ffmpeg_exe()
         ck_file = _ms_get_yt_cookie_file()
-        fmt_best = 'bv*[ext=mp4][height<=1280]+ba[ext=m4a]/b[ext=mp4][height<=1280]/bv*[height<=1280]+ba/bv*[height<=1280]/b'
-        attempts = [
-            ('', fmt_best, False),
-            ('android_vr', 'bv*[height<=1280]+ba/b[height<=1280]/bv*/b', False),
-            ('tv', 'bv*[height<=1280]+ba/b[height<=1280]/bv*/b', False),
-            ('web_safari', 'bv*+ba/b/bv*', False),
-        ]
+        fmt_video = 'bv*[ext=mp4][height<=1280]+ba[ext=m4a]/b[ext=mp4][height<=1280]/bv*[height<=1280]/b/bv*'
+        attempts = []
         if ck_file:
-            attempts.append(('', fmt_best, True))
-            attempts.append(('web', '', True))
-        attempts.append(('', '', False))
+            attempts.append(('', fmt_video, True))
+            attempts.append(('tv,web', fmt_video, True))
+        attempts += [
+            ('', fmt_video, False),
+            ('tv_simply,web', fmt_video, False),
+            ('web_safari', 'bv*+ba/b/bv*', False),
+            ('mweb', 'b/bv*', False),
+        ]
         last_err = ''
         for cl_name, fmt_str, use_ck in attempts:
             try:
@@ -3004,11 +3031,14 @@ def _download_video(item: dict, out_path: Path) -> bool:
                         got.replace(out_path)
                     return True
                 lines_err = [x for x in (res.stderr or res.stdout or '').splitlines() if x.strip()]
-                last_err = lines_err[-1] if lines_err else f'client={cl_name or "default"} failed'
+                last_err = lines_err[-1] if lines_err else f'yt-dlp({cl_name or "default"}) failed'
             except Exception as ex:
                 last_err = str(ex)
+        ok_pt, pt_info = _ms_download_yt_pytubefix(vu, out_path)
+        if ok_pt:
+            return True
         try:
-            _LAST_DOWNLOAD_ERRORS.append(f'{vu}: {last_err}')
+            _LAST_DOWNLOAD_ERRORS.append(f'{vu}: {last_err} | {pt_info}')
         except Exception:
             pass
         return False

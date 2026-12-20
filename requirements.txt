@@ -5,14 +5,12 @@ numpy
 imageio-ffmpeg
 moviepy
 edge-tts
-yt-dlp
 google-api-python-client
 google-auth
 google-auth-httplib2
-
 duckduckgo-search
 playwright
-
 ddgs
-
 gTTS
+yt-dlp
+pytubefix
