@@ -127,84 +127,81 @@ _LAST_SEARCH_ERRORS: list[str] = []
 
 
 def _search_tiktok_videos(query: str, max_results: int = 5) -> list[dict[str, str]]:
-    """Tự tìm video theo tên sản phẩm: ưu tiên TikTok qua DDGS, fallback YouTube Shorts qua yt-dlp."""
+    """CHỈ tìm video TikTok thật bằng Playwright mở trực tiếp trang tìm kiếm TikTok (bỏ hẳn fallback YouTube)."""
     _LAST_SEARCH_ERRORS.clear()
+    import urllib.parse
     q_clean = re.sub(r"\s+", " ", query).strip()
     seen_urls: set[str] = set()
     found: list[dict[str, str]] = []
 
-    # 1. Tìm video TikTok qua thư viện duckduckgo_search (DDGS)
+    search_url = f"https://www.tiktok.com/search/video?q={urllib.parse.quote(q_clean)}"
     try:
-        from duckduckgo_search import DDGS
-        ddg_queries = [
-            f"site:tiktok.com {q_clean}",
-            f"site:tiktok.com {_strip_accents(q_clean)} review",
-        ]
-        with DDGS() as ddgs:
-            for dq in ddg_queries:
-                if len(found) >= max_results:
-                    break
-                try:
-                    results = ddgs.text(dq, max_results=15) or []
-                    for item in results:
-                        href = str(item.get("href") or item.get("url") or "")
-                        m = re.search(r"https?://(?:www\.)?tiktok\.com/@[A-Za-z0-9._-]+/video/\d+", href)
-                        if m:
-                            u = m.group(0).split("?")[0].rstrip("/")
-                            if u not in seen_urls:
-                                seen_urls.add(u)
-                                found.append({
-                                    "title": str(item.get("title") or q_clean),
-                                    "url": u,
-                                    "author": "",
-                                    "duration": "0",
-                                })
-                                if len(found) >= max_results:
-                                    break
-                except Exception as _e_inner:
-                    _LAST_SEARCH_ERRORS.append(f"DDGS ({dq}): {_e_inner}")
-    except Exception as _e_ddgs:
-        _LAST_SEARCH_ERRORS.append(f"DDGS import/init: {_e_ddgs}")
+        from playwright.sync_api import sync_playwright
+        with sync_playwright() as p:
+            browser = p.chromium.launch(headless=True)
+            context = browser.new_context(
+                user_agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36",
+                locale="vi-VN",
+            )
+            page = context.new_page()
+            page.goto(search_url, wait_until="domcontentloaded", timeout=30000)
+            page.wait_for_timeout(4500)
+            # Cuộn nhẹ để tải thêm kết quả
+            for _ in range(2):
+                page.mouse.wheel(0, 1200)
+                page.wait_for_timeout(1500)
+
+            hrefs = page.eval_on_selector_all(
+                'a[href*="/video/"]',
+                "els => els.map(e => ({href: e.href || '', title: (e.innerText || e.title || '').trim()}))",
+            )
+            browser.close()
+
+        for item in hrefs:
+            href = str(item.get("href") or "")
+            m = re.search(r"https?://(?:www\.)?tiktok\.com/@[A-Za-z0-9._-]+/video/\d+", href)
+            if m:
+                u = m.group(0).split("?")[0].rstrip("/")
+                if u not in seen_urls:
+                    seen_urls.add(u)
+                    found.append({
+                        "title": str(item.get("title") or q_clean)[:120],
+                        "url": u,
+                        "author": "",
+                        "duration": "0",
+                    })
+                    if len(found) >= max_results:
+                        break
+    except Exception as _e_pw:
+        _LAST_SEARCH_ERRORS.append(f"Playwright TikTok search: {_e_pw}")
 
     if found:
         return found[:max_results]
 
-    # 2. Fallback tự động: tìm video review dọc trên YouTube Shorts qua yt-dlp (không bao giờ cần dán link)
+    # Dự phòng thứ 2: DDGS chỉ lọc site:tiktok.com (không bao giờ sang YouTube)
     try:
-        yt_q = f"ytsearch{max_results + 3}:{q_clean} shorts review"
-        proc = subprocess.run(
-            [sys.executable, "-m", "yt_dlp", yt_q, "--dump-json", "--no-warnings", "--skip-download"],
-            capture_output=True, text=True, timeout=45,
-        )
-        for line in proc.stdout.splitlines():
-            line = line.strip()
-            if not line:
-                continue
-            try:
-                jd = json.loads(line)
-                u = jd.get("webpage_url") or jd.get("url")
-                dur = float(jd.get("duration") or 0)
-                if u and u not in seen_urls and 5 <= dur <= 180:
-                    seen_urls.add(u)
-                    found.append({
-                        "title": str(jd.get("title") or q_clean),
-                        "url": str(u),
-                        "author": str(jd.get("uploader") or ""),
-                        "duration": str(int(dur)),
-                    })
-                    if len(found) >= max_results:
-                        break
-            except Exception:
-                continue
-        if not found and proc.stderr.strip():
-            _LAST_SEARCH_ERRORS.append(f"yt-dlp Shorts: {proc.stderr.strip()[:250]}")
-    except Exception as _e_yt:
-        _LAST_SEARCH_ERRORS.append(f"yt-dlp Shorts: {_e_yt}")
+        from duckduckgo_search import DDGS
+        with DDGS() as ddgs:
+            results = ddgs.text(f"site:tiktok.com {q_clean}", max_results=15) or []
+            for item in results:
+                href = str(item.get("href") or item.get("url") or "")
+                m = re.search(r"https?://(?:www\.)?tiktok\.com/@[A-Za-z0-9._-]+/video/\d+", href)
+                if m:
+                    u = m.group(0).split("?")[0].rstrip("/")
+                    if u not in seen_urls:
+                        seen_urls.add(u)
+                        found.append({
+                            "title": str(item.get("title") or q_clean),
+                            "url": u,
+                            "author": "",
+                            "duration": "0",
+                        })
+                        if len(found) >= max_results:
+                            break
+    except Exception as _e_ddgs:
+        _LAST_SEARCH_ERRORS.append(f"DDGS TikTok: {_e_ddgs}")
 
     return found[:max_results]
-
-_LAST_DOWNLOAD_ERRORS: list[str] = []
-
 
 def _download_video(item: dict[str, str], out_path: Path) -> bool:
     url = item.get("url", "")
