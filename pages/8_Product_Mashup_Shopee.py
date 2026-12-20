@@ -366,36 +366,31 @@ def _build_keyword_plan(query: str) -> dict[str, Any]:
         core = list(dict.fromkeys(raw_tokens))
 
     brand_tokens = [t for t in core if t not in _GENERIC_CATEGORY_WORDS]
-    if not brand_tokens:
-        brand_tokens = core[-2:] if len(core) >= 2 else list(core)
+    category_tokens = [t for t in core if t in _GENERIC_CATEGORY_WORDS]
 
     brand_spaced = " ".join(brand_tokens[:3]).strip()
     brand_fused = "".join(brand_tokens[:3]).strip()
-    category_tokens = [t for t in core if t in _GENERIC_CATEGORY_WORDS]
     category_phrase = " ".join(category_tokens[:3]).strip()
 
-    # Biến thể dính liền tên hãng (VD: "sua hat cari mum" -> "sua hat carimum")
     full_fused = q_no_acc
     if brand_spaced and brand_fused and brand_spaced != brand_fused:
         full_fused = re.sub(re.escape(brand_spaced), brand_fused, full_fused).strip()
 
-    # Danh sách từ khóa xoay vòng từ chính xác nhất -> ngắn gọn -> mở rộng dòng sản phẩm
+    # CHỈ sinh các biến thể tìm ĐÚNG SẢN PHẨM / THƯƠNG HIỆU (không mở rộng sang từ chung ngành hàng)
     primary_queries: list[str] = []
-    for qv in (q_clean, full_fused, brand_spaced, brand_fused):
+    candidates_q = [q_clean, full_fused, brand_spaced, brand_fused]
+    if brand_fused and len(brand_fused) >= 4:
+        candidates_q.append(f"review {brand_fused}")
+    if brand_spaced and brand_spaced != brand_fused and len(brand_spaced) >= 4:
+        candidates_q.append(f"review {brand_spaced}")
+    if category_phrase and brand_fused:
+        candidates_q.append(f"{category_phrase} {brand_fused}")
+
+    for qv in candidates_q:
         qv = re.sub(r"\s+", " ", qv).strip()
         if qv and len(qv) >= 3 and qv.lower() not in [x.lower() for x in primary_queries]:
             primary_queries.append(qv)
 
-    expand_queries: list[str] = []
-    if category_phrase and len(category_phrase) >= 4:
-        expand_queries.append(f"{category_phrase} review")
-        expand_queries.append(category_phrase)
-    if len(core) >= 2:
-        short_2 = " ".join(core[:2])
-        if short_2.lower() not in [x.lower() for x in primary_queries + expand_queries]:
-            expand_queries.append(short_2)
-
-    # Slug cho trang công khai /discover/ và /tag/ của TikTok
     discover_slugs: list[str] = []
     for src in (q_no_acc, full_fused, brand_spaced, brand_fused):
         slug = re.sub(r"[^a-z0-9]+", "-", src).strip("-")
@@ -417,58 +412,54 @@ def _build_keyword_plan(query: str) -> dict[str, Any]:
         "brand_fused": brand_fused,
         "category_tokens": category_tokens,
         "category_phrase": category_phrase,
-        "primary_queries": primary_queries,
-        "expand_queries": expand_queries,
+        "primary_queries": primary_queries[:6],
+        "expand_queries": [],
         "discover_slugs": discover_slugs[:4],
-        "tag_slugs": tag_slugs[:3],
+        "tag_slugs": tag_slugs[:4],
     }
 
 
-def _score_product_match(plan: dict[str, Any], title: str, author: str = "", extra_hint: str = "") -> tuple[float, str]:
+def _score_product_match(plan: dict[str, Any], real_text: str, author: str = "") -> tuple[float, str]:
     """
-    Chấm điểm khớp theo 2 mức:
-    - 'exact' (>= 0.55): Khớp đúng tên hãng / sản phẩm (cả viết tách 'cari mum' lẫn viết dính 'carimum')
-    - 'related' (0.30..0.54): Khớp từ khóa dòng sản phẩm (chỉ lấy bù khi exact chưa đủ số clip)
-    - '' (0.0): Video không liên quan -> loại bỏ
+    Lọc CHÍNH XÁC 100% theo sản phẩm trên CAPTION/TIÊU ĐỀ THẬT.
+    - Nếu sản phẩm có tên thương hiệu/model (VD: 'cari mum' / 'carimum'): BẮT BUỘC caption hoặc kênh phải chứa đúng tên thương hiệu.
+    - Tuyệt đối KHÔNG nhận video cùng ngành hàng khác hãng (VD: máy làm sữa hạt, sữa hạt kê).
     """
+    if not (real_text or "").strip():
+        return 0.0, ""
+
     core = plan["core"]
     brand_tokens = plan["brand_tokens"]
     brand_spaced = plan["brand_spaced"]
     brand_fused = plan["brand_fused"]
-    cat_tokens = plan["category_tokens"]
 
-    hay_raw = f"{title} {author} {extra_hint}"
-    hay_norm = _strip_accents(hay_raw).lower()
+    hay_norm = _strip_accents(f"{real_text} {author}").lower()
     hay_compact = re.sub(r"[^a-z0-9]", "", hay_norm)
     hay_words = set(re.findall(r"[a-z0-9]+", hay_norm))
-
     if not hay_compact:
         return 0.0, ""
 
     matched_core = sum(1 for t in core if (t in hay_words or (len(t) >= 3 and t in hay_compact)))
-    matched_brand = sum(1 for t in brand_tokens if (t in hay_words or (len(t) >= 3 and t in hay_compact)))
-    matched_cat = sum(1 for t in cat_tokens if (t in hay_words or (len(t) >= 3 and t in hay_compact)))
-
-    brand_exact_hit = bool(
-        (brand_fused and len(brand_fused) >= 4 and brand_fused in hay_compact)
-        or (brand_spaced and len(brand_spaced) >= 4 and brand_spaced in hay_norm)
-    )
     ratio_core = matched_core / max(1, len(core))
 
-    if brand_exact_hit:
-        return round(min(1.0, 0.68 + 0.32 * ratio_core), 3), "exact"
-    if len(brand_tokens) >= 1 and matched_brand == len(brand_tokens) and len(brand_fused) >= 3:
-        return round(min(0.95, 0.62 + 0.33 * ratio_core), 3), "exact"
-    if len(core) >= 2 and matched_core >= max(2, math.ceil(len(core) * 0.65)):
-        return round(0.58 + 0.30 * ratio_core, 3), "exact"
+    if brand_tokens:
+        brand_exact_hit = bool(
+            (brand_fused and len(brand_fused) >= 4 and brand_fused in hay_compact)
+            or (brand_spaced and len(brand_spaced) >= 4 and brand_spaced in hay_norm)
+        )
+        matched_brand = sum(1 for t in brand_tokens if (t in hay_words or (len(t) >= 4 and t in hay_compact)))
+        all_brand_hit = (matched_brand == len(brand_tokens))
+        # Nếu tên hãng dài >= 3 từ (VD: 'lock and lock'), cho phép khớp cụm dính hoặc tối thiểu len-1 từ dài
+        long_brand_hit = len(brand_tokens) >= 3 and matched_brand >= len(brand_tokens) - 1
 
-    # Mức 2: Mở rộng theo từ khóa (khớp ít nhất 1 từ hãng dài >= 4 hoặc >= 2 từ dòng sản phẩm)
-    if any(len(t) >= 4 and (t in hay_words or t in hay_compact) for t in brand_tokens):
-        return round(0.42 + 0.10 * ratio_core, 3), "related"
-    if len(cat_tokens) >= 2 and matched_cat >= 2:
-        return round(0.36 + 0.12 * ratio_core, 3), "related"
-    if len(core) == 1 and matched_core == 1:
-        return 0.85, "exact"
+        if brand_exact_hit or all_brand_hit or long_brand_hit:
+            return round(min(1.0, 0.75 + 0.25 * ratio_core), 3), "exact"
+        return 0.0, ""
+
+    # Trường hợp sản phẩm không có tên hãng (chỉ có tên chung như 'nồi chiên không dầu')
+    needed = len(core) if len(core) <= 3 else max(3, math.ceil(len(core) * 0.8))
+    if matched_core >= needed:
+        return round(0.70 + 0.30 * ratio_core, 3), "exact"
     return 0.0, ""
 
 
@@ -690,14 +681,14 @@ def _search_tiktok_videos(query: str, max_results: int = 5, auto_expand: bool = 
                 st_code, body = _http_req_chrome(
                     "POST",
                     "https://www.tikwm.com/api/feed/search",
-                    data={"keywords": kw, "count": "20", "cursor": "0", "region": "VN"},
+                    data={"keywords": kw, "count": "30", "cursor": "0", "region": "VN"},
                     extra_headers={"Referer": "https://www.tikwm.com/", "Origin": "https://www.tikwm.com"},
                     timeout=18,
                 )
                 if st_code != 200 or not body.strip().startswith("{"):
                     st_code, body = _http_get_chrome(
                         "https://www.tikwm.com/api/feed/search",
-                        params={"keywords": kw, "count": "20", "cursor": "0"},
+                        params={"keywords": kw, "count": "30", "cursor": "0"},
                         timeout=18,
                     )
                 if st_code == 200 and body.strip().startswith("{"):
@@ -1233,6 +1224,62 @@ def _generate_shopee_script(product_name: str, raw_captions: list[str], api_key:
 
 # ========================== DỰNG VIDEO MASHUP + SUB + LOGO + WM + BGM ==========================
 
+def _prepare_clean_bgm_wav(
+    preferred_bgm: Path | None,
+    work_dir: Path,
+    total_dur: float,
+) -> tuple[Path | None, str]:
+    """
+    Giải mã nhạc nền sang WAV PCM 44100Hz stereo sạch (bỏ cover art -vn) và lặp đủ total_dur.
+    Nếu file được chọn bị hỏng / không có luồng audio -> tự động thử các bài hợp lệ khác trong kho nhạc.
+    """
+    ffmpeg = _get_ffmpeg_exe()
+    pool = _list_all_bgms()
+    candidates: list[Path] = []
+    if preferred_bgm and preferred_bgm.exists():
+        candidates.append(preferred_bgm)
+    others = [p for p in pool if p != preferred_bgm]
+    random.shuffle(others)
+    candidates.extend(others[:25])
+
+    once_wav = work_dir / "bgm_once.wav"
+    loop_wav = work_dir / "bgm_clean.wav"
+    for cand in candidates:
+        try:
+            if not cand.exists() or cand.stat().st_size < 10_000:
+                continue
+            if once_wav.exists():
+                once_wav.unlink(missing_ok=True)
+            p1 = subprocess.run(
+                [
+                    ffmpeg, "-y",
+                    "-i", str(cand),
+                    "-vn", "-sn", "-dn",
+                    "-map", "0:a:0",
+                    "-c:a", "pcm_s16le", "-ar", "44100", "-ac", "2",
+                    str(once_wav),
+                ],
+                capture_output=True, text=True, timeout=45,
+            )
+            if p1.returncode != 0 or not once_wav.exists() or once_wav.stat().st_size < 40_000:
+                continue
+            p2 = subprocess.run(
+                [
+                    ffmpeg, "-y",
+                    "-stream_loop", "-1", "-i", str(once_wav),
+                    "-t", f"{max(2.0, total_dur + 0.5):.2f}",
+                    "-c:a", "pcm_s16le", "-ar", "44100", "-ac", "2",
+                    str(loop_wav),
+                ],
+                capture_output=True, text=True, timeout=45,
+            )
+            if p2.returncode == 0 and loop_wav.exists() and loop_wav.stat().st_size > 40_000:
+                return loop_wav, cand.name
+        except Exception:
+            continue
+    return None, ""
+
+
 def _build_mashup_video(
     video_paths: list[Path],
     out_path: Path,
@@ -1245,15 +1292,40 @@ def _build_mashup_video(
 ) -> tuple[bool, str]:
     ffmpeg = _get_ffmpeg_exe()
     out_w, out_h = 720, 1280
-    n = len(video_paths)
-    seg_dur = max(3.0, min(8.0, target_duration / max(1, n)))
 
-    # 1. Cắt và chuẩn hóa từng clip 9:16 + luôn đảm bảo có luồng audio 44100Hz stereo để concat không rớt tiếng
+    # 1. Cắt đa cảnh thông minh: nếu sản phẩm chỉ có 1-3 video ĐÚNG SP -> cắt nhiều góc cảnh xen kẽ để đủ target_duration
+    durations = [_get_duration(vp) for vp in video_paths]
+    n_vid = len(video_paths)
+    desired_cuts = max(n_vid, min(6, max(3, int(round(target_duration / 5.5)))))
+    seg_dur = max(3.0, min(7.5, target_duration / max(1, desired_cuts)))
+
+    cut_plan: list[tuple[Path, float, float]] = []
+    per_vid_slots: list[list[tuple[float, float]]] = []
+    for vp, dur in zip(video_paths, durations):
+        cuts_for_this = max(1, math.ceil(desired_cuts / max(1, n_vid)))
+        usable_start = min(dur * 0.12, max(0.0, dur - 2.5))
+        usable_end = max(usable_start + 2.0, dur - min(dur * 0.08, 1.5))
+        span = max(2.0, usable_end - usable_start)
+        slots: list[tuple[float, float]] = []
+        if cuts_for_this == 1 or span <= seg_dur + 1.0:
+            slots.append((usable_start, min(seg_dur, max(2.0, dur - usable_start))))
+        else:
+            step = max(1.5, (span - seg_dur) / max(1, cuts_for_this - 1))
+            for k in range(cuts_for_this):
+                st_t = min(usable_start + k * step, max(0.0, dur - 2.2))
+                ln_t = min(seg_dur, max(2.0, dur - st_t))
+                slots.append((st_t, ln_t))
+        per_vid_slots.append(slots)
+
+    max_rounds = max((len(s) for s in per_vid_slots), default=1)
+    for r_idx in range(max_rounds):
+        for v_idx, vp in enumerate(video_paths):
+            if r_idx < len(per_vid_slots[v_idx]) and len(cut_plan) < desired_cuts:
+                st_t, ln_t = per_vid_slots[v_idx][r_idx]
+                cut_plan.append((vp, st_t, ln_t))
+
     seg_files: list[Path] = []
-    for idx, vp in enumerate(video_paths):
-        dur = _get_duration(vp)
-        start = min(max(0.0, dur * 0.18), max(0.0, dur - seg_dur))
-        actual_len = min(seg_dur, max(2.0, dur - start))
+    for idx, (vp, start, actual_len) in enumerate(cut_plan):
         seg_out = work_dir / f"seg_{idx:02d}.mp4"
         vf = (
             f"scale={out_w}:{out_h}:force_original_aspect_ratio=increase,"
@@ -1303,7 +1375,7 @@ def _build_mashup_video(
 
     total_dur = _get_duration(merged_raw)
 
-    # 3. Chuẩn bị các lớp phủ PNG (Logo góc dưới phải + Watermark chữ chạy + từng cụm Sub chuẩn vị trí TikTok)
+    # 3. Chuẩn bị các lớp phủ PNG (Logo góc dưới phải + Watermark chữ chạy + từng cụm Sub chuẩn TikTok)
     inputs: list[str] = ["-i", str(merged_raw)]
     v_filters: list[str] = []
     last_v = "[0:v]"
@@ -1329,7 +1401,7 @@ def _build_mashup_video(
         last_v = "[vlg]"
         next_idx += 1
 
-    # 3b. Watermark chữ chạy random / quanh viền (render PNG trong suốt -> không lỗi font Linux)
+    # 3b. Watermark chữ chạy random / quanh viền
     wm_img = _render_wm_text_image(cfg, (out_w, out_h))
     if wm_img is not None:
         wm_path = work_dir / "overlay_wm.png"
@@ -1350,7 +1422,7 @@ def _build_mashup_video(
         last_v = "[vwm]"
         next_idx += 1
 
-    # 3c. Phụ đề chia cụm 5 từ/cụm theo đúng nhịp thời gian & vị trí sub_y_pct (86% chuẩn TikTok)
+    # 3c. Phụ đề chia cụm 5 từ/cụm theo đúng nhịp & vị trí sub_y_pct (86%)
     if cfg.get("burn_sub", True) and sub_text.strip():
         chunks = _split_sub_chunks(sub_text, int(cfg.get("words_per_chunk", 5)))
         if chunks:
@@ -1369,13 +1441,14 @@ def _build_mashup_video(
                 last_v = out_lbl
                 next_idx += 1
 
-    # 4. Xử lý âm thanh nền (BGM) đảm bảo 100% có tiếng (loop vô hạn + normalize=0)
+    # 4. Nhạc nền đã pre-decode sang WAV chuẩn (tự nhảy bài khác nếu bài chọn hỏng -> không bao giờ lỗi matches no streams)
     a_filters: list[str] = []
     audio_map = "0:a"
-    if bgm_path and bgm_path.exists():
-        inputs += ["-stream_loop", "-1", "-i", str(bgm_path)]
+    clean_bgm_wav, _used_bgm_name = _prepare_clean_bgm_wav(bgm_path, work_dir, total_dur)
+    if clean_bgm_wav is not None and clean_bgm_wav.exists():
+        inputs += ["-i", str(clean_bgm_wav)]
         bgm_idx = next_idx
-        bgm_vol = max(0.05, min(2.0, float(cfg.get("bgm_vol", 0.40))))
+        bgm_vol = max(0.10, min(2.0, float(cfg.get("bgm_vol", 0.45))))
         fade_out_st = max(0.5, total_dur - 0.8)
         mix_mode = str(cfg.get("bgm_mix_mode") or "Chỉ nhạc nền (Tắt tiếng gốc cho sạch)")
         if "Chỉ nhạc nền" in mix_mode:
