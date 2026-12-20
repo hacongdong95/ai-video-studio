@@ -242,9 +242,9 @@ def _download_video(item: dict[str, str], out_path: Path) -> bool:
             cmd = [
                 sys.executable, "-m", "yt_dlp",
                 *c_args,
-                "--extractor-args", "youtube:player_client=android,ios,web",
+                
                 "--force-ipv4",
-                "-f", "b[ext=mp4]/b/bv*[ext=mp4]+ba[ext=m4a]",
+                "-f", "bv*[ext=mp4]+ba[ext=m4a]/b[ext=mp4]/bv*+ba/b",
                 "--merge-output-format", "mp4",
                 "--no-playlist",
                 "--no-warnings",
