@@ -3,11 +3,13 @@ from __future__ import annotations
 import csv
 import io
 import json
+import os
 import random
 import re
 import subprocess
 import tempfile
 import time
+import unicodedata
 from pathlib import Path
 from typing import Any
 
@@ -17,6 +19,7 @@ import streamlit as st
 st.set_page_config(page_title="Auto Product Mashup (Shopee Aff)", page_icon="🔥", layout="wide")
 
 BGM_DIR = Path("assets/bgm_drops")
+PRESET_FILE = Path("remix_presets.json")
 DEFAULT_GDRIVE_FOLDER_ID = "1Tu7BK4j73RS2eKnG9cHVgrKTvibTS-md"
 
 _BAN_SHOPEE_WORDS = [
@@ -28,6 +31,70 @@ _BAN_SHOPEE_WORDS = [
     r"\bfacebook\b", r"\bfb\b", r"\bzalo\b", r"\binstagram\b", r"\byoutube\b",
     r"\b0\d{8,10}\b", r"@[a-zA-Z0-9._-]+", r"https?://\S+",
 ]
+
+
+def _load_shared_watermark_preset() -> dict[str, Any]:
+    """Đọc cấu hình watermark/logo mặc định từ remix_presets.json (dùng chung với các tab trước)."""
+    defaults: dict[str, Any] = {
+        "watermark_text": "GiaDinhSuDo",
+        "watermark_opacity": 0.45,
+        "watermark_fontsize": 34,
+        "watermark_random_move": True,
+        "logo_opacity": 0.85,
+        "logo_width": 160,
+        "sub_fontsize": 38,
+        "font_path": "",
+    }
+    if PRESET_FILE.exists():
+        try:
+            raw = json.loads(PRESET_FILE.read_text(encoding="utf-8"))
+            if isinstance(raw, dict):
+                # Hỗ trợ cả dạng dict phẳng lẫn dict lồng theo tên preset
+                src = raw.get("default") if isinstance(raw.get("default"), dict) else raw
+                for k_map, d_key in [
+                    (("watermark_text", "wm_text", "watermark"), "watermark_text"),
+                    (("watermark_opacity", "wm_opacity", "opacity"), "watermark_opacity"),
+                    (("watermark_fontsize", "wm_fontsize", "wm_size"), "watermark_fontsize"),
+                    (("logo_opacity",), "logo_opacity"),
+                    (("logo_width", "logo_size"), "logo_width"),
+                    (("sub_fontsize", "subtitle_fontsize"), "sub_fontsize"),
+                    (("font_path", "font"), "font_path"),
+                ]:
+                    for k in k_map:
+                        if k in src and src[k] not in (None, ""):
+                            defaults[d_key] = src[k]
+                            break
+        except Exception:
+            pass
+    # Ép mặc định tên thương hiệu theo quy mẫu tool
+    if not str(defaults.get("watermark_text", "")).strip():
+        defaults["watermark_text"] = "GiaDinhSuDo"
+    return defaults
+
+
+def _find_vietnamese_font(preferred: str = "") -> str:
+    """Tìm font hỗ trợ tiếng Việt có sẵn trên máy Windows/Linux để FFmpeg drawtext không lỗi dấu."""
+    candidates = []
+    if preferred:
+        candidates.append(Path(preferred))
+    candidates += [
+        Path("assets/fonts/Roboto-Bold.ttf"),
+        Path("assets/fonts/Montserrat-Bold.ttf"),
+        Path("C:/Windows/Fonts/arialbd.ttf"),
+        Path("C:/Windows/Fonts/arial.ttf"),
+        Path("C:/Windows/Fonts/segoeuib.ttf"),
+        Path("C:/Windows/Fonts/segoeui.ttf"),
+        Path("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"),
+        Path("/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf"),
+    ]
+    for p in candidates:
+        if p.exists():
+            return p.resolve().as_posix().replace(":", r"\:")
+    return ""
+
+
+def _strip_accents(s: str) -> str:
+    return "".join(c for c in unicodedata.normalize("NFD", s) if unicodedata.category(c) != "Mn").replace("đ", "d").replace("Đ", "D")
 
 
 def _sanitize_for_shopee(text: str) -> str:
@@ -46,7 +113,6 @@ def _get_gemini_key(user_key: str) -> str:
                 return str(st.secrets[k]).strip()
     except Exception:
         pass
-    import os
     return os.environ.get("GEMINI_API_KEY", "").strip()
 
 
@@ -57,67 +123,88 @@ def _list_bgms() -> list[Path]:
 
 
 def _search_tiktok_videos(query: str, max_results: int = 5) -> list[dict[str, str]]:
-    """Tìm video TikTok theo từ khóa qua tikwm API (fallback yt-dlp)."""
+    """Tìm video TikTok theo nhiều biến thể từ khóa (gốc, bỏ dấu, rút gọn) qua tikwm + fallback yt-dlp."""
+    q_clean = query.strip()
+    words = q_clean.split()
+    queries_to_try = [q_clean]
+    q_no_accent = _strip_accents(q_clean)
+    if q_no_accent.lower() != q_clean.lower():
+        queries_to_try.append(q_no_accent)
+    if len(words) > 3:
+        queries_to_try.append(" ".join(words[-3:]))
+        queries_to_try.append(" ".join(words[:3]))
+
+    seen_urls: set[str] = set()
     found: list[dict[str, str]] = []
-    # 1. Thử tikwm search API (nhanh, không watermark)
-    try:
-        r = requests.get(
-            "https://www.tikwm.com/api/feed/search",
-            params={"keywords": query, "count": max_results + 5, "cursor": 0},
-            headers={"User-Agent": "Mozilla/5.0"},
-            timeout=20,
-        )
-        if r.status_code == 200:
-            data = (r.json() or {}).get("data") or {}
-            videos = data.get("videos") or []
-            for v in videos:
-                play_url = v.get("play") or v.get("wmplay")
-                if not play_url:
-                    continue
-                if play_url.startswith("/"):
-                    play_url = "https://www.tikwm.com" + play_url
-                found.append({
-                    "title": str(v.get("title") or ""),
-                    "url": play_url,
-                    "author": str((v.get("author") or {}).get("nickname") or ""),
-                    "duration": str(v.get("duration") or 0),
-                })
-                if len(found) >= max_results:
-                    break
-    except Exception:
-        pass
+
+    for q in queries_to_try:
+        if len(found) >= max_results:
+            break
+        # 1. tikwm search API
+        try:
+            r = requests.get(
+                "https://www.tikwm.com/api/feed/search",
+                params={"keywords": q, "count": max_results + 6, "cursor": 0},
+                headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"},
+                timeout=20,
+            )
+            if r.status_code == 200:
+                videos = ((r.json() or {}).get("data") or {}).get("videos") or []
+                for v in videos:
+                    play_url = v.get("play") or v.get("wmplay")
+                    if not play_url:
+                        continue
+                    if play_url.startswith("/"):
+                        play_url = "https://www.tikwm.com" + play_url
+                    if play_url in seen_urls:
+                        continue
+                    seen_urls.add(play_url)
+                    found.append({
+                        "title": str(v.get("title") or ""),
+                        "url": play_url,
+                        "author": str((v.get("author") or {}).get("nickname") or ""),
+                        "duration": str(v.get("duration") or 0),
+                    })
+                    if len(found) >= max_results:
+                        break
+        except Exception:
+            pass
 
     if found:
-        return found
+        return found[:max_results]
 
-    # 2. Fallback yt-dlp nếu tikwm bị chặn
-    try:
-        cmd = [
-            "yt-dlp",
-            f"tiktoksearch{max_results}:{query}",
-            "--dump-json",
-            "--no-warnings",
-            "--skip-download",
-        ]
-        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=45)
-        for line in proc.stdout.splitlines():
-            line = line.strip()
-            if not line:
-                continue
-            try:
-                jd = json.loads(line)
-                u = jd.get("webpage_url") or jd.get("url")
-                if u:
-                    found.append({
-                        "title": str(jd.get("title") or ""),
-                        "url": str(u),
-                        "author": str(jd.get("uploader") or ""),
-                        "duration": str(jd.get("duration") or 0),
-                    })
-            except Exception:
-                continue
-    except Exception:
-        pass
+    # 2. Fallback yt-dlp
+    for q in queries_to_try[:2]:
+        try:
+            cmd = [
+                "yt-dlp",
+                f"tiktoksearch{max_results}:{q}",
+                "--dump-json",
+                "--no-warnings",
+                "--skip-download",
+            ]
+            proc = subprocess.run(cmd, capture_output=True, text=True, timeout=45)
+            for line in proc.stdout.splitlines():
+                line = line.strip()
+                if not line:
+                    continue
+                try:
+                    jd = json.loads(line)
+                    u = jd.get("webpage_url") or jd.get("url")
+                    if u and u not in seen_urls:
+                        seen_urls.add(u)
+                        found.append({
+                            "title": str(jd.get("title") or ""),
+                            "url": str(u),
+                            "author": str(jd.get("uploader") or ""),
+                            "duration": str(jd.get("duration") or 0),
+                        })
+                except Exception:
+                    continue
+            if found:
+                break
+        except Exception:
+            pass
     return found[:max_results]
 
 
@@ -125,7 +212,6 @@ def _download_video(item: dict[str, str], out_path: Path) -> bool:
     url = item.get("url", "")
     if not url:
         return False
-    # Tải trực tiếp nếu là link .mp4 từ tikwm
     if "tikwm.com" in url or url.endswith(".mp4"):
         try:
             with requests.get(url, stream=True, headers={"User-Agent": "Mozilla/5.0"}, timeout=35) as r:
@@ -138,7 +224,6 @@ def _download_video(item: dict[str, str], out_path: Path) -> bool:
                         return True
         except Exception:
             pass
-    # Fallback yt-dlp
     try:
         cmd = ["yt-dlp", "-f", "mp4/best", "-o", str(out_path), "--no-warnings", url]
         subprocess.run(cmd, capture_output=True, timeout=60)
@@ -159,9 +244,8 @@ def _get_duration(path: Path) -> float:
 
 
 def _generate_shopee_script(product_name: str, raw_captions: list[str], api_key: str) -> dict[str, Any]:
-    """Dùng Gemini viết sub mới hoàn toàn, tiêu đề + #giadinhsudo và hashtag chung sạch."""
     fallback_title = _sanitize_for_shopee(f"Review nhanh {product_name} đáng mua nhất hiện nay") + " #giadinhsudo"
-    fallback_sub = _sanitize_for_shopee(f"Ai đang tìm {product_name} thì tham khảo ngay mẫu này, dùng rất tiện lợi và bền đẹp.")
+    fallback_sub = _sanitize_for_shopee(f"Ai đang tìm {product_name} thì tham khảo ngay mẫu này, dùng rất tiện lợi.")
     fallback_tags = "#giadung #review #tienich #sanphamhot #giadinhsudo"
     if not api_key:
         return {"title": fallback_title, "sub_text": fallback_sub, "hashtags": fallback_tags}
@@ -173,7 +257,7 @@ def _generate_shopee_script(product_name: str, raw_captions: list[str], api_key:
         f"Thông tin tham khảo từ các video gốc:\n{joined}\n\n"
         "YÊU CẦU BẮT BUỘC:\n"
         "1. TUYỆT ĐỐI KHÔNG chứa từ nào liên quan TikTok, Douyin, FYP, xuhuong, giỏ hàng vàng, góc trái màn hình, @username, SĐT, Zalo, Facebook.\n"
-        "2. Viết lại 1 câu sub/thuyết minh ngắn (sub_text, 12-22 từ) hấp dẫn, tự nhiên để chèn trực tiếp lên video.\n"
+        "2. Viết lại 1 câu sub/thuyết minh ngắn (sub_text, 12-20 từ) hấp dẫn, tự nhiên để chèn trực tiếp lên video.\n"
         "3. Viết 1 tiêu đề đăng Shopee (title, 10-18 từ, không chứa hashtag).\n"
         "4. Chọn 4-6 hashtag CHUNG CHUNG về sản phẩm/công dụng/đời sống (hashtags).\n"
         'Chỉ trả về DUY NHẤT JSON: {"title": "...", "sub_text": "...", "hashtags": ["tag1", "tag2"]}'
@@ -219,9 +303,15 @@ def _build_mashup_video(
     bgm_path: Path | None,
     sub_text: str,
     watermark_text: str,
+    wm_opacity: float,
+    wm_fontsize: int,
+    wm_random_move: bool,
     logo_path: Path | None,
+    logo_opacity: float,
+    logo_width: int,
+    sub_fontsize: int,
+    font_path: str,
 ) -> bool:
-    """Cắt, chuẩn hóa 1080x1920, ghép nối nhiều clip, chèn nhạc nền, sub và watermark/logo."""
     seg_paths: list[Path] = []
     for idx, cp in enumerate(clips):
         dur = _get_duration(cp)
@@ -265,24 +355,34 @@ def _build_mashup_video(
     last_v = "[0:v]"
     in_idx = 1
 
-    # Chèn logo ảnh PNG nếu có
+    # Chèn logo ảnh PNG kèm độ mờ đồng bộ với các tab khác
     if logo_path and logo_path.exists():
         inputs += ["-i", str(logo_path)]
-        v_filters.append(f"[{in_idx}:v]scale=180:-1[lg];{last_v}[lg]overlay=W-w-36:36[vlg]")
+        v_filters.append(
+            f"[{in_idx}:v]format=rgba,colorchannelmixer=aa={logo_opacity:.2f},scale={logo_width}:-1[lg];"
+            f"{last_v}[lg]overlay=W-w-36:36[vlg]"
+        )
         last_v = "[vlg]"
         in_idx += 1
 
-    # Chèn watermark chữ & sub nếu hệ thống có font hỗ trợ drawtext
-    safe_wm = watermark_text.replace("'", "").replace(":", " ")
-    safe_sub = sub_text.replace("'", "").replace(":", " ")[:90]
+    font_opt = f"fontfile='{font_path}':" if font_path else ""
+    safe_wm = watermark_text.replace("'", "").replace(":", " ").strip()
+    safe_sub = sub_text.replace("'", "").replace(":", " ").strip()[:90]
     draw_parts = []
     if safe_wm:
+        if wm_random_move:
+            # Chạy random mượt các vùng an toàn trên màn hình (mỗi ~2.5 giây nhảy vị trí 1 lần)
+            x_expr = "if(lt(mod(t\\,10)\\,2.5)\\,60\\,if(lt(mod(t\\,10)\\,5)\\,w-tw-60\\,if(lt(mod(t\\,10)\\,7.5)\\,(w-tw)/2\\,80)))"
+            y_expr = "if(lt(mod(t\\,10)\\,2.5)\\,140\\,if(lt(mod(t\\,10)\\,5)\\,h/2-th\\,if(lt(mod(t\\,10)\\,7.5)\\,280\\,h-420)))"
+        else:
+            x_expr = "36"
+            y_expr = "42"
         draw_parts.append(
-            f"drawtext=text='{safe_wm}':fontcolor=white@0.85:fontsize=34:x=36:y=42:box=1:boxcolor=black@0.35:boxborderw=8"
+            f"drawtext={font_opt}text='{safe_wm}':fontcolor=white@{wm_opacity:.2f}:fontsize={wm_fontsize}:x={x_expr}:y={y_expr}:shadowcolor=black@0.45:shadowx=2:shadowy=2"
         )
     if safe_sub:
         draw_parts.append(
-            f"drawtext=text='{safe_sub}':fontcolor=yellow:fontsize=40:x=(w-text_w)/2:y=h-220:box=1:boxcolor=black@0.55:boxborderw=12"
+            f"drawtext={font_opt}text='{safe_sub}':fontcolor=yellow:fontsize={sub_fontsize}:x=(w-text_w)/2:y=h-220:box=1:boxcolor=black@0.55:boxborderw=12"
         )
     if draw_parts:
         v_filters.append(f"{last_v}{','.join(draw_parts)}[vout]")
@@ -334,21 +434,31 @@ def _upload_to_gdrive(file_path: Path, mime_type: str = "video/mp4") -> str | No
 
 
 # ================= GIAO DIỆN CHÍNH =================
+shared_wm = _load_shared_watermark_preset()
+resolved_font = _find_vietnamese_font(str(shared_wm.get("font_path") or ""))
+
 st.title("🔥 Auto Product Mashup → Video Shopee Affiliate")
-st.caption("Chỉ cần nhập tên sản phẩm → tự tìm 4–5 video TikTok → tải & lắp ghép thành 1 video mới → tự viết Sub sạch Shopee, đóng Watermark/Logo & xuất MP4.")
+st.caption("Chỉ cần nhập tên sản phẩm → tự tìm 4–5 video TikTok → tải & lắp ghép thành 1 video mới → tự viết Sub sạch Shopee, đóng Watermark GiaDinhSuDo chạy random & Logo.")
 
 c1, c2 = st.columns([2, 1])
 with c1:
-    product_query = st.text_input("Tên sản phẩm cần làm video", placeholder="VD: Nồi chiên không dầu Sunhouse SHD4026")
+    product_query = st.text_input("Tên sản phẩm cần làm video", placeholder="VD: Sữa hạt lợi sữa Cari Mum")
     gemini_key_in = st.text_input("Gemini API Key (để trống sẽ tự lấy từ secrets/env)", type="password")
 with c2:
     num_videos = st.slider("Số video TikTok tải về để ghép", min_value=2, max_value=6, value=4)
     sec_per_clip = st.slider("Số giây lấy từ mỗi video", min_value=2.0, max_value=8.0, value=4.5, step=0.5)
 
-c3, c4 = st.columns(2)
-with c3:
-    wm_text = st.text_input("Watermark chữ (góc trái trên)", value="@giadinhsudo")
-with c4:
+with st.expander("🎨 Cấu hình Watermark & Logo (đồng bộ quy mẫu chung)", expanded=True):
+    w1, w2, w3 = st.columns([2, 1, 1])
+    with w1:
+        wm_text = st.text_input("Watermark chữ", value=str(shared_wm["watermark_text"]))
+        wm_random_move = st.checkbox("Chạy random trên màn hình", value=bool(shared_wm["watermark_random_move"]))
+    with w2:
+        wm_opacity = st.slider("Độ mờ Watermark", 0.1, 1.0, float(shared_wm["watermark_opacity"]), 0.05)
+        wm_fontsize = st.number_input("Cỡ chữ Watermark", 18, 72, int(shared_wm["watermark_fontsize"]))
+    with w3:
+        logo_opacity = st.slider("Độ mờ Logo", 0.1, 1.0, float(shared_wm["logo_opacity"]), 0.05)
+        logo_width = st.number_input("Chiều rộng Logo (px)", 80, 360, int(shared_wm["logo_width"]))
     logo_upload = st.file_uploader("Logo PNG đè góc phải (tùy chọn)", type=["png", "jpg", "jpeg"])
 
 bgm_list = _list_bgms()
@@ -368,7 +478,7 @@ if st.button("🚀 Tìm video, lắp ghép & xuất video Shopee sạch", type="
         items = _search_tiktok_videos(product_query.strip(), max_results=num_videos)
         if not items:
             status.update(label="Không tìm thấy video phù hợp trên TikTok.", state="error")
-            st.error("Thử rút gọn tên sản phẩm (bỏ mã phụ) hoặc chạy lại sau vài giây.")
+            st.error("Thử rút gọn tên sản phẩm (bỏ từ phụ) hoặc chạy lại sau vài giây.")
             st.stop()
 
         downloaded: list[Path] = []
@@ -404,7 +514,14 @@ if st.button("🚀 Tìm video, lắp ghép & xuất video Shopee sạch", type="
             bgm_path=chosen_bgm,
             sub_text=meta["sub_text"],
             watermark_text=wm_text,
+            wm_opacity=float(wm_opacity),
+            wm_fontsize=int(wm_fontsize),
+            wm_random_move=bool(wm_random_move),
             logo_path=logo_p,
+            logo_opacity=float(logo_opacity),
+            logo_width=int(logo_width),
+            sub_fontsize=int(shared_wm["sub_fontsize"]),
+            font_path=resolved_font,
         )
 
         if not ok:
