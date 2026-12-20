@@ -4487,7 +4487,7 @@ if bgms:
                 auto_shuffle_each_run = st.checkbox(
                     "🔀 Tự bốc bài ngẫu nhiên mới mỗi lần bấm Xuất",
                     value=False,
-                    key="p8_auto_shuffle_run",
+                    key="p8_auto_shuffle_run_l4490",
                 )
         with bc2:
             try:
