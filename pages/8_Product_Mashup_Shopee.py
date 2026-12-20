@@ -127,59 +127,79 @@ _LAST_SEARCH_ERRORS: list[str] = []
 
 
 def _search_tiktok_videos(query: str, max_results: int = 5) -> list[dict[str, str]]:
-    """Tìm URL video TikTok thật qua DuckDuckGo HTML (vượt Cloudflare 403 của tikwm và lỗi tiktoksearch của yt-dlp)."""
+    """Tự tìm video theo tên sản phẩm: ưu tiên TikTok qua DDGS, fallback YouTube Shorts qua yt-dlp."""
     _LAST_SEARCH_ERRORS.clear()
-    q_clean = query.strip()
-    queries_to_try = [
-        f'site:tiktok.com/video "{q_clean}"',
-        f"site:tiktok.com {q_clean} review",
-        f"site:tiktok.com {_strip_accents(q_clean)}",
-    ]
+    q_clean = re.sub(r"\s+", " ", query).strip()
     seen_urls: set[str] = set()
     found: list[dict[str, str]] = []
-    headers = {
-        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36",
-        "Accept-Language": "vi-VN,vi;q=0.9,en-US;q=0.8",
-    }
 
-    import urllib.parse
-    for q in queries_to_try:
-        if len(found) >= max_results:
-            break
-        try:
-            r = requests.post(
-                "https://html.duckduckgo.com/html/",
-                data={"q": q},
-                headers=headers,
-                timeout=20,
-            )
-            if r.status_code != 200:
-                _LAST_SEARCH_ERRORS.append(f"DuckDuckGo HTTP {r.status_code} ({q})")
-                continue
-            html = r.text
-            # Bắt tất cả link dạng tiktok.com/@user/video/1234567890
-            raw_links = re.findall(r"https?://(?:www\.)?tiktok\.com/@[A-Za-z0-9._-]+/video/\d+", html)
-            # Bắt thêm link bị bọc trong uddg=...
-            for enc in re.findall(r"uddg=([^&\"']+)", html):
-                dec = urllib.parse.unquote(enc)
-                m = re.search(r"https?://(?:www\.)?tiktok\.com/@[A-Za-z0-9._-]+/video/\d+", dec)
-                if m:
-                    raw_links.append(m.group(0))
-            for u in raw_links:
-                u_norm = u.split("?")[0].rstrip("/")
-                if u_norm in seen_urls:
-                    continue
-                seen_urls.add(u_norm)
-                found.append({
-                    "title": f"{q_clean} (video #{len(found)+1})",
-                    "url": u_norm,
-                    "author": "",
-                    "duration": "0",
-                })
+    # 1. Tìm video TikTok qua thư viện duckduckgo_search (DDGS)
+    try:
+        from duckduckgo_search import DDGS
+        ddg_queries = [
+            f"site:tiktok.com {q_clean}",
+            f"site:tiktok.com {_strip_accents(q_clean)} review",
+        ]
+        with DDGS() as ddgs:
+            for dq in ddg_queries:
                 if len(found) >= max_results:
                     break
-        except Exception as _e:
-            _LAST_SEARCH_ERRORS.append(f"DuckDuckGo ({q}): {_e}")
+                try:
+                    results = ddgs.text(dq, max_results=15) or []
+                    for item in results:
+                        href = str(item.get("href") or item.get("url") or "")
+                        m = re.search(r"https?://(?:www\.)?tiktok\.com/@[A-Za-z0-9._-]+/video/\d+", href)
+                        if m:
+                            u = m.group(0).split("?")[0].rstrip("/")
+                            if u not in seen_urls:
+                                seen_urls.add(u)
+                                found.append({
+                                    "title": str(item.get("title") or q_clean),
+                                    "url": u,
+                                    "author": "",
+                                    "duration": "0",
+                                })
+                                if len(found) >= max_results:
+                                    break
+                except Exception as _e_inner:
+                    _LAST_SEARCH_ERRORS.append(f"DDGS ({dq}): {_e_inner}")
+    except Exception as _e_ddgs:
+        _LAST_SEARCH_ERRORS.append(f"DDGS import/init: {_e_ddgs}")
+
+    if found:
+        return found[:max_results]
+
+    # 2. Fallback tự động: tìm video review dọc trên YouTube Shorts qua yt-dlp (không bao giờ cần dán link)
+    try:
+        yt_q = f"ytsearch{max_results + 3}:{q_clean} shorts review"
+        proc = subprocess.run(
+            [sys.executable, "-m", "yt_dlp", yt_q, "--dump-json", "--no-warnings", "--skip-download"],
+            capture_output=True, text=True, timeout=45,
+        )
+        for line in proc.stdout.splitlines():
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                jd = json.loads(line)
+                u = jd.get("webpage_url") or jd.get("url")
+                dur = float(jd.get("duration") or 0)
+                if u and u not in seen_urls and 5 <= dur <= 180:
+                    seen_urls.add(u)
+                    found.append({
+                        "title": str(jd.get("title") or q_clean),
+                        "url": str(u),
+                        "author": str(jd.get("uploader") or ""),
+                        "duration": str(int(dur)),
+                    })
+                    if len(found) >= max_results:
+                        break
+            except Exception:
+                continue
+        if not found and proc.stderr.strip():
+            _LAST_SEARCH_ERRORS.append(f"yt-dlp Shorts: {proc.stderr.strip()[:250]}")
+    except Exception as _e_yt:
+        _LAST_SEARCH_ERRORS.append(f"yt-dlp Shorts: {_e_yt}")
 
     return found[:max_results]
 
