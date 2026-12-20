@@ -4315,9 +4315,6 @@ elif _latest_job and _latest_job.get("status") == "done":
             mime="text/csv",
             key=f"p8_csv_{_done_jid}",
         )
-                _lpc1, _lpc2 = st.columns(2)
-                cfg["wm_logo_x"] = _lpc1.slider("Vị trí Logo X (%)", 0, 100, int(cfg.get("wm_logo_x", 82)), key="p8_logo_x")
-                cfg["wm_logo_y"] = _lpc2.slider("Vị trí Logo Y (%)", 0, 100, int(cfg.get("wm_logo_y", 84)), key="p8_logo_y")
         with lg_c2:
             cfg["wm_logo_w"] = st.slider("Cỡ Logo (% chiều rộng)", 8, 30, int(cfg.get("wm_logo_w", 15)))
         with lg_c3:
