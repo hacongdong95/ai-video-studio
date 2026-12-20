@@ -1,3 +1,4 @@
 ffmpeg
-fonts-dejavu-core
-fonts-noto-core
+chromium
+libnspr4
+libnss3

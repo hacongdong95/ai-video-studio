@@ -124,143 +124,214 @@ def _list_bgms() -> list[Path]:
 
 
 _LAST_SEARCH_ERRORS: list[str] = []
+_LAST_DOWNLOAD_ERRORS: list[str] = []
+
+
+def _extract_tiktok_urls(text: str) -> list[str]:
+    import urllib.parse
+    if not text:
+        return []
+    candidates = [text]
+    try:
+        candidates.append(urllib.parse.unquote(text))
+    except Exception:
+        pass
+    out: list[str] = []
+    seen: set[str] = set()
+    for blob in candidates:
+        for m in re.findall(r"https?://(?:www\.|m\.)?tiktok\.com/@[A-Za-z0-9._-]+/video/\d+", blob):
+            u = m.replace("://m.tiktok.com", "://www.tiktok.com").split("?")[0].rstrip("/")
+            if u not in seen:
+                seen.add(u)
+                out.append(u)
+    return out
+
+
+def _http_get_chrome(url: str, params: dict[str, Any] | None = None, timeout: int = 20) -> tuple[int, str]:
+    """Gửi GET giả lập trình duyệt Chrome (ưu tiên primp để vượt chống bot, fallback requests)."""
+    headers = {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+        "Accept-Language": "vi-VN,vi;q=0.9,en-US;q=0.8",
+    }
+    try:
+        import primp
+        for imp in ("chrome_131", "chrome_128", "chrome_120"):
+            try:
+                client = primp.Client(impersonate=imp, timeout=timeout)
+                r = client.get(url, params=params, headers=headers)
+                return int(getattr(r, "status_code", 0)), str(getattr(r, "text", ""))
+            except Exception:
+                continue
+    except Exception:
+        pass
+    r = requests.get(url, params=params, headers=headers, timeout=timeout)
+    return r.status_code, r.text
 
 
 def _search_tiktok_videos(query: str, max_results: int = 5) -> list[dict[str, str]]:
-    """CHỈ tìm video TikTok thật bằng Playwright mở trực tiếp trang tìm kiếm TikTok (bỏ hẳn fallback YouTube)."""
+    """CHỈ tìm video TikTok (3 lớp: Bing TLS-Chrome -> DDGS Videos+Text -> Playwright system Chromium)."""
     _LAST_SEARCH_ERRORS.clear()
     import urllib.parse
     q_clean = re.sub(r"\s+", " ", query).strip()
+    q_no_acc = _strip_accents(q_clean)
     seen_urls: set[str] = set()
     found: list[dict[str, str]] = []
 
-    search_url = f"https://www.tiktok.com/search/video?q={urllib.parse.quote(q_clean)}"
-    try:
-        from playwright.sync_api import sync_playwright
-        # Tự động tải Chromium nếu chạy trên môi trường Cloud chưa có trình duyệt
-        if not Path("/home/appuser/.cache/ms-playwright").exists() and os.name != "nt":
-            subprocess.run([sys.executable, "-m", "playwright", "install", "chromium"], capture_output=True, timeout=180)
-        with sync_playwright() as p:
-            browser = p.chromium.launch(headless=True)
-            context = browser.new_context(
-                user_agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36",
-                locale="vi-VN",
-            )
-            page = context.new_page()
-            page.goto(search_url, wait_until="domcontentloaded", timeout=30000)
-            page.wait_for_timeout(4500)
-            # Cuộn nhẹ để tải thêm kết quả
-            for _ in range(2):
-                page.mouse.wheel(0, 1200)
-                page.wait_for_timeout(1500)
+    def _add_item(url: str, title: str = "") -> None:
+        if url and url not in seen_urls and len(found) < max_results:
+            seen_urls.add(url)
+            found.append({
+                "title": (title or q_clean)[:120],
+                "url": url,
+                "author": "",
+                "duration": "0",
+            })
 
-            hrefs = page.eval_on_selector_all(
-                'a[href*="/video/"]',
-                "els => els.map(e => ({href: e.href || '', title: (e.innerText || e.title || '').trim()}))",
-            )
-            browser.close()
+    # LỚP 1: Bing Search & Bing Videos (ổn định trên IP Cloud, không bị TikTok CAPTCHA)
+    bing_queries = [
+        f'site:tiktok.com/video "{q_clean}"',
+        f"site:tiktok.com {q_clean}",
+        f"site:tiktok.com {q_no_acc} review",
+    ]
+    for bq in bing_queries:
+        if len(found) >= max_results:
+            break
+        for endpoint in ("https://www.bing.com/search", "https://www.bing.com/videos/search"):
+            if len(found) >= max_results:
+                break
+            try:
+                st_code, body = _http_get_chrome(endpoint, params={"q": bq, "count": "20"}, timeout=18)
+                if st_code == 200:
+                    for u in _extract_tiktok_urls(body):
+                        _add_item(u, f"{q_clean} (TikTok)")
+                else:
+                    _LAST_SEARCH_ERRORS.append(f"Bing {st_code} ({bq})")
+            except Exception as _eb:
+                _LAST_SEARCH_ERRORS.append(f"Bing ({bq}): {_eb}")
 
-        for item in hrefs:
-            href = str(item.get("href") or "")
-            m = re.search(r"https?://(?:www\.)?tiktok\.com/@[A-Za-z0-9._-]+/video/\d+", href)
-            if m:
-                u = m.group(0).split("?")[0].rstrip("/")
-                if u not in seen_urls:
-                    seen_urls.add(u)
-                    found.append({
-                        "title": str(item.get("title") or q_clean)[:120],
-                        "url": u,
-                        "author": "",
-                        "duration": "0",
-                    })
-                    if len(found) >= max_results:
-                        break
-    except Exception as _e_pw:
-        _LAST_SEARCH_ERRORS.append(f"Playwright TikTok search: {_e_pw}")
-
-    if found:
+    if len(found) >= max_results:
         return found[:max_results]
 
-    # Dự phòng thứ 2: DDGS chỉ lọc site:tiktok.com (không bao giờ sang YouTube)
+    # LỚP 2: DDGS (cả tab Videos lẫn Text, lọc đúng link tiktok.com/@.../video/...)
     try:
         from duckduckgo_search import DDGS
         with DDGS() as ddgs:
-            results = ddgs.text(f"site:tiktok.com {q_clean}", max_results=15) or []
-            for item in results:
-                href = str(item.get("href") or item.get("url") or "")
-                m = re.search(r"https?://(?:www\.)?tiktok\.com/@[A-Za-z0-9._-]+/video/\d+", href)
-                if m:
-                    u = m.group(0).split("?")[0].rstrip("/")
-                    if u not in seen_urls:
-                        seen_urls.add(u)
-                        found.append({
-                            "title": str(item.get("title") or q_clean),
-                            "url": u,
-                            "author": "",
-                            "duration": "0",
-                        })
-                        if len(found) >= max_results:
-                            break
+            for dq in (f"{q_clean} tiktok", f"site:tiktok.com {q_clean}", f"site:tiktok.com {q_no_acc}"):
+                if len(found) >= max_results:
+                    break
+                try:
+                    for item in (ddgs.videos(dq, max_results=15) or []):
+                        blob = " ".join(str(item.get(k) or "") for k in ("content", "embed_url", "url", "href"))
+                        for u in _extract_tiktok_urls(blob):
+                            _add_item(u, str(item.get("title") or q_clean))
+                except Exception as _edv:
+                    _LAST_SEARCH_ERRORS.append(f"DDGS videos ({dq}): {_edv}")
+                try:
+                    for item in (ddgs.text(dq, max_results=15) or []):
+                        blob = " ".join(str(item.get(k) or "") for k in ("href", "url", "body"))
+                        for u in _extract_tiktok_urls(blob):
+                            _add_item(u, str(item.get("title") or q_clean))
+                except Exception as _edt:
+                    _LAST_SEARCH_ERRORS.append(f"DDGS text ({dq}): {_edt}")
     except Exception as _e_ddgs:
-        _LAST_SEARCH_ERRORS.append(f"DDGS TikTok: {_e_ddgs}")
+        _LAST_SEARCH_ERRORS.append(f"DDGS init: {_e_ddgs}")
+
+    if len(found) >= max_results:
+        return found[:max_results]
+
+    # LỚP 3: Playwright ưu tiên dùng Chromium hệ thống (/usr/bin/chromium từ packages.txt)
+    try:
+        from playwright.sync_api import sync_playwright
+        launch_kwargs: dict[str, Any] = {
+            "headless": True,
+            "args": ["--no-sandbox", "--disable-dev-shm-usage", "--disable-gpu"],
+        }
+        for sys_chrome in ("/usr/bin/chromium", "/usr/bin/chromium-browser", "/usr/bin/google-chrome"):
+            if Path(sys_chrome).exists():
+                launch_kwargs["executable_path"] = sys_chrome
+                break
+        with sync_playwright() as p:
+            browser = p.chromium.launch(**launch_kwargs)
+            context = browser.new_context(
+                user_agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+                locale="vi-VN",
+            )
+            page = context.new_page()
+            search_url = f"https://www.tiktok.com/search/video?q={urllib.parse.quote(q_clean)}"
+            page.goto(search_url, wait_until="domcontentloaded", timeout=30000)
+            page.wait_for_timeout(4500)
+            for _ in range(2):
+                page.mouse.wheel(0, 1200)
+                page.wait_for_timeout(1200)
+            html_content = page.content()
+            browser.close()
+        for u in _extract_tiktok_urls(html_content):
+            _add_item(u, f"{q_clean} (TikTok)")
+    except Exception as _e_pw:
+        _LAST_SEARCH_ERRORS.append(f"Playwright TikTok: {_e_pw}")
 
     return found[:max_results]
+
 
 def _download_video(item: dict[str, str], out_path: Path) -> bool:
     url = item.get("url", "")
     if not url:
         return False
-    # Tải trực tiếp nếu là link .mp4 từ tikwm
-    if "tikwm.com" in url or url.endswith(".mp4"):
+
+    def _save_direct_mp4(mp4_url: str) -> bool:
         try:
-            with requests.get(url, stream=True, headers={"User-Agent": "Mozilla/5.0"}, timeout=35) as r:
+            with requests.get(mp4_url, stream=True, headers={"User-Agent": "Mozilla/5.0"}, timeout=40) as r:
                 if r.status_code == 200:
                     with open(out_path, "wb") as f:
                         for chunk in r.iter_content(chunk_size=1024 * 256):
                             if chunk:
                                 f.write(chunk)
-                    if out_path.exists() and out_path.stat().st_size > 50_000:
-                        return True
-        except Exception as _e:
-            _LAST_DOWNLOAD_ERRORS.append(f"Direct ({url[:60]}): {_e}")
+                    return out_path.exists() and out_path.stat().st_size > 50_000
+        except Exception as _ed:
+            _LAST_DOWNLOAD_ERRORS.append(f"Direct ({mp4_url[:50]}): {_ed}")
+        return False
 
-    # Tải qua yt-dlp: ưu tiên dùng cookies.txt nếu có, sau đó thử --cookies-from-browser (edge/chrome/firefox)
+    if "tikwm.com" in url or url.endswith(".mp4"):
+        if _save_direct_mp4(url):
+            return True
+
+    # 1. Tải TikTok qua yt-dlp
     cookies_file = Path("cookies.txt")
-    cookie_modes: list[list[str]] = []
-    if cookies_file.exists() and cookies_file.stat().st_size > 100:
-        cookie_modes.append(["--cookies", str(cookies_file)])
-    cookie_modes += [
-        ["--cookies-from-browser", "edge"],
-        ["--cookies-from-browser", "chrome"],
-        ["--cookies-from-browser", "firefox"],
-        [],
-    ]
+    c_args = ["--cookies", str(cookies_file)] if (cookies_file.exists() and cookies_file.stat().st_size > 100) else []
+    try:
+        cmd = [
+            sys.executable, "-m", "yt_dlp",
+            *c_args,
+            "--force-ipv4",
+            "-f", "bv*[ext=mp4]+ba[ext=m4a]/b[ext=mp4]/b",
+            "--merge-output-format", "mp4",
+            "--no-playlist",
+            "--no-warnings",
+            "-o", str(out_path),
+            url,
+        ]
+        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=90)
+        if out_path.exists() and out_path.stat().st_size > 50_000:
+            return True
+        err_yt = (proc.stderr or proc.stdout or "Không rõ lỗi").strip()[:260]
+    except Exception as _e_dl:
+        err_yt = str(_e_dl)
 
-    last_err = "Không rõ lỗi"
-    for c_args in cookie_modes:
-        try:
-            cmd = [
-                sys.executable, "-m", "yt_dlp",
-                *c_args,
-                
-                "--force-ipv4",
-                "-f", "bv*[ext=mp4]+ba[ext=m4a]/b[ext=mp4]/bv*+ba/b",
-                "--merge-output-format", "mp4",
-                "--no-playlist",
-                "--no-warnings",
-                "-o", str(out_path),
-                url,
-            ]
-            proc = subprocess.run(cmd, capture_output=True, text=True, timeout=90)
-            if out_path.exists() and out_path.stat().st_size > 50_000:
-                return True
-            last_err = (proc.stderr or proc.stdout or last_err).strip()[:300]
-            # Nếu không phải lỗi bot/cookies thì dừng sớm để khỏi thử lặp lại
-            if not any(k in last_err.lower() for k in ("sign in", "bot", "cookie", "could not copy")):
-                break
-        except Exception as _e_dl:
-            last_err = str(_e_dl)
-    _LAST_DOWNLOAD_ERRORS.append(f"yt-dlp ({url[:60]}): {last_err}")
+    # 2. Dự phòng lấy link MP4 không watermark qua TikWM API (dùng primp giả lập Chrome)
+    try:
+        st_code, body = _http_get_chrome("https://www.tikwm.com/api/", params={"url": url}, timeout=20)
+        if st_code == 200:
+            jd = json.loads(body)
+            play_u = ((jd or {}).get("data") or {}).get("play") or ((jd or {}).get("data") or {}).get("wmplay")
+            if play_u:
+                if play_u.startswith("/"):
+                    play_u = "https://www.tikwm.com" + play_u
+                if _save_direct_mp4(play_u):
+                    return True
+    except Exception as _e_tw:
+        err_yt = f"{err_yt} | tikwm fallback: {_e_tw}"
+
+    _LAST_DOWNLOAD_ERRORS.append(f"yt-dlp ({url[:60]}): {err_yt}")
     return False
 
 def _get_duration(path: Path) -> float:
