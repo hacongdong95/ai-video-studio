@@ -3590,7 +3590,7 @@ with st.expander("🎨 Cấu hình Watermark, Logo góc dưới phải, Sub chu�
             if cfg["wm_logo_use_xy"]:
                 cfg["wm_logo_pos"] = "custom"
         with lg_c2:
-            cfg["wm_logo_w"] = st.slider("Cỡ Logo (% chiều rộng)", 8, 30, int(cfg.get("wm_logo_w", 15)))
+            cfg["wm_logo_w"] = st.slider("Cỡ Logo (% chiều rộng)", 8, 30, int(cfg.get("wm_logo_w", 15)), key="p8_wm_logo_w_l3593")
         with lg_c3:
             cfg["wm_logo_opacity"] = st.slider("Độ mờ Logo (%)", 10, 100, int(cfg.get("wm_logo_opacity", 75)))
 
@@ -4316,7 +4316,7 @@ elif _latest_job and _latest_job.get("status") == "done":
             key=f"p8_csv_{_done_jid}",
         )
         with lg_c2:
-            cfg["wm_logo_w"] = st.slider("Cỡ Logo (% chiều rộng)", 8, 30, int(cfg.get("wm_logo_w", 15)))
+            cfg["wm_logo_w"] = st.slider("Cỡ Logo (% chiều rộng)", 8, 30, int(cfg.get("wm_logo_w", 15)), key="p8_wm_logo_w_l4319")
         with lg_c3:
             cfg["wm_logo_opacity"] = st.slider("Độ mờ Logo (%)", 10, 100, int(cfg.get("wm_logo_opacity", 75)))
 
