@@ -1423,6 +1423,43 @@ def _call_gemini_parts(parts: list[dict[str, Any]], api_key: str, timeout: int =
     return ""
 
 
+# === TAB8_COMPLETE_PRODUCT_AND_CLEANUP_START ===
+import re as _re_t8
+import unicodedata as _ud_t8
+
+_STALE_PRODUCT_TOKENS = ('tokyolife', 'balo chong trom', 'chong tham nuoc')
+
+def _t8_norm_ascii(s: str) -> str:
+    s = _ud_t8.normalize('NFD', str(s or ''))
+    s = ''.join(ch for ch in s if _ud_t8.category(ch) != 'Mn')
+    s = s.replace('\u0111', 'd').replace('\u0110', 'D')
+    return _re_t8.sub(r'\s+', ' ', s).strip().lower()
+
+def _t8_infer_product_name(product_name: str = '', video_stem: str = '') -> str:
+    raw = str(product_name or '').strip()
+    stem = str(video_stem or '').strip()
+    src_txt = raw if raw else stem
+    src_txt = _re_t8.sub(r'(?i)^video[_\s-]*', '', src_txt)
+    src_txt = _re_t8.sub(r'[_\s-]\d{3,6}$', '', src_txt)
+    src_txt = _re_t8.sub(r'[_-]+', ' ', src_txt).strip()
+    return src_txt or 's\u1ea3n ph\u1ea9m ch\u00ednh h\u00e3ng'
+
+def _t8_scrub_stale_product(text: str, active_product: str) -> str:
+    out = str(text or '').strip()
+    prod = _t8_infer_product_name(active_product)
+    if not out:
+        return out
+    active_norm = _t8_norm_ascii(prod)
+    out_norm = _t8_norm_ascii(out)
+    for bad in _STALE_PRODUCT_TOKENS:
+        if bad not in active_norm and bad in out_norm:
+            return (
+                f'Tr\u1ea3i nghi\u1ec7m th\u1ef1c t\u1ebf {prod} c\u1ef1c k\u1ef3 \u01b0ng \u00fd. '
+                '\u0110\u1eb7t h\u00e0ng ngay \u1edf gi\u1ecf h\u00e0ng g\u00f3c tr\u00e1i m\u00e0n h\u00ecnh \u0111\u1ec3 s\u0103n gi\u00e1 t\u1ed1t nh\u00e9!'
+            )
+    return _re_t8.sub(r'\s+', ' ', out).strip()
+# === TAB8_COMPLETE_PRODUCT_AND_CLEANUP_END ===
+
 def _ensure_left_cart_cta(lines: list[str], slogan: str = "") -> list[str]:
     """Đảm bảo câu cuối cùng của Sub & giọng đọc AI luôn có lời nhắc đặt hàng ở giỏ hàng góc trái."""
     cleaned = [re.sub(r"\s+", " ", str(x)).strip() for x in lines if str(x).strip()]
@@ -2946,50 +2983,3 @@ if last_res:
             file_name="shopee_mashup_metadata.csv",
             mime="text/csv",
         )
-
-# === TAB8_COMPLETE_PRODUCT_AND_CLEANUP_START ===
-import re as _re_t8
-import unicodedata as _ud_t8
-
-_STALE_PRODUCT_TOKENS = (
-    "tokyolife",
-    "balo chong trom",
-    "balo chống trộm",
-)
-
-def _t8_norm_ascii(s: str) -> str:
-    s = _ud_t8.normalize("NFD", str(s or ""))
-    s = "".join(ch for ch in s if _ud_t8.category(ch) != "Mn")
-    return _re_t8.sub(r"\s+", " ", s.replace("đ", "d").replace("Đ", "D")).strip().lower()
-
-def _t8_infer_product_name(product_name: str = "", video_stem: str = "") -> str:
-    raw = str(product_name or "").strip()
-    stem = str(video_stem or "").strip()
-    src_txt = raw if raw else stem
-    src_txt = _re_t8.sub(r"(?i)^video[_\s-]*", "", src_txt)
-    src_txt = _re_t8.sub(r"[_\s-]\d{3,6}$", "", src_txt)
-    src_txt = _re_t8.sub(r"[_-]+", " ", src_txt).strip()
-    return src_txt or "sản phẩm chính hãng"
-
-def _t8_scrub_stale_product(text: str, active_product: str) -> str:
-    out = str(text or "").strip()
-    if not out:
-        return out
-    prod = _t8_infer_product_name(active_product)
-    active_norm = _t8_norm_ascii(prod)
-    for bad in _STALE_PRODUCT_TOKENS:
-        bad_norm = _t8_norm_ascii(bad)
-        if bad_norm and bad_norm not in active_norm and bad_norm in _t8_norm_ascii(out):
-            out = _re_t8.sub(_re_t8.escape(bad), prod, out, flags=_re_t8.IGNORECASE)
-    return _re_t8.sub(r"\s+", " ", out).strip()
-
-def _t8_sanitize_txt_bundle(bundle: dict, product_name: str = "", video_stem: str = "") -> dict:
-    prod = _t8_infer_product_name(product_name, video_stem)
-    out = dict(bundle or {})
-    for k in ("title", "hook", "caption", "comment", "sub_text"):
-        if k in out and isinstance(out[k], str):
-            out[k] = _t8_scrub_stale_product(out[k], prod)
-    if "caption" in out and "goc trai" not in _t8_norm_ascii(out["caption"]):
-        out["caption"] = out["caption"].rstrip(" .") + ". Bấm ngay giỏ hàng góc trái màn hình để đặt hàng nhé!"
-    return out
-# === TAB8_COMPLETE_PRODUCT_AND_CLEANUP_END ===
