@@ -149,7 +149,7 @@ try:
             if st.button("🔄 Tải DS Drive", key="sp8_gd_refresh_top", use_container_width=True):
                 st.session_state["sp8_gd_files"] = list_gdrive_videos(limit=40)
         with _gd_h4:
-            st.link_button("📂 Mở Drive Pro", "https://drive.google.com/drive/folders/1l4bvAIpMuhkaxcAVDb9NZGG23gz2CRuE", use_container_width=True)
+            st.link_button("📂 Mở Drive Pro", "https://drive.google.com/drive/folders/1nUnhBboCf2W1aKbKI4G5Co_Ejta8p256", use_container_width=True)
 
         with st.expander("📋 Xem & Kéo video từ Google Drive Pro về máy hiện tại", expanded=False):
             _gd_list = st.session_state.get("sp8_gd_files")

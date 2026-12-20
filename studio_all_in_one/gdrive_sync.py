@@ -58,7 +58,7 @@ import mimetypes
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
-DEFAULT_FOLDER_ID = "1l4bvAIpMuhkaxcAVDb9NZGG23gz2CRuE"
+DEFAULT_FOLDER_ID = "1nUnhBboCf2W1aKbKI4G5Co_Ejta8p256"
 
 SUBFOLDER_MAP = {
     "tab6": "02_Videos_Remix_Tab6",
@@ -429,7 +429,7 @@ def _read_gdrive_toml_dict():
         rt = str(ov.get("GDRIVE_REFRESH_TOKEN") or "").strip() or ("" if cfg.get("refresh_token") else _ac_get_gd("GDRIVE_REFRESH_TOKEN"))
         cid = str(ov.get("GDRIVE_CLIENT_ID") or "").strip() or ("" if cfg.get("client_id") else _ac_get_gd("GDRIVE_CLIENT_ID"))
         csec = str(ov.get("GDRIVE_CLIENT_SECRET") or "").strip() or ("" if cfg.get("client_secret") else _ac_get_gd("GDRIVE_CLIENT_SECRET"))
-        fid = str(ov.get("GDRIVE_FOLDER_ID") or "").strip() or ("" if folder_id else _ac_get_gd("GDRIVE_FOLDER_ID"))
+        fid = str(ov.get("GDRIVE_FOLDER_ID") or "").strip() or str(_ac_get_gd("GDRIVE_FOLDER_ID") or "").strip()
 
         if fid:
             folder_id = extract_gdrive_folder_id(fid)
