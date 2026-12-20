@@ -1530,7 +1530,7 @@ def _generate_shopee_script(
                         cap = cap.rstrip(" .") + ". Đặt hàng ngay ở giỏ hàng góc trái màn hình nhé!"
                     return {
                         "shopee_title": _sanitize_for_shopee(str(jd.get("shopee_title") or fallback["shopee_title"]))[:80],
-                        "shopee_caption": cap,
+                        "shopee_caption": _t8_scrub_stale_product(cap, clean_prod),
                         "sub_lines": clean_lines,
                         "sub_text": " ".join(clean_lines),
                     }
@@ -2946,3 +2946,50 @@ if last_res:
             file_name="shopee_mashup_metadata.csv",
             mime="text/csv",
         )
+
+# === TAB8_COMPLETE_PRODUCT_AND_CLEANUP_START ===
+import re as _re_t8
+import unicodedata as _ud_t8
+
+_STALE_PRODUCT_TOKENS = (
+    "tokyolife",
+    "balo chong trom",
+    "balo chống trộm",
+)
+
+def _t8_norm_ascii(s: str) -> str:
+    s = _ud_t8.normalize("NFD", str(s or ""))
+    s = "".join(ch for ch in s if _ud_t8.category(ch) != "Mn")
+    return _re_t8.sub(r"\s+", " ", s.replace("đ", "d").replace("Đ", "D")).strip().lower()
+
+def _t8_infer_product_name(product_name: str = "", video_stem: str = "") -> str:
+    raw = str(product_name or "").strip()
+    stem = str(video_stem or "").strip()
+    src_txt = raw if raw else stem
+    src_txt = _re_t8.sub(r"(?i)^video[_\s-]*", "", src_txt)
+    src_txt = _re_t8.sub(r"[_\s-]\d{3,6}$", "", src_txt)
+    src_txt = _re_t8.sub(r"[_-]+", " ", src_txt).strip()
+    return src_txt or "sản phẩm chính hãng"
+
+def _t8_scrub_stale_product(text: str, active_product: str) -> str:
+    out = str(text or "").strip()
+    if not out:
+        return out
+    prod = _t8_infer_product_name(active_product)
+    active_norm = _t8_norm_ascii(prod)
+    for bad in _STALE_PRODUCT_TOKENS:
+        bad_norm = _t8_norm_ascii(bad)
+        if bad_norm and bad_norm not in active_norm and bad_norm in _t8_norm_ascii(out):
+            out = _re_t8.sub(_re_t8.escape(bad), prod, out, flags=_re_t8.IGNORECASE)
+    return _re_t8.sub(r"\s+", " ", out).strip()
+
+def _t8_sanitize_txt_bundle(bundle: dict, product_name: str = "", video_stem: str = "") -> dict:
+    prod = _t8_infer_product_name(product_name, video_stem)
+    out = dict(bundle or {})
+    for k in ("title", "hook", "caption", "comment", "sub_text"):
+        if k in out and isinstance(out[k], str):
+            out[k] = _t8_scrub_stale_product(out[k], prod)
+    if "caption" in out and "goc trai" not in _t8_norm_ascii(out["caption"]):
+        out["caption"] = out["caption"].rstrip(" .") + ". Bấm ngay giỏ hàng góc trái màn hình để đặt hàng nhé!"
+    return out
+# === TAB8_COMPLETE_PRODUCT_AND_CLEANUP_END ===
