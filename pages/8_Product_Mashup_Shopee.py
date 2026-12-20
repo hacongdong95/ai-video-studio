@@ -3568,7 +3568,7 @@ with st.expander("🎨 Cấu hình Watermark, Logo góc dưới phải, Sub chu�
             "bottom_right": "Góc dưới phải (Chuẩn)",
             "bottom_left": "Góc dưới trái",
             "top_right": "Góc trên phải",
-            "top_left": "Góc trên trái",, "custom": " Tùy chỉnh X/Y"
+            "top_left": "Góc trên trái", "custom": " Tùy chỉnh X/Y"
         }
         cur_pos = str(cfg.get("wm_logo_pos") or "bottom_right")
         if cur_pos not in pos_options:
