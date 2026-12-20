@@ -127,92 +127,61 @@ _LAST_SEARCH_ERRORS: list[str] = []
 
 
 def _search_tiktok_videos(query: str, max_results: int = 5) -> list[dict[str, str]]:
-    """Tìm video TikTok theo nhiều biến thể từ khóa (gốc, bỏ dấu, rút gọn) qua tikwm + fallback yt-dlp."""
+    """Tìm URL video TikTok thật qua DuckDuckGo HTML (vượt Cloudflare 403 của tikwm và lỗi tiktoksearch của yt-dlp)."""
     _LAST_SEARCH_ERRORS.clear()
-    """Tìm video TikTok theo nhiều biến thể từ khóa (gốc, bỏ dấu, rút gọn) qua tikwm + fallback yt-dlp."""
     q_clean = query.strip()
-    words = q_clean.split()
-    queries_to_try = [q_clean]
-    q_no_accent = _strip_accents(q_clean)
-    if q_no_accent.lower() != q_clean.lower():
-        queries_to_try.append(q_no_accent)
-    if len(words) > 3:
-        queries_to_try.append(" ".join(words[-3:]))
-        queries_to_try.append(" ".join(words[:3]))
-
+    queries_to_try = [
+        f'site:tiktok.com/video "{q_clean}"',
+        f"site:tiktok.com {q_clean} review",
+        f"site:tiktok.com {_strip_accents(q_clean)}",
+    ]
     seen_urls: set[str] = set()
     found: list[dict[str, str]] = []
+    headers = {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36",
+        "Accept-Language": "vi-VN,vi;q=0.9,en-US;q=0.8",
+    }
 
+    import urllib.parse
     for q in queries_to_try:
         if len(found) >= max_results:
             break
-        # 1. tikwm search API
         try:
-            r = requests.get(
-                "https://www.tikwm.com/api/feed/search",
-                params={"keywords": q, "count": max_results + 6, "cursor": 0},
-                headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36", "Referer": "https://www.tikwm.com/", "Accept": "application/json"},
+            r = requests.post(
+                "https://html.duckduckgo.com/html/",
+                data={"q": q},
+                headers=headers,
                 timeout=20,
             )
-            if r.status_code == 200:
-                videos = ((r.json() or {}).get("data") or {}).get("videos") or []
-                for v in videos:
-                    play_url = v.get("play") or v.get("wmplay")
-                    if not play_url:
-                        continue
-                    if play_url.startswith("/"):
-                        play_url = "https://www.tikwm.com" + play_url
-                    if play_url in seen_urls:
-                        continue
-                    seen_urls.add(play_url)
-                    found.append({
-                        "title": str(v.get("title") or ""),
-                        "url": play_url,
-                        "author": str((v.get("author") or {}).get("nickname") or ""),
-                        "duration": str(v.get("duration") or 0),
-                    })
-                    if len(found) >= max_results:
-                        break
-        except Exception as _e:
-            _LAST_SEARCH_ERRORS.append(f"tikwm ({q}): {_e}")
-
-    if found:
-        return found[:max_results]
-
-    # 2. Fallback yt-dlp
-    for q in queries_to_try[:2]:
-        try:
-            cmd = [
-                "yt-dlp",
-                f"tiktoksearch{max_results}:{q}",
-                "--dump-json",
-                "--no-warnings",
-                "--skip-download",
-            ]
-            proc = subprocess.run(cmd, capture_output=True, text=True, timeout=45)
-            for line in proc.stdout.splitlines():
-                line = line.strip()
-                if not line:
+            if r.status_code != 200:
+                _LAST_SEARCH_ERRORS.append(f"DuckDuckGo HTTP {r.status_code} ({q})")
+                continue
+            html = r.text
+            # Bắt tất cả link dạng tiktok.com/@user/video/1234567890
+            raw_links = re.findall(r"https?://(?:www\.)?tiktok\.com/@[A-Za-z0-9._-]+/video/\d+", html)
+            # Bắt thêm link bị bọc trong uddg=...
+            for enc in re.findall(r"uddg=([^&\"']+)", html):
+                dec = urllib.parse.unquote(enc)
+                m = re.search(r"https?://(?:www\.)?tiktok\.com/@[A-Za-z0-9._-]+/video/\d+", dec)
+                if m:
+                    raw_links.append(m.group(0))
+            for u in raw_links:
+                u_norm = u.split("?")[0].rstrip("/")
+                if u_norm in seen_urls:
                     continue
-                try:
-                    jd = json.loads(line)
-                    u = jd.get("webpage_url") or jd.get("url")
-                    if u and u not in seen_urls:
-                        seen_urls.add(u)
-                        found.append({
-                            "title": str(jd.get("title") or ""),
-                            "url": str(u),
-                            "author": str(jd.get("uploader") or ""),
-                            "duration": str(jd.get("duration") or 0),
-                        })
-                except Exception:
-                    continue
-            if found:
-                break
+                seen_urls.add(u_norm)
+                found.append({
+                    "title": f"{q_clean} (video #{len(found)+1})",
+                    "url": u_norm,
+                    "author": "",
+                    "duration": "0",
+                })
+                if len(found) >= max_results:
+                    break
         except Exception as _e:
-            _LAST_SEARCH_ERRORS.append(f"tikwm ({q}): {_e}")
+            _LAST_SEARCH_ERRORS.append(f"DuckDuckGo ({q}): {_e}")
+
     return found[:max_results]
-
 
 def _download_video(item: dict[str, str], out_path: Path) -> bool:
     url = item.get("url", "")
@@ -449,6 +418,11 @@ st.caption("Chỉ cần nhập tên sản phẩm → tự tìm 4–5 video TikTo
 c1, c2 = st.columns([2, 1])
 with c1:
     product_query = st.text_input("Tên sản phẩm cần làm video", placeholder="VD: Sữa hạt lợi sữa Cari Mum")
+    manual_links_raw = st.text_area(
+        "Link TikTok dự phòng (tùy chọn — dán mỗi dòng 1 link nếu muốn tự chọn video)",
+        height=90,
+        placeholder="https://www.tiktok.com/@.../video/...\nhttps://vt.tiktok.com/...",
+    )
     gemini_key_in = st.text_input("Gemini API Key (để trống sẽ tự lấy từ secrets/env)", type="password")
 with c2:
     num_videos = st.slider("Số video TikTok tải về để ghép", min_value=2, max_value=6, value=4)
@@ -481,7 +455,12 @@ if st.button("🚀 Tìm video, lắp ghép & xuất video Shopee sạch", type="
         status = st.status("Đang tìm & xử lý video sản phẩm...", expanded=True)
 
         status.write(f"🔍 Đang tìm {num_videos} video TikTok cho: **{product_query}**...")
-        items = _search_tiktok_videos(product_query.strip(), max_results=num_videos)
+        _manual_urls = [ln.strip() for ln in (manual_links_raw or "").splitlines() if ln.strip().startswith("http")]
+        if _manual_urls:
+            items = [{"title": f"{product_query.strip()} (#{i+1})", "url": u, "author": "", "duration": "0"} for i, u in enumerate(_manual_urls[:num_videos])]
+            status.write(f"📌 Dùng {len(items)} link TikTok bạn đã dán trực tiếp.")
+        else:
+            items = _search_tiktok_videos(product_query.strip(), max_results=num_videos)
         if not items:
             status.update(label="Không tìm thấy video phù hợp trên TikTok.", state="error")
             st.error("Thử rút gọn tên sản phẩm (bỏ từ phụ) hoặc dán trực tiếp 3–5 link TikTok vào ô dự phòng bên trên.")
