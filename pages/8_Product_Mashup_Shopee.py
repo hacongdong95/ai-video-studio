@@ -2716,6 +2716,182 @@ def _upload_mashup_to_gdrive(
                 pass
 
 
+
+# === TAB8_TIKWM_MULTI_SEARCH_START ===
+import re as _ms_re
+import time as _ms_time
+import unicodedata as _ms_ud
+import urllib.parse as _ms_up
+import requests as _ms_req
+
+def _ms_norm(s: str) -> str:
+    s = _ms_ud.normalize('NFD', str(s or ''))
+    s = ''.join(ch for ch in s if _ms_ud.category(ch) != 'Mn')
+    s = s.replace('\u0111', 'd').replace('\u0110', 'D')
+    return _ms_re.sub(r'[^a-z0-9\s]+', ' ', s.lower()).strip()
+
+def _ms_query_tokens(query: str) -> list[str]:
+    raw = [t for t in _ms_norm(query).split() if len(t) >= 2]
+    stops = {'review', 'chinh', 'hang', 'gia', 're', 'shopee', 'tiktok', 'video', 'cho', 'cua', 'va', 'mua', 'san', 'pham'}
+    filtered = [t for t in raw if t not in stops]
+    return filtered if filtered else raw
+
+def _ms_match_score(query: str, title: str) -> int:
+    toks = _ms_query_tokens(query)
+    if not toks:
+        return 1
+    tn = _ms_norm(title)
+    if not tn:
+        return 0
+    hits = sum(1 for t in toks if t in tn)
+    if len(toks) == 1:
+        return 2 if hits == 1 else 0
+    if hits == len(toks):
+        return 3
+    if hits >= max(1, (len(toks) + 1) // 2):
+        return 1
+    return 0
+
+def _ms_extract_vid_id(url: str) -> str:
+    m = _ms_re.search(r'/video/(\d{10,22})', str(url or ''))
+    return m.group(1) if m else ''
+
+def _ms_search_tikwm_api(query: str, count: int = 20) -> list[dict]:
+    out = []
+    q_clean = str(query or '').strip()
+    if not q_clean:
+        return out
+    queries = [q_clean]
+    if 'review' not in _ms_norm(q_clean):
+        queries.append(f'{q_clean} review')
+    seen_ids = set()
+    headers = {
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+        'Accept': 'application/json, text/plain, */*',
+    }
+    for qi, q_try in enumerate(queries):
+        if qi > 0:
+            _ms_time.sleep(1.1)
+        try:
+            r = _ms_req.post(
+                'https://www.tikwm.com/api/feed/search',
+                data={'keywords': q_try, 'count': str(count), 'cursor': '0', 'HD': '1'},
+                headers=headers,
+                timeout=18,
+            )
+            if r.status_code != 200:
+                continue
+            jd = r.json() or {}
+            vids = ((jd.get('data') or {}).get('videos')) or []
+            for v in vids:
+                vid = str(v.get('video_id') or v.get('aweme_id') or '').strip()
+                if not vid or vid in seen_ids:
+                    continue
+                dur = float(v.get('duration') or 0)
+                if dur > 0 and (dur < 4 or dur > 180):
+                    continue
+                title = str(v.get('title') or '').strip()
+                score = _ms_match_score(q_clean, title)
+                if score <= 0:
+                    continue
+                uid = str(((v.get('author') or {}).get('unique_id')) or 'tiktok').strip()
+                play_url = str(v.get('hdplay') or v.get('play') or '').strip()
+                seen_ids.add(vid)
+                out.append({
+                    'url': f'https://www.tiktok.com/@{uid}/video/{vid}',
+                    'title': title or q_clean,
+                    'source': 'tikwm_api',
+                    'play': play_url,
+                    '_score': score,
+                })
+        except Exception:
+            continue
+        if len(out) >= count:
+            break
+    out.sort(key=lambda x: x.get('_score', 0), reverse=True)
+    return out
+
+def _ms_search_bing_ddg(query: str, max_items: int = 12) -> list[dict]:
+    out = []
+    seen_ids = set()
+    q_enc = _ms_up.quote_plus(f'site:tiktok.com/video {query}')
+    urls = [
+        ('bing', f'https://www.bing.com/search?q={q_enc}&count=20'),
+        ('ddg', f'https://html.duckduckgo.com/html/?q={q_enc}'),
+    ]
+    headers = {'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/126.0.0.0 Safari/537.36'}
+    for src_name, u in urls:
+        try:
+            r = _ms_req.get(u, headers=headers, timeout=14)
+            if r.status_code != 200:
+                continue
+            html_txt = _ms_up.unquote(r.text or '')
+            for m in _ms_re.finditer(r'https://(?:www\.)?tiktok\.com/@[A-Za-z0-9_\.]+/video/\d{10,22}', html_txt):
+                vu = m.group(0)
+                vid = _ms_extract_vid_id(vu)
+                if not vid or vid in seen_ids:
+                    continue
+                seen_ids.add(vid)
+                out.append({'url': vu, 'title': query, 'source': src_name, '_score': 1})
+                if len(out) >= max_items:
+                    return out
+        except Exception:
+            continue
+    return out
+
+_ms_orig_search = _search_tiktok_videos
+def _search_tiktok_videos(query: str, max_results: int = 8, auto_expand: bool = True) -> list[dict]:
+    target_n = max(int(max_results or 8), 8)
+    combined = []
+    seen_ids = set()
+    def _add_items(lst):
+        for it in (lst or []):
+            vu = str(it.get('url') or '').strip()
+            vid = _ms_extract_vid_id(vu) or vu
+            if not vid or vid in seen_ids:
+                continue
+            seen_ids.add(vid)
+            combined.append(it)
+    _add_items(_ms_search_tikwm_api(query, count=max(16, target_n * 2)))
+    if len(combined) < target_n:
+        try:
+            _add_items(_ms_orig_search(query, max_results=target_n, auto_expand=auto_expand))
+        except Exception:
+            pass
+    if len(combined) < target_n:
+        _add_items(_ms_search_bing_ddg(query, max_items=target_n))
+    return combined[:max(target_n, 12)]
+
+_ms_orig_download = _download_video
+def _download_video(item: dict, out_path: Path) -> bool:
+    play_url = str((item or {}).get('play') or '').strip()
+    if play_url.startswith('http'):
+        try:
+            r = _ms_req.get(
+                play_url,
+                headers={'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/126.0.0.0 Safari/537.36'},
+                timeout=35,
+                stream=True,
+            )
+            if r.status_code == 200:
+                out_path.parent.mkdir(parents=True, exist_ok=True)
+                with open(out_path, 'wb') as f:
+                    for chunk in r.iter_content(chunk_size=131072):
+                        if chunk:
+                            f.write(chunk)
+                if out_path.exists() and out_path.stat().st_size > 80_000:
+                    head_b = out_path.read_bytes()[:32]
+                    if b'ftyp' in head_b:
+                        return True
+                out_path.unlink(missing_ok=True)
+        except Exception:
+            try:
+                out_path.unlink(missing_ok=True)
+            except Exception:
+                pass
+    return _ms_orig_download(item, out_path)
+# === TAB8_TIKWM_MULTI_SEARCH_END ===
+
 # ========================== GIAO DIỆN STREAMLIT ==========================
 
 st.title("🔥 Auto Product Mashup — Shopee Affiliate Sạch")
