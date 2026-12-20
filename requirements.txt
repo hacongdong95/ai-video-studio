@@ -5,7 +5,7 @@ numpy
 imageio-ffmpeg
 moviepy
 edge-tts
-yt-dlp>=2024.10.0
+yt-dlp
 google-api-python-client
 google-auth
 google-auth-httplib2

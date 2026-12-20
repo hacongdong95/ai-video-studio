@@ -2883,6 +2883,8 @@ def _ms_search_yt_shorts(query: str, max_items: int = 10) -> list[dict]:
                     'title': title or q_clean,
                     'source': 'yt_shorts' if is_short else 'youtube',
                     '_score': score + (2 if is_short else 0),
+                    'match_score': min(100, max(65, score * 30)),
+                    'relevance_pct': min(100, max(65, score * 30)),
                 })
         except Exception:
             continue
@@ -2917,6 +2919,25 @@ def _search_tiktok_videos(query: str, max_results: int = 8, auto_expand: bool = 
     return combined[:max(target_n, 12)]
 
 _ms_orig_download = _download_video
+def _ms_get_yt_cookie_file() -> str:
+    try:
+        c_local = ROOT_DIR / 'cookies.txt'
+        if c_local.exists() and c_local.stat().st_size > 100:
+            txt = c_local.read_text(encoding='utf-8', errors='ignore').lower()
+            if 'youtube.com' in txt:
+                return str(c_local)
+    except Exception:
+        pass
+    try:
+        sec_ck = str(st.secrets.get('YOUTUBE_COOKIES', '') or '').strip()
+        if sec_ck and 'youtube.com' in sec_ck.lower():
+            ck_tmp = Path(tempfile.gettempdir()) / 'yt_sec_cookies.txt'
+            ck_tmp.write_text(sec_ck, encoding='utf-8')
+            return str(ck_tmp)
+    except Exception:
+        pass
+    return ''
+
 def _download_video(item: dict, out_path: Path) -> bool:
     vu = str((item or {}).get('url') or '').strip()
     play_url = str((item or {}).get('play') or '').strip()
@@ -2925,8 +2946,7 @@ def _download_video(item: dict, out_path: Path) -> bool:
             r = _ms_req.get(
                 play_url,
                 headers={'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/126.0.0.0 Safari/537.36'},
-                timeout=35,
-                stream=True,
+                timeout=35, stream=True,
             )
             if r.status_code == 200:
                 out_path.parent.mkdir(parents=True, exist_ok=True)
@@ -2940,22 +2960,59 @@ def _download_video(item: dict, out_path: Path) -> bool:
                 out_path.unlink(missing_ok=True)
         except Exception:
             out_path.unlink(missing_ok=True)
+
     if 'youtube.com' in vu or 'youtu.be' in vu:
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        ff_exe = _get_ffmpeg_exe()
+        ck_file = _ms_get_yt_cookie_file()
+        fmt_best = 'bv*[ext=mp4][height<=1280]+ba[ext=m4a]/b[ext=mp4][height<=1280]/bv*[height<=1280]+ba/bv*[height<=1280]/b'
+        attempts = [
+            ('', fmt_best, False),
+            ('android_vr', 'bv*[height<=1280]+ba/b[height<=1280]/bv*/b', False),
+            ('tv', 'bv*[height<=1280]+ba/b[height<=1280]/bv*/b', False),
+            ('web_safari', 'bv*+ba/b/bv*', False),
+        ]
+        if ck_file:
+            attempts.append(('', fmt_best, True))
+            attempts.append(('web', '', True))
+        attempts.append(('', '', False))
+        last_err = ''
+        for cl_name, fmt_str, use_ck in attempts:
+            try:
+                for old_f in out_path.parent.glob(f'{out_path.stem}.*'):
+                    old_f.unlink(missing_ok=True)
+                tpl = str(out_path.with_suffix('')) + '.%(ext)s'
+                cmd = [
+                    _ms_sys.executable, '-m', 'yt_dlp',
+                    '--no-playlist', '--no-warnings', '--force-ipv4', '--no-part',
+                    '--ffmpeg-location', str(ff_exe),
+                    '--merge-output-format', 'mp4',
+                    '-o', tpl,
+                ]
+                if cl_name:
+                    cmd += ['--extractor-args', f'youtube:player_client={cl_name}']
+                if fmt_str:
+                    cmd += ['-f', fmt_str]
+                if use_ck and ck_file:
+                    cmd += ['--cookies', ck_file]
+                cmd.append(vu)
+                res = _ms_sub.run(cmd, capture_output=True, text=True, timeout=75)
+                cands = [f for f in out_path.parent.glob(f'{out_path.stem}.*') if f.is_file() and f.stat().st_size > 80_000 and not f.name.endswith('.part')]
+                if cands:
+                    got = cands[0]
+                    if got != out_path:
+                        got.replace(out_path)
+                    return True
+                lines_err = [x for x in (res.stderr or res.stdout or '').splitlines() if x.strip()]
+                last_err = lines_err[-1] if lines_err else f'client={cl_name or "default"} failed'
+            except Exception as ex:
+                last_err = str(ex)
         try:
-            out_path.parent.mkdir(parents=True, exist_ok=True)
-            cmd = [
-                _ms_sys.executable, '-m', 'yt_dlp',
-                '--no-playlist', '--no-warnings',
-                '-f', 'bv*[ext=mp4][height<=1280]+ba[ext=m4a]/b[ext=mp4][height<=1280]/bv*[height<=1280]+ba/b',
-                '--merge-output-format', 'mp4',
-                '-o', str(out_path),
-                vu,
-            ]
-            _ms_sub.run(cmd, capture_output=True, text=True, timeout=75)
-            if out_path.exists() and out_path.stat().st_size > 80_000:
-                return True
+            _LAST_DOWNLOAD_ERRORS.append(f'{vu}: {last_err}')
         except Exception:
             pass
+        return False
+
     return _ms_orig_download(item, out_path)
 # === TAB8_TIKWM_MULTI_SEARCH_END ===
 
