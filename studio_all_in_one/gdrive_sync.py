@@ -360,44 +360,35 @@ def sync_all_local_assets_to_gdrive() -> Dict[str, int]:
     return {"uploaded": uploaded, "skipped": skipped}
 
 # _OAUTH_GDRIVE_OVERRIDE_
+def extract_gdrive_folder_id(raw_val: str) -> str:
+    import re as _re_gd
+    s = str(raw_val or "").strip()
+    if not s:
+        return ""
+    m = _re_gd.search(r"/folders/([a-zA-Z0-9_-]{10,})", s)
+    if m:
+        return m.group(1)
+    m2 = _re_gd.search(r"[?&]id=([a-zA-Z0-9_-]{10,})", s)
+    if m2:
+        return m2.group(1)
+    return s.split("?")[0].strip("/").strip()
+
+
 def _read_gdrive_toml_dict():
+    """
+    Merge cấu hình Google Drive theo thứ tự ưu tiên từ thấp đến cao:
+    1. .streamlit/secrets.toml (local)
+    2. st.secrets["gdrive"] (Streamlit Cloud Secrets)
+    3. Admin Cấu Hình / GitHub Vault (GDRIVE_FOLDER_ID, GDRIVE_REFRESH_TOKEN, GDRIVE_CLIENT_ID, GDRIVE_CLIENT_SECRET)
+    => Chỉ cần đổi Link thư mục hoặc Token trên trang Admin là ghi đè ngay lập tức toàn hệ thống!
+    """
     cfg = {}
     folder_id = ""
-    try:
-        import streamlit as st
-        if "gdrive" in st.secrets:
-            st_gd = dict(st.secrets["gdrive"])
-            if st_gd.get("folder_id"):
-                folder_id = str(st_gd["folder_id"]).strip()
-            if st_gd.get("refresh_token") and st_gd.get("client_id") and st_gd.get("client_secret"):
-                cfg = st_gd
-    except Exception:
-        pass
 
-    if not (cfg.get("refresh_token") and cfg.get("client_id") and cfg.get("client_secret")):
-        try:
-            from studio_all_in_one.admin_config import get_secret as _ac_get_gd
-            rt = _ac_get_gd("GDRIVE_REFRESH_TOKEN")
-            cid = _ac_get_gd("GDRIVE_CLIENT_ID")
-            csec = _ac_get_gd("GDRIVE_CLIENT_SECRET")
-            fid = _ac_get_gd("GDRIVE_FOLDER_ID")
-            if fid and not folder_id:
-                folder_id = fid
-            if rt and cid and csec:
-                cfg = {
-                    "auth_mode": "oauth_user",
-                    "client_id": cid,
-                    "client_secret": csec,
-                    "refresh_token": rt,
-                    "token_uri": "https://oauth2.googleapis.com/token",
-                    "folder_id": folder_id,
-                }
-        except Exception:
-            pass
-
-    if not cfg:
-        for cand in [Path(".streamlit/secrets.toml"), Path(__file__).resolve().parent.parent / ".streamlit/secrets.toml"]:
-            if cand.exists():
+    # Lớp 1: File secrets.toml cục bộ (nếu có)
+    for cand in [Path(".streamlit/secrets.toml"), Path(__file__).resolve().parent.parent / ".streamlit/secrets.toml"]:
+        if cand.exists():
+            try:
                 raw = cand.read_text(encoding="utf-8-sig")
                 parsed = {}
                 try:
@@ -411,10 +402,51 @@ def _read_gdrive_toml_dict():
                         import toml
                         parsed = toml.loads(raw)
                 if isinstance(parsed.get("gdrive"), dict):
-                    cfg = dict(parsed["gdrive"])
-                    if cfg.get("folder_id") and not folder_id:
-                        folder_id = str(cfg["folder_id"]).strip()
+                    cfg.update(dict(parsed["gdrive"]))
+                    if cfg.get("folder_id"):
+                        folder_id = extract_gdrive_folder_id(str(cfg["folder_id"]))
                     break
+            except Exception:
+                pass
+
+    # Lớp 2: st.secrets["gdrive"] trên Streamlit Cloud
+    try:
+        import streamlit as st
+        if "gdrive" in st.secrets:
+            st_gd = dict(st.secrets["gdrive"])
+            for k, v in st_gd.items():
+                if str(v or "").strip():
+                    cfg[k] = str(v).strip()
+            if st_gd.get("folder_id"):
+                folder_id = extract_gdrive_folder_id(str(st_gd["folder_id"]))
+    except Exception:
+        pass
+
+    # Lớp 3 (ƯU TIÊN CAO NHẤT): Giá trị lưu tại trang Admin Cấu Hình / GitHub Vault
+    try:
+        from studio_all_in_one.admin_config import _read_runtime_overrides as _ac_ov_gd, get_secret as _ac_get_gd
+        ov = _ac_ov_gd() if callable(_ac_ov_gd) else {}
+        rt = str(ov.get("GDRIVE_REFRESH_TOKEN") or "").strip() or ("" if cfg.get("refresh_token") else _ac_get_gd("GDRIVE_REFRESH_TOKEN"))
+        cid = str(ov.get("GDRIVE_CLIENT_ID") or "").strip() or ("" if cfg.get("client_id") else _ac_get_gd("GDRIVE_CLIENT_ID"))
+        csec = str(ov.get("GDRIVE_CLIENT_SECRET") or "").strip() or ("" if cfg.get("client_secret") else _ac_get_gd("GDRIVE_CLIENT_SECRET"))
+        fid = str(ov.get("GDRIVE_FOLDER_ID") or "").strip() or ("" if folder_id else _ac_get_gd("GDRIVE_FOLDER_ID"))
+
+        if fid:
+            folder_id = extract_gdrive_folder_id(fid)
+            cfg["folder_id"] = folder_id
+        if cid:
+            cfg["client_id"] = cid
+        if csec:
+            cfg["client_secret"] = csec
+        if rt:
+            cfg["refresh_token"] = rt
+            cfg["auth_mode"] = "oauth_user"
+            cfg.setdefault("token_uri", "https://oauth2.googleapis.com/token")
+    except Exception:
+        pass
+
+    if folder_id:
+        cfg["folder_id"] = folder_id
     return cfg, folder_id
 
 
@@ -443,6 +475,39 @@ def _build_gdrive_oauth_or_sa_service():
         )
         return build("drive", "v3", credentials=creds, cache_discovery=False), folder_id
     return None, folder_id
+
+
+def test_gdrive_connection() -> dict:
+    """Kiểm tra trực tiếp kết nối Google Drive & quyền truy cập thư mục đích đang cấu hình."""
+    try:
+        service, raw_fid = _build_gdrive_oauth_or_sa_service()
+        if service is None:
+            return {"ok": False, "error": "Chưa có đủ thông tin OAuth (client_id, client_secret, refresh_token)."}
+        about = service.about().get(fields="user(emailAddress,displayName)").execute()
+        user_info = about.get("user") or {}
+        email = str(user_info.get("emailAddress") or "")
+        fid = extract_gdrive_folder_id(raw_fid)
+        folder_name = ""
+        folder_url = ""
+        if fid:
+            try:
+                meta = service.files().get(fileId=fid, fields="id,name,trashed").execute()
+                if meta and not meta.get("trashed"):
+                    folder_name = str(meta.get("name") or fid)
+                    folder_url = f"https://drive.google.com/drive/folders/{meta['id']}"
+                else:
+                    return {"ok": False, "email": email, "error": f"Thư mục ID '{fid}' đã bị xóa vào thùng rác."}
+            except Exception as _ef:
+                return {"ok": False, "email": email, "error": f"Token Google OK ({email}) nhưng KHÔNG truy cập được thư mục ID '{fid}': {_ef}"}
+        return {
+            "ok": True,
+            "email": email,
+            "folder_id": fid,
+            "folder_name": folder_name or "(Sẽ tự tạo AI_Video_Studio_Output)",
+            "folder_url": folder_url,
+        }
+    except Exception as exc:
+        return {"ok": False, "error": str(exc)}
 
 
 for _fn_name in ["_load_gdrive_cfg", "_get_gdrive_config", "load_gdrive_config"]:

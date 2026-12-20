@@ -2,6 +2,7 @@ import base64
 import hmac
 import json
 import os
+import re
 import threading
 from pathlib import Path
 
@@ -18,6 +19,10 @@ _LOCK = threading.Lock()
 
 MANAGED_KEYS = [
     ("GEMINI_API_KEY", "Gemini API Key", "Dùng tạo ảnh mẫu, viết prompt Flow, sinh sub & caption"),
+    ("GDRIVE_FOLDER_ID", "Link / ID Thư mục Google Drive lưu video", "Dán nguyên link https://drive.google.com/drive/folders/... hoặc Folder ID"),
+    ("GDRIVE_REFRESH_TOKEN", "Google Drive Refresh Token (1//...)", "Cập nhật khi token hết hạn (invalid_grant) hoặc đổi tài khoản Drive"),
+    ("GDRIVE_CLIENT_ID", "Google Drive OAuth Client ID (khi đổi app)", "Chỉ cần đổi nếu chuyển sang Google Cloud Project khác"),
+    ("GDRIVE_CLIENT_SECRET", "Google Drive OAuth Client Secret (khi đổi app)", "Chỉ cần đổi nếu chuyển sang Google Cloud Project khác"),
     ("FB_PAGE_ID", "Fanpage ID mặc định", "ID Fanpage Facebook dùng đăng Reels tự động"),
     ("FB_PAGE_ACCESS_TOKEN", "Fanpage Access Token", "Token trang Facebook dùng đăng Reels & bình luận"),
     ("COLAB_URL", "Link Colab GPU", "Đường hầm https://xxxx.trycloudflare.com cho MC Ảo"),
@@ -29,6 +34,37 @@ MANAGED_KEYS = [
     ("ELEVENLABS_API_KEY", "ElevenLabs API Key (tuỳ chọn)", "Dùng nếu bật giọng đọc ElevenLabs"),
     ("PRODUCT_TO_PERSON_API_KEY", "Product Inserter API Key (tuỳ chọn)", "Dùng nếu bật API ghép sản phẩm bên thứ 3"),
 ]
+
+KEY_GET_LINKS = {
+    "GEMINI_API_KEY": ("Lấy Gemini Key", "https://aistudio.google.com/apikey"),
+    "GDRIVE_FOLDER_ID": ("Mở Google Drive", "https://drive.google.com/drive/my-drive"),
+    "GDRIVE_REFRESH_TOKEN": ("Lấy Token ngay", "https://developers.google.com/oauthplayground/"),
+    "GDRIVE_CLIENT_ID": ("Mở Cloud OAuth", "https://console.cloud.google.com/apis/credentials"),
+    "GDRIVE_CLIENT_SECRET": ("Mở Cloud OAuth", "https://console.cloud.google.com/apis/credentials"),
+    "FB_PAGE_ID": ("Mở Graph API", "https://developers.facebook.com/tools/explorer/"),
+    "FB_PAGE_ACCESS_TOKEN": ("Lấy FB Token", "https://developers.facebook.com/tools/explorer/"),
+    "COLAB_URL": ("Mở Google Colab", "https://colab.research.google.com/"),
+    "FREESOUND_API_KEY": ("Lấy Freesound", "https://freesound.org/apiv2/apply/"),
+    "GITHUB_PRESET_TOKEN": ("Tạo GitHub PAT", "https://github.com/settings/personal-access-tokens/new"),
+    "GITHUB_PRESET_REPO": ("Mở GitHub", "https://github.com/"),
+    "FAL_KEY": ("Lấy fal.ai Key", "https://fal.ai/dashboard/keys"),
+    "ELEVENLABS_API_KEY": ("Lấy ElevenLabs", "https://elevenlabs.io/app/settings/api-keys"),
+}
+
+
+def extract_gdrive_folder_id(raw_val: str) -> str:
+    """Tự tách Folder ID chuẩn dù người dùng dán nguyên link Google Drive hay dán thẳng ID."""
+    s = str(raw_val or "").strip()
+    if not s:
+        return ""
+    m = re.search(r"/folders/([a-zA-Z0-9_-]{10,})", s)
+    if m:
+        return m.group(1)
+    m2 = re.search(r"[?&]id=([a-zA-Z0-9_-]{10,})", s)
+    if m2:
+        return m2.group(1)
+    return s.split("?")[0].strip("/").strip()
+
 
 _KEY_ALIASES = {
     "GEMINI_API_KEY": ["GEMINI_API_KEY", "GOOGLE_API_KEY", "GEMINI_KEY"],
@@ -235,3 +271,49 @@ def build_secrets_toml_snippet() -> str:
             safe_val = val.replace(chr(92), chr(92) * 2).replace('"', chr(92) + '"')
             lines.append(f'{key_name} = "{safe_val}"')
     return chr(10).join(lines)
+
+# === GDRIVE_ADMIN_ENHANCE_START ===
+_GDRIVE_SECRET_MAP = {
+    "GDRIVE_FOLDER_ID": "folder_id",
+    "GDRIVE_REFRESH_TOKEN": "refresh_token",
+    "GDRIVE_CLIENT_ID": "client_id",
+    "GDRIVE_CLIENT_SECRET": "client_secret",
+}
+
+_orig_save_runtime_overrides_gd = save_runtime_overrides
+def save_runtime_overrides(updates: dict[str, str], clear_keys: list[str] | None = None) -> None:
+    cleaned_updates = dict(updates or {})
+    if "GDRIVE_FOLDER_ID" in cleaned_updates and str(cleaned_updates["GDRIVE_FOLDER_ID"]).strip():
+        cleaned_updates["GDRIVE_FOLDER_ID"] = extract_gdrive_folder_id(cleaned_updates["GDRIVE_FOLDER_ID"])
+    return _orig_save_runtime_overrides_gd(cleaned_updates, clear_keys=clear_keys)
+
+_orig_get_secret_gd = get_secret
+def get_secret(key_name: str) -> str:
+    val = _orig_get_secret_gd(key_name)
+    if val:
+        return extract_gdrive_folder_id(val) if key_name == "GDRIVE_FOLDER_ID" else val
+    sub_k = _GDRIVE_SECRET_MAP.get(key_name)
+    if sub_k:
+        try:
+            if "gdrive" in st.secrets:
+                sv = str(dict(st.secrets["gdrive"]).get(sub_k, "")).strip()
+                if sv:
+                    return extract_gdrive_folder_id(sv) if key_name == "GDRIVE_FOLDER_ID" else sv
+        except Exception:
+            pass
+    return ""
+
+_orig_get_secret_source_gd = get_secret_source
+def get_secret_source(key_name: str) -> str:
+    src = _orig_get_secret_source_gd(key_name)
+    if src != "Chưa cấu hình":
+        return src
+    sub_k = _GDRIVE_SECRET_MAP.get(key_name)
+    if sub_k:
+        try:
+            if "gdrive" in st.secrets and str(dict(st.secrets["gdrive"]).get(sub_k, "")).strip():
+                return "Streamlit Secrets [gdrive]"
+        except Exception:
+            pass
+    return src
+# === GDRIVE_ADMIN_ENHANCE_END ===

@@ -18,7 +18,9 @@ if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
 
 from studio_all_in_one.admin_config import (
+    KEY_GET_LINKS,
     MANAGED_KEYS,
+    extract_gdrive_folder_id,
     admin_password_configured,
     build_secrets_toml_snippet,
     get_secret,
@@ -77,39 +79,140 @@ for key_name, label, _ in MANAGED_KEYS:
     st.write(f"{badge} **{label}** (`{key_name}`): `{mask_secret(cur_val)}` — *Nguồn: {get_secret_source(key_name)}*")
 
 st.markdown("---")
-st.subheader("✏️ Cập nhật nhanh (áp dụng ngay cho mọi người dùng)")
-st.caption("Để trống ô nào nếu muốn giữ nguyên. Key cũ không bao giờ bị đẩy lại lên trình duyệt.")
+# ==================== KHU VỰC RIÊNG: QUẢN LÝ KHO GOOGLE DRIVE ====================
+st.subheader("Quản lý Kho Lưu Trữ Google Drive (Đổi Link Thư Mục & Cập Nhật Token)")
+st.caption("Dán link thư mục Google Drive mới khi muốn đổi chỗ lưu video, và cập nhật Refresh Token mới khi đổi tài khoản hoặc gặp lỗi invalid_grant. Tự động đồng bộ cho tất cả các Tab!")
+
+_cur_gd_fid = extract_gdrive_folder_id(get_secret("GDRIVE_FOLDER_ID"))
+_cur_gd_rt = get_secret("GDRIVE_REFRESH_TOKEN")
+_cur_gd_cid = get_secret("GDRIVE_CLIENT_ID")
+_cur_gd_csec = get_secret("GDRIVE_CLIENT_SECRET")
+
+with st.container(border=True):
+    _ginfo1, _ginfo2, _ginfo3 = st.columns([2.2, 1.5, 1.3])
+    with _ginfo1:
+        st.markdown(f"**Thư mục Drive đang lưu:** `{_cur_gd_fid or 'Mặc định (AI_Video_Studio_Output)'}`")
+        st.caption(f"Nguồn: `{get_secret_source('GDRIVE_FOLDER_ID')}`")
+    with _ginfo2:
+        st.markdown(f"**Refresh Token:** `{mask_secret(_cur_gd_rt)}`")
+        st.caption(f"Nguồn: `{get_secret_source('GDRIVE_REFRESH_TOKEN')}`")
+    with _ginfo3:
+        if _cur_gd_fid:
+            st.link_button("Mở thư mục Drive đang lưu", f"https://drive.google.com/drive/folders/{_cur_gd_fid}", use_container_width=True)
+        else:
+            st.link_button("Mở Google Drive", "https://drive.google.com/drive/my-drive", use_container_width=True)
+
+    _gd_r1_in, _gd_r1_btn = st.columns([3.6, 1.4])
+    _new_gd_folder = _gd_r1_in.text_input(
+        "Link hoặc ID Thư mục Google Drive mới (để trống nếu giữ nguyên)",
+        value="",
+        placeholder="VD: https://drive.google.com/drive/folders/1Tu7BK4j73RS2eKnG9cHVgrKTvibTS-md",
+        key="adm_gd_folder_input",
+    )
+    _gd_r1_btn.write("")
+    _gd_r1_btn.link_button("Mở Drive lấy Link", "https://drive.google.com/drive/my-drive", use_container_width=True)
+
+    _gd_r2_in, _gd_r2_btn = st.columns([3.6, 1.4])
+    _new_gd_token = _gd_r2_in.text_input(
+        "Google Drive Refresh Token mới (bắt đầu bằng 1//...)",
+        value="",
+        type="password",
+        placeholder="Dán Refresh Token mới khi hết hạn hoặc khi đổi sang Gmail/Drive khác",
+        key="adm_gd_token_input",
+    )
+    _gd_r2_btn.write("")
+    _gd_r2_btn.link_button("Lấy Token ngay", "https://developers.google.com/oauthplayground/", use_container_width=True)
+
+    with st.expander("Tùy chọn nâng cao: Đổi Client ID / Client Secret & Hướng dẫn chống hết hạn 7 ngày", expanded=False):
+        st.info(
+            "Để Token Google Drive KHÔNG bị hết hạn sau 7 ngày: vào **Google Cloud Console -> OAuth consent screen -> Publishing status -> bấm Publish App (In production)** rồi lấy lại Refresh Token 1 lần duy nhất."
+        )
+        _oc1, _oc2 = st.columns(2)
+        _oc1.link_button("Mở OAuth Consent (Chuyển In Production)", "https://console.cloud.google.com/apis/credentials/consent", use_container_width=True)
+        _oc2.link_button("Mở Credentials (Lấy Client ID & Secret)", "https://console.cloud.google.com/apis/credentials", use_container_width=True)
+        _new_gd_cid = st.text_input(
+            "OAuth Client ID mới (chỉ nhập nếu đổi Google Cloud App)",
+            value="",
+            type="password",
+            placeholder=f"Hiện tại: {mask_secret(_cur_gd_cid)}",
+            key="adm_gd_cid_input",
+        )
+        _new_gd_csec = st.text_input(
+            "OAuth Client Secret mới (chỉ nhập nếu đổi Google Cloud App)",
+            value="",
+            type="password",
+            placeholder=f"Hiện tại: {mask_secret(_cur_gd_csec)}",
+            key="adm_gd_csec_input",
+        )
+
+    _gd_act1, _gd_act2 = st.columns([1.4, 1.2])
+    if _gd_act1.button("Lưu Link Google Drive & Token ngay", type="primary", use_container_width=True, key="adm_save_gd_btn"):
+        _gd_updates: dict[str, str] = {}
+        if _new_gd_folder.strip():
+            _gd_updates["GDRIVE_FOLDER_ID"] = extract_gdrive_folder_id(_new_gd_folder)
+        if _new_gd_token.strip():
+            _gd_updates["GDRIVE_REFRESH_TOKEN"] = _new_gd_token.strip()
+        if _new_gd_cid.strip():
+            _gd_updates["GDRIVE_CLIENT_ID"] = _new_gd_cid.strip()
+        if _new_gd_csec.strip():
+            _gd_updates["GDRIVE_CLIENT_SECRET"] = _new_gd_csec.strip()
+        if not _gd_updates:
+            st.warning("Bạn chưa nhập Link thư mục hoặc Token mới nào để lưu.")
+        else:
+            save_runtime_overrides(_gd_updates)
+            st.success("Đã lưu cấu hình Google Drive mới & đồng bộ lên GitHub Vault! Toàn bộ các Tab đã áp dụng ngay.")
+            st.rerun()
+
+    if _gd_act2.button("Kiểm tra kết nối Google Drive", use_container_width=True, key="adm_test_gd_btn"):
+        with st.spinner("Đang kết nối thử tới Google Drive..."):
+            from studio_all_in_one.gdrive_sync import test_gdrive_connection as _test_gd_conn
+            _gres = _test_gd_conn()
+        if _gres.get("ok"):
+            _f_link = f" — [Mở thư mục]({_gres['folder_url']})" if _gres.get("folder_url") else ""
+            st.success(f"Kết nối Google Drive OK! Tài khoản: **{_gres.get('email') or 'OAuth'}** | Thư mục lưu: **{_gres.get('folder_name')}**{_f_link}")
+        else:
+            st.error(f"Lỗi kết nối Google Drive: {_gres.get('error')}")
+
+st.markdown("---")
+st.subheader("Cập nhật nhanh toàn bộ API Key (có nút Lấy API ngay bên cạnh)")
+st.caption("Để trống ô nào nếu muốn giữ nguyên. Bấm nút bên cạnh để mở thẳng trang lấy API/Token tương ứng.")
 
 with st.form("admin_update_keys_form", clear_on_submit=True):
     new_vals: dict[str, str] = {}
     clear_list: list[str] = []
     for key_name, label, desc in MANAGED_KEYS:
-        col_in, col_clr = st.columns([4, 1])
+        col_in, col_get, col_clr = st.columns([3.4, 1.25, 0.65])
+        is_plain = key_name in ("COLAB_URL", "GDRIVE_FOLDER_ID", "GITHUB_PRESET_REPO", "GITHUB_PRESET_BRANCH", "FB_PAGE_ID")
         new_vals[key_name] = col_in.text_input(
             label,
             value="",
-            type="default" if key_name == "COLAB_URL" else "password",
+            type="default" if is_plain else "password",
             placeholder=f"Nhập mới để ghi đè ({desc})",
             key=f"adm_in_{key_name}",
         )
+        link_meta = KEY_GET_LINKS.get(key_name)
+        if link_meta:
+            col_get.write("")
+            col_get.link_button(link_meta[0], link_meta[1], use_container_width=True)
+        col_clr.write("")
         if col_clr.checkbox("Xóa", key=f"adm_clr_{key_name}"):
             clear_list.append(key_name)
-    if st.form_submit_button("💾 Lưu cấu hình ngay", type="primary", use_container_width=True):
+    if st.form_submit_button("Lưu toàn bộ cấu hình API ngay", type="primary", use_container_width=True):
         save_runtime_overrides(new_vals, clear_keys=clear_list)
         st.success("Đã lưu! Tất cả các trang đã áp dụng cấu hình mới.")
         st.rerun()
 
 st.markdown("---")
-st.subheader("🧪 Kiểm tra kết nối")
-tc1, tc2, tc3, tc4 = st.columns(4)
+st.subheader("Kiểm tra kết nối nhanh")
+tc1, tc2, tc3, tc4, tc5 = st.columns(5)
 
-if tc1.button("🔍 Gemini", use_container_width=True):
+if tc1.button("Gemini", use_container_width=True):
     gk = get_secret("GEMINI_API_KEY")
     if not gk:
         st.warning("Chưa có GEMINI_API_KEY.")
     else:
         try:
-            r = requests.get(f"[https://generativelanguage.googleapis.com/v1beta/models?key=](https://generativelanguage.googleapis.com/v1beta/models?key=){gk}", timeout=15)
+            r = requests.get(f"https://generativelanguage.googleapis.com/v1beta/models?key={gk}", timeout=15)
             if r.status_code == 200:
                 st.success(f"Gemini OK ({len(r.json().get('models', []))} model)")
             else:
@@ -117,7 +220,15 @@ if tc1.button("🔍 Gemini", use_container_width=True):
         except Exception as e:
             st.error(f"Lỗi: {e}")
 
-if tc2.button("🔍 Colab GPU", use_container_width=True):
+if tc2.button("Google Drive", use_container_width=True):
+    from studio_all_in_one.gdrive_sync import test_gdrive_connection as _test_gd_quick
+    _rq = _test_gd_quick()
+    if _rq.get("ok"):
+        st.success(f"Drive OK ({_rq.get('email')}) -> {_rq.get('folder_name')}")
+    else:
+        st.error(f"Drive lỗi: {_rq.get('error')}")
+
+if tc3.button("Colab GPU", use_container_width=True):
     cu = get_secret("COLAB_URL")
     if not cu:
         st.warning("Chưa có COLAB_URL.")
@@ -125,24 +236,24 @@ if tc2.button("🔍 Colab GPU", use_container_width=True):
         ok, msg = check_colab_gpu(cu)
         (st.success if ok else st.error)(msg)
 
-if tc3.button("🔍 Freesound", use_container_width=True):
+if tc4.button("Freesound", use_container_width=True):
     fk = get_secret("FREESOUND_API_KEY")
     if not fk:
         st.warning("Chưa có FREESOUND_API_KEY.")
     else:
         try:
-            r = requests.get("[https://freesound.org/apiv2/search/text/](https://freesound.org/apiv2/search/text/)", params={"query": "lofi", "page_size": 1, "token": fk}, timeout=15)
+            r = requests.get("https://freesound.org/apiv2/search/text/", params={"query": "lofi", "page_size": 1, "token": fk}, timeout=15)
             st.success("Freesound API OK!") if r.status_code == 200 else st.error(f"HTTP {r.status_code}")
         except Exception as e:
             st.error(f"Lỗi: {e}")
 
-if tc4.button("♻️ Reset tạm", use_container_width=True):
+if tc5.button("Reset tạm", use_container_width=True):
     reset_runtime_overrides()
     st.info("Đã quay về dùng Streamlit Secrets gốc.")
     st.rerun()
 
-with st.expander("📋 Xuất TOML để lưu vĩnh viễn (không mất khi reboot)", expanded=False):
-    if st.checkbox("Tôi chắc chắn không ai nhìn màn hình — hiện TOML", value=False):
+with st.expander("Xuất TOML để lưu dự phòng vào Streamlit Secrets", expanded=False):
+    if st.checkbox("Tôi chắc chắn không ai nhìn màn hình - hiện TOML", value=False):
         st.code(build_secrets_toml_snippet(), language="toml")
 
 
