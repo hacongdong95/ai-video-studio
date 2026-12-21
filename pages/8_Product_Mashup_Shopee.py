@@ -1344,7 +1344,7 @@ def _render_live_preview(cfg: dict[str, Any], logo_bytes: bytes | None, sample_s
     if lg_im is not None:
         lg_sm = lg_im.resize((max(1, lg_im.width // 2), max(1, lg_im.height // 2)), Image.Resampling.LANCZOS)
         m = max(6, int(float(cfg.get("wm_margin", 24)) / 2))
-        pos = str(cfg.get("wm_logo_pos") or "bottom_right")
+        pos = "bottom_right"  # Khoa cung goc phai duoi
         if pos == "custom" or cfg.get("wm_logo_use_xy"):
             px = max(0.0, min(100.0, float(cfg.get("wm_logo_x", 82)))) / 100.0
             py = max(0.0, min(100.0, float(cfg.get("wm_logo_y", 84)))) / 100.0
@@ -2449,7 +2449,7 @@ def _build_mashup_video(
         lg_img.save(lg_path, "PNG")
         inputs_v += ["-i", str(lg_path)]
         m = int(cfg.get("wm_margin", 24))
-        pos = str(cfg.get("wm_logo_pos") or "bottom_right")
+        pos = "bottom_right"  # Khoa cung goc phai duoi
         if pos == "bottom_right":
             pos_expr = f"W-w-{m}:H-h-{m}"
         elif pos == "bottom_left":
@@ -2516,8 +2516,8 @@ def _build_mashup_video(
                 vy = round(random.uniform(118.0, 165.0), 1)
             sx = round(random.uniform(0.0, 2.0 * rx), 1)
             sy = round(random.uniform(0.0, 2.0 * ry), 1)
-            x_e = f"{mx}+abs(mod({sx}+{vx}*t,{2 * rx})-{rx})"
-            y_e = f"{my_top}+abs(mod({sy}+{vy}*t,{2 * ry})-{ry})"
+            x_e = f"W-w-{mx}"  # Khoa cung goc phai
+            y_e = f"H-h-{mx}"  # Khoa cung goc duoi
 
         v_filters.append(f"{last_v}[{next_idx}:v]overlay=x='{x_e}':y='{y_e}':eof_action=repeat:format=auto[vwm]")
         last_v = "[vwm]"
@@ -3570,7 +3570,7 @@ with st.expander("🎨 Cấu hình Watermark, Logo góc dưới phải, Sub chu�
             "top_right": "Góc trên phải",
             "top_left": "Góc trên trái", "custom": " Tùy chỉnh X/Y"
         }
-        cur_pos = str(cfg.get("wm_logo_pos") or "bottom_right")
+        pos = "bottom_right"  # Khoa cung goc phai duoi
         if cur_pos not in pos_options:
             cur_pos = "bottom_right"
         with lg_c1:
@@ -4348,9 +4348,9 @@ elif _latest_job and _latest_job.get("status") == "done":
         with wm_c5:
             # === TAB8_UI_CLEANUP_OPTS_START ===
             c_cl1, c_cl2, c_cl3 = st.columns(3)
-            cfg['clean_wm_corners'] = c_cl1.checkbox('X\u00f3a / m\u1edd Watermark & ID g\u1ed1c (c\u1eaft vi\u1ec1n 6% + m\u1edd 2 g\u00f3c)', value=bool(cfg.get('clean_wm_corners', True)), key='p8_clean_wm')
-            cfg['blur_old_sub'] = c_cl2.checkbox('L\u00e0m m\u1edd ph\u1ee5 \u0111\u1ec1 c\u0169 \u1edf \u0111\u00e1y video (ki\u1ec3u Tab 7)', value=bool(cfg.get('blur_old_sub', True)), key='p8_blur_old_sub')
-            cfg['mirror_video'] = c_cl3.checkbox('L\u1eadt ngang khung h\u00ecnh (ch\u1ed1ng tr\u00f9ng l\u1eb7p)', value=bool(cfg.get('mirror_video', False)), key='p8_mirror_vid')
+            cfg['clean_wm_corners'] = c_cl1.checkbox('X\u00f3a / m\u1edd Watermark & ID g\u1ed1c (c\u1eaft vi\u1ec1n 6% + m\u1edd 2 g\u00f3c)', value=bool(cfg.get('clean_wm_corners', True)), key='p8_clean_wm_l4351')
+            cfg['blur_old_sub'] = c_cl2.checkbox('L\u00e0m m\u1edd ph\u1ee5 \u0111\u1ec1 c\u0169 \u1edf \u0111\u00e1y video (ki\u1ec3u Tab 7)', value=bool(cfg.get('blur_old_sub', True)), key='p8_blur_old_sub_l4352')
+            cfg['mirror_video'] = c_cl3.checkbox('L\u1eadt ngang khung h\u00ecnh (ch\u1ed1ng tr\u00f9ng l\u1eb7p)', value=bool(cfg.get('mirror_video', False)), key='p8_mirror_vid_l4353')
             # === TAB8_UI_CLEANUP_OPTS_END ===
             cfg["wm_mode"] = st.selectbox("Kiểu chạy Watermark", wm_modes, index=wm_modes.index(cur_wm_mode))
         with wm_c6:
@@ -4519,7 +4519,7 @@ with st.container(border=True):
         cfg["tts_chk"] = st.checkbox(
             "Bật giọng AI đọc Sub",
             value=bool(cfg.get("tts_chk", True)),
-            key="p8_tts_chk_main",
+            key="p8_tts_chk_main_l4522",
         )
         cfg["bgm_under_voice_vol"] = st.slider(
             "Nhạc nền khi có giọng (0 = tắt nhạc)",
@@ -4527,7 +4527,7 @@ with st.container(border=True):
             0.35,
             float(cfg.get("bgm_under_voice_vol", 0.14)),
             0.02,
-            key="p8_bgm_under_voice_main",
+            key="p8_bgm_under_voice_main_l4530",
             disabled=not cfg["tts_chk"],
         )
     with vc2:
@@ -4537,7 +4537,7 @@ with st.container(border=True):
             "Chọn 1 giọng đọc đồng nhất toàn video",
             _VOICE_OPTIONS,
             index=v_idx,
-            key="p8_voice_pick_main",
+            key="p8_voice_pick_main_l4540",
             disabled=not cfg["tts_chk"],
         )
         cfg["speed_pct"] = st.slider(
@@ -4545,7 +4545,7 @@ with st.container(border=True):
             -10,
             25,
             int(cfg.get("speed_pct", 8)),
-            key="p8_speed_pct_main",
+            key="p8_speed_pct_main_l4548",
             disabled=not cfg["tts_chk"],
         )
     with vc3:
