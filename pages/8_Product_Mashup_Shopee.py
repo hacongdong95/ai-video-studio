@@ -3571,6 +3571,7 @@ with st.expander("🎨 Cấu hình Watermark, Logo góc dưới phải, Sub chu�
             "top_left": "Góc trên trái", "custom": " Tùy chỉnh X/Y"
         }
         pos = "bottom_right"  # Khoa cung goc phai duoi
+        cur_pos = "bottom_right"  # Khoa cung goc phai duoi
         if cur_pos not in pos_options:
             cur_pos = "bottom_right"
         with lg_c1:
