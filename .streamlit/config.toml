@@ -6,6 +6,7 @@ headless = true
 gatherUsageStats = false
 
 [runner]
+magicEnabled = false
 fastReruns = true
 
 [client]

@@ -1,5 +1,6 @@
 from pathlib import Path
 import streamlit as st
+from studio_all_in_one.perf_turbo import install_turbo; install_turbo()
 
 st.set_page_config(page_title="AI Video Studio", page_icon="🎬", layout="wide")
 
