@@ -4325,7 +4325,7 @@ elif _latest_job and _latest_job.get("status") == "done":
         with lg_c3:
             cfg["wm_logo_opacity"] = st.slider("Độ mờ Logo (%)", 10, 100, int(cfg.get("wm_logo_opacity", 75)), key="p8_slider_l4326")
 
-        up_logo = st.file_uploader("Đổi Logo PNG khác (để trống sẽ tự dùng Logo mặc định của hệ thống)", type=["png", "jpg", "jpeg"])
+        up_logo = st.file_uploader("Đổi Logo PNG khác (để trống sẽ tự dùng Logo mặc định của hệ thống)", type=["png", "jpg", "jpeg"], key="p8_file_uploader_l4328")
         up_logo_bytes = up_logo.getvalue() if up_logo is not None else None
         active_logo_bytes, logo_source_label = _resolve_logo_bytes(cfg, up_logo_bytes)
         st.caption(f"Logo đang nạp: **{logo_source_label}**")
