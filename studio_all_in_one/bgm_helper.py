@@ -66,3 +66,30 @@ def save_bgm_to_library(mp3_bytes: bytes, raw_name: str) -> Path:
     dst = BGM_DIR / f"{stem[:50]}.mp3"
     dst.write_bytes(mp3_bytes)
     return dst
+
+# === UNIFIED_BGM_DROPS_SYNC_START ===
+_orig_list_local_bgm_sync = list_local_bgm if "list_local_bgm" in globals() else None
+
+def list_local_bgm() -> list[Path]:
+    seen = set()
+    out: list[Path] = []
+    exts = {".mp3", ".wav", ".m4a", ".ogg"}
+    for folder in (Path("assets/bgm_drops"), Path("studio_all_in_one/bgm"), Path("data/bgm_library"), Path("data/bgm")):
+        if folder.exists():
+            for fp in sorted(folder.iterdir()):
+                if fp.is_file() and fp.suffix.lower() in exts and fp.stat().st_size > 10_000:
+                    key = fp.name.lower()
+                    if key not in seen:
+                        seen.add(key)
+                        out.append(fp)
+    if _orig_list_local_bgm_sync is not None:
+        try:
+            for fp in _orig_list_local_bgm_sync():
+                p = Path(fp)
+                if p.exists() and p.name.lower() not in seen:
+                    seen.add(p.name.lower())
+                    out.append(p)
+        except Exception:
+            pass
+    return out
+# === UNIFIED_BGM_DROPS_SYNC_END ===

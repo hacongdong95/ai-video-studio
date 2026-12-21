@@ -2455,6 +2455,7 @@ def _resolve_and_render_bgm_preview(selected_val, fallback_path=None):
         Path(raw_s),
         Path(clean_name),
         Path("studio_all_in_one/bgm") / clean_name,
+        Path("assets/bgm_drops") / clean_name,
         Path("data/bgm_library") / clean_name,
         Path("data/bgm") / clean_name,
         Path("uploads/bgm") / clean_name,

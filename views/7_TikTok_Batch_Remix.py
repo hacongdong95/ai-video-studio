@@ -87,13 +87,154 @@ def _probe_duration_sec(audio_path: Path) -> float:
     return 0.0
 
 
+def _detect_climaxes_dsp(
+    audio_path: Path,
+    total_dur: float,
+    clip_len: int = 30,
+    min_gap_sec: int = 55,
+    progress_cb=None,
+) -> list[tuple[float, float, str]]:
+    """Bo do Drop & Diep khuc da dai tan (FFmpeg + NumPy): bat dung Sub-bass + Vocal/Chorus + Do bat Drop."""
+    import numpy as np
+
+    clip_len = max(10, min(30, int(clip_len)))
+    if total_dur <= 0:
+        return []
+    if total_dur <= clip_len + 2.0:
+        return [(0.0, round(total_dur, 2), "Full track")]
+
+    if progress_cb:
+        progress_cb(0.18, "🔊 Đang giải mã sóng âm (DSP đa dải tần: Bass + Điệp khúc + Độ bật Drop)...")
+
+    sr = 8000
+    cmd = [
+        FFMPEG_BIN, "-y", "-v", "error",
+        "-i", str(audio_path),
+        "-ac", "1", "-ar", str(sr),
+        "-f", "s16le", "pipe:1",
+    ]
+    proc = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=180)
+    if proc.returncode != 0 or len(proc.stdout) < sr * 4:
+        return []
+
+    samples = np.frombuffer(proc.stdout, dtype=np.int16).astype(np.float32) / 32768.0
+    hop = sr // 2  # 0.5 giay / khung
+    n_frames = len(samples) // hop
+    if n_frames < 8:
+        return [(0.0, min(total_dur, float(clip_len)), "Short track")]
+
+    if progress_cb:
+        progress_cb(0.55, "🎛️ Đang phân tích phổ tần Bass (40-180Hz) & Điệp khúc (300-2800Hz)...")
+
+    frames = samples[: n_frames * hop].reshape(n_frames, hop)
+    win_hann = np.hanning(hop).astype(np.float32)
+    spec = np.abs(np.fft.rfft(frames * win_hann, axis=1))
+    freqs = np.fft.rfftfreq(hop, d=1.0 / sr)
+
+    bass_mask = (freqs >= 40.0) & (freqs <= 180.0)
+    chorus_mask = (freqs >= 300.0) & (freqs <= 2800.0)
+    high_mask = (freqs >= 2800.0) & (freqs <= 3900.0)
+
+    rms = np.sqrt(np.mean(frames * frames, axis=1) + 1e-10)
+    bass_e = np.mean(spec[:, bass_mask], axis=1)
+    chorus_e = np.mean(spec[:, chorus_mask], axis=1)
+    high_e = np.mean(spec[:, high_mask], axis=1)
+
+    def _norm(arr):
+        p5, p95 = np.percentile(arr, 5), np.percentile(arr, 95)
+        return np.clip((arr - p5) / max(1e-6, p95 - p5), 0.0, 1.5)
+
+    n_rms = _norm(rms)
+    n_bass = _norm(bass_e)
+    n_chorus = _norm(chorus_e)
+    n_high = _norm(high_e)
+
+    # Nang luong tong hop cho tung khung 0.5s (uu tien diep khuc + bass manh)
+    energy = 0.36 * n_chorus + 0.34 * n_bass + 0.22 * n_rms + 0.08 * n_high
+
+    # Tinh do bat cao trao (Drop jump): trung binh 8s sau tru 6s truoc
+    cs = np.concatenate(([0.0], np.cumsum(energy)))
+    w_prev = 12  # 6s
+    w_next = 16  # 8s
+    w_clip = max(4, min(n_frames - 1, int(clip_len * 2)))  # do dai 30s tinh bang khung 0.5s
+
+    idx = np.arange(n_frames)
+    p0 = np.maximum(0, idx - w_prev)
+    prev_avg = (cs[idx] - cs[p0]) / np.maximum(1, idx - p0)
+
+    n1 = np.minimum(n_frames, idx + w_next)
+    next_avg = (cs[n1] - cs[idx]) / np.maximum(1, n1 - idx)
+
+    c1 = np.minimum(n_frames, idx + w_clip)
+    clip_avg = (cs[c1] - cs[idx]) / np.maximum(1, c1 - idx)
+
+    drop_jump = np.maximum(0.0, next_avg - prev_avg)
+    # Diem chuan: giu luc deu 30s + do bat Drop ro + bass/chorus khoe
+    score = 0.48 * clip_avg + 0.34 * drop_jump + 0.18 * next_avg
+
+    # Loai bo doan qua sat cuoi file (khong du clip_len) va 5s dau dao nhac (neu bai dai)
+    max_start_frame = max(1, n_frames - w_clip)
+    score[max_start_frame:] = -1.0
+    if total_dur > 70:
+        score[:10] = -1.0  # bo 5s intro dau
+
+    if progress_cb:
+        progress_cb(0.82, "🎯 Đang chọn lọc các đỉnh điệp khúc & khớp nhịp bắt đầu...")
+
+    # Bai le ngan (<= 240s): lay 1 doan diep khuc dinh nhat (hoac 2 neu dai > 150s)
+    if total_dur <= 150:
+        target_count = 1
+        eff_gap = max(35, min_gap_sec)
+    elif total_dur <= 260:
+        target_count = 2
+        eff_gap = max(50, min_gap_sec)
+    else:
+        # Mashup / Nonstop dai: uoc luong ~1 doan cao trao moi 85-110s, toi da 60 doan
+        target_count = min(60, max(3, int(total_dur // 90)))
+        eff_gap = max(55, min_gap_sec)
+
+    gap_frames = int(eff_gap * 2)
+    work_score = score.copy()
+    picked: list[tuple[float, float, str]] = []
+
+    for _ in range(target_count):
+        best_i = int(np.argmax(work_score))
+        best_val = float(work_score[best_i])
+        if best_val <= 0.15:
+            break
+
+        # Tinh chinh moc bat dau bam nhip trong +/- 1.5s quanh dinh drop_jump
+        lo = max(0, best_i - 3)
+        hi = min(max_start_frame, best_i + 4)
+        local_onset = lo + int(np.argmax(drop_jump[lo:hi])) if hi > lo else best_i
+        start_sec = max(0.0, local_onset * 0.5 - 0.15)
+        end_sec = min(total_dur, start_sec + clip_len)
+        picked.append((round(start_sec, 2), round(end_sec, 2), f"DSP Drop/Chorus (score {best_val:.2f})"))
+
+        # Triet tieu vung lan can +/- gap_frames de khong cat trung 2 doan trong 1 bai
+        s_lo = max(0, best_i - gap_frames)
+        s_hi = min(n_frames, best_i + gap_frames)
+        work_score[s_lo:s_hi] = -1.0
+
+    picked.sort(key=lambda x: x[0])
+    if progress_cb:
+        progress_cb(0.95, f"✅ Đã bắt được {len(picked)} đoạn điệp khúc/cao trào chuẩn!")
+    return picked
+
+
 def _detect_climaxes_ffmpeg_fallback(
     audio_path: Path,
     total_dur: float,
     clip_len: int = 30,
     min_gap_sec: int = 60,
 ) -> list[tuple[float, float, str]]:
-    """Fallback cục bộ: chia đều / dò mốc cao trào định kỳ trên toàn bộ file nonstop/mashup."""
+    """Fallback cục bộ dùng DSP đa dải tần."""
+    try:
+        res = _detect_climaxes_dsp(audio_path, total_dur, clip_len=clip_len, min_gap_sec=min_gap_sec)
+        if res:
+            return res
+    except Exception:
+        pass
     results: list[tuple[float, float, str]] = []
     if total_dur <= 0:
         return []
@@ -101,8 +242,7 @@ def _detect_climaxes_ffmpeg_fallback(
     t_cur = 25.0 if total_dur > 60 else 0.0
     idx = 1
     while t_cur + 15.0 < total_dur:
-        abs_e = min(total_dur, t_cur + clip_len)
-        results.append((t_cur, abs_e, f"Auto-slice #{idx}"))
+        results.append((t_cur, min(total_dur, t_cur + clip_len), f"Auto-slice #{idx}"))
         t_cur += step
         idx += 1
         if len(results) >= 40:
@@ -115,127 +255,32 @@ def _detect_all_climaxes_long_audio(
     api_key: str,
     clip_len: int = 30,
     chunk_sec: int = 240,
-    min_gap_sec: int = 45,
+    min_gap_sec: int = 55,
     progress_cb=None,
 ) -> list[tuple[float, float, str]]:
-    """Quét toàn bộ file mashup dài bằng khúc 4 phút với Gemini, tự fallback nếu API lỗi/rỗng."""
+    """Quét toàn bộ file nhạc (bài lẻ hoặc nonstop 130MB) bằng DSP đa dải tần để bắt đúng điệp khúc & drop."""
     clip_len = max(10, min(30, int(clip_len)))
     total_dur = _probe_duration_sec(audio_path)
     if total_dur <= 0:
         return [(0.0, float(clip_len), "Fallback (không đọc được thời lượng)")]
 
-    if total_dur <= 90:
-        s = max(0.0, total_dur * 0.20)
-        return [(s, min(total_dur, s + clip_len), "File ngắn")]
-
-    results: list[tuple[float, float, str]] = []
-    last_err = ""
-    num_chunks = int((total_dur + chunk_sec - 1) // chunk_sec)
-    tmp_dir = Path(tempfile.mkdtemp(prefix="tt_long_scan_"))
-
     try:
-        for ci in range(num_chunks):
-            offset = ci * chunk_sec
-            cur_len = min(chunk_sec, total_dur - offset)
-            if cur_len < 15:
-                continue
-            if progress_cb:
-                progress_cb(
-                    ci / max(1, num_chunks),
-                    f"⏳ Khúc {ci+1}/{num_chunks} ({int(offset//60)}p{int(offset%60):02d}s – {int((offset+cur_len)//60)}p{int((offset+cur_len)%60):02d}s) — đang gửi Gemini (timeout 35s)...",
-                )
+        dsp_hits = _detect_climaxes_dsp(
+            audio_path,
+            total_dur,
+            clip_len=clip_len,
+            min_gap_sec=min_gap_sec,
+            progress_cb=progress_cb,
+        )
+        if dsp_hits:
+            return dsp_hits
+    except Exception as ex:
+        try:
+            st.warning(f"⚠️ DSP gặp lỗi nhẹ ({str(ex)[:120]}), chuyển sang chế độ dự phòng.")
+        except Exception:
+            pass
 
-            if not api_key:
-                last_err = "Chưa có GEMINI_API_KEY"
-                continue
-
-            chunk_mp3 = tmp_dir / f"chunk_{ci:03d}.mp3"
-            subprocess.run(
-                [
-                    FFMPEG_BIN, "-y",
-                    "-ss", f"{offset:.2f}",
-                    "-t", f"{cur_len:.2f}",
-                    "-i", str(audio_path),
-                    "-ac", "1", "-ar", "16000", "-b:a", "32k",
-                    str(chunk_mp3),
-                ],
-                check=True,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-                timeout=45,
-            )
-
-            audio_b64 = base64.b64encode(chunk_mp3.read_bytes()).decode("ascii")
-            prompt = (
-                f"Đây là một khúc dài {int(cur_len)} giây trích từ một file mashup nhạc remix TikTok nhiều bài.\n"
-                f"Hãy nghe từ giây 0 đến giây {int(cur_len)} và liệt kê TẤT CẢ các mốc bắt đầu đoạn cao trào/drop/hook bắt tai "
-                f"(cách nhau ít nhất {min_gap_sec} giây).\n"
-                f"Chỉ trả về DUY NHẤT JSON array:\n"
-                f'[{{"start_sec": 20, "reason": "drop 1"}}, {{"start_sec": 95, "reason": "drop 2"}}]'
-            )
-            payload = {
-                "contents": [
-                    {
-                        "parts": [
-                            {"text": prompt},
-                            {"inline_data": {"mime_type": "audio/mpeg", "data": audio_b64}},
-                        ]
-                    }
-                ],
-                "generationConfig": {"temperature": 0.2},
-            }
-            url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent?key={api_key}"
-            try:
-                resp = requests.post(url, json=payload, timeout=35)
-                if resp.status_code != 200:
-                    last_err = f"HTTP {resp.status_code}: {(resp.text or '')[:160]}"
-                    continue
-                txt = (
-                    (resp.json() or {})
-                    .get("candidates", [{}])[0]
-                    .get("content", {})
-                    .get("parts", [{}])[0]
-                    .get("text", "")
-                )
-                # Hỗ trợ cả JSON array lẫn JSON object đơn
-                m_arr = re.search(r"\[.*\]", txt, re.S)
-                m_obj = re.search(r"\{.*?\}", txt, re.S)
-                if m_arr:
-                    arr = json.loads(m_arr.group(0))
-                    for item in arr:
-                        if not isinstance(item, dict):
-                            continue
-                        s_loc = max(0.0, min(cur_len - 8.0, float(item.get("start_sec", 0))))
-                        abs_s = offset + s_loc
-                        abs_e = min(total_dur, abs_s + clip_len)
-                        reason = str(item.get("reason") or "Gemini drop").strip()[:40]
-                        results.append((abs_s, abs_e, reason))
-                elif m_obj:
-                    item = json.loads(m_obj.group(0))
-                    s_loc = max(0.0, min(cur_len - 8.0, float(item.get("start_sec", 0))))
-                    abs_s = offset + s_loc
-                    results.append((abs_s, min(total_dur, abs_s + clip_len), str(item.get("reason") or "Gemini drop")[:40]))
-            except Exception as ex:
-                last_err = str(ex)[:160]
-    finally:
-        shutil.rmtree(tmp_dir, ignore_errors=True)
-
-    results.sort(key=lambda x: x[0])
-    filtered: list[tuple[float, float, str]] = []
-    for s, e, r in results:
-        if not filtered or (s - filtered[-1][0]) >= min_gap_sec:
-            filtered.append((s, e, r))
-
-    # Fallback tự động nếu Gemini không trả ra mốc nào
-    if not filtered:
-        if last_err:
-            try:
-                st.warning(f"ℹ️ Gemini không trả kết quả ({last_err}). Tự động chuyển sang cắt đều mỗi ~75s để không bị 0 đoạn.")
-            except Exception:
-                pass
-        filtered = _detect_climaxes_ffmpeg_fallback(audio_path, total_dur, clip_len=clip_len, min_gap_sec=min_gap_sec)
-
-    return filtered
+    return _detect_climaxes_ffmpeg_fallback(audio_path, total_dur, clip_len=clip_len, min_gap_sec=min_gap_sec)
 
 
 def _detect_climax_with_gemini(audio_path: Path, api_key: str, clip_len: int = 30) -> tuple[float, float, str]:
@@ -252,7 +297,7 @@ def _cut_audio_segment(src: Path, out_mp3: Path, start_sec: float, end_sec: floa
         "-ss", f"{start_sec:.2f}",
         "-t", f"{dur:.2f}",
         "-i", str(src),
-        "-af", f"afade=t=in:st=0:d=0.6,afade=t=out:st={max(0.5, dur - 1.2):.2f}:d=1.2",
+        "-af", f"afade=t=in:st=0:d=0.25,afade=t=out:st={max(0.5, dur - 1.0):.2f}:d=1.0",
         "-c:a", "libmp3lame", "-b:a", "128k",
         str(out_mp3),
     ]
@@ -681,7 +726,7 @@ with st.expander("✂️ Bước 1: Tải Album nhạc remix hottrend → Gemini
     )
     col_b1, col_b2 = st.columns(2)
     with col_b1:
-        if st.button("✨ Gemini cắt đoạn cao trào (≤30s) & lưu vào kho", use_container_width=True):
+        if st.button("🔥 Tự dò Điệp khúc & Drop chuẩn (≤30s) → Lưu & Đồng bộ tất cả các Tab", use_container_width=True):
             if not album_files:
                 st.warning("Hãy tải lên ít nhất 1 file nhạc trước.")
             else:
@@ -710,13 +755,22 @@ with st.expander("✂️ Bước 1: Tải Album nhạc remix hottrend → Gemini
                         except Exception as ex:
                             st.error(f"❌ Lỗi cắt đoạn {h_i} ({s_sec:.0f}s): {ex}")
                     if hits:
-                        st.success(f"✅ `{uf.name}` → Gemini quét trọn file & cắt được **{len(hits)}** đoạn cao trào (mỗi đoạn ≤ {clip_len}s)!")
+                        st.success(f"✅ `{uf.name}` → Đã bắt đúng **{len(hits)}** đoạn điệp khúc/drop chuẩn (mỗi đoạn ≤ {clip_len}s) & đồng bộ vào tất cả các Tab!")
                     pbar.progress(idx / len(album_files))
-                st.info(f"Đã lưu **{ok_cnt}** đoạn nhạc cao trào vào `assets/bgm_drops/`.")
+                st.cache_data.clear()
+                st.info(f"Đã lưu **{ok_cnt}** đoạn điệp khúc/cao trào vào `assets/bgm_drops/` (tất cả các Tab đã tự đồng bộ).")
 
     existing_drops = _list_drop_bgms()
     with col_b2:
         if existing_drops:
+            if st.button(f"🗑️ Xóa sạch toàn bộ {len(existing_drops)} bài cũ", key="clear_all_drops_btn", use_container_width=True):
+                for _p_del in existing_drops:
+                    try:
+                        _p_del.unlink()
+                    except Exception:
+                        pass
+                st.cache_data.clear()
+                st.rerun()
             zbuf = io.BytesIO()
             with zipfile.ZipFile(zbuf, "w", zipfile.ZIP_DEFLATED) as zf:
                 for p in existing_drops:
@@ -733,7 +787,7 @@ with st.expander("✂️ Bước 1: Tải Album nhạc remix hottrend → Gemini
         "Lưu vĩnh viễn trên máy cục bộ và có thể `git add assets/bgm_drops && git push` để giữ cố định trên Streamlit Cloud."
     )
     if existing_drops:
-        with st.expander(f"🎧 Nghe thử & Quản lý {len(existing_drops)} đoạn cao trào đã cắt", expanded=True):
+        with st.expander(f"🎧 Nghe thử & Quản lý {len(existing_drops)} đoạn cao trào đã cắt", expanded=False):
             for _di, _dp in enumerate(existing_drops):
                 _ca, _cb, _cc = st.columns([4, 5, 1])
                 with _ca:
