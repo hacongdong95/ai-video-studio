@@ -3764,12 +3764,12 @@ if bgms:
                 )
         with bc2:
             try:
-                st.audio(chosen_bgm_path.read_bytes(), format=_audio_mime_for_path(chosen_bgm_path))
+                st.audio(chosen_bgm_path.read_bytes(), format=_audio_mime_for_path(chosen_bgm_path), key=f"p8_bgm_aud_1_{chosen_bgm_path.name}")
             except Exception as _e_aud:
                 st.warning(f"Không phát thử được bài này ({_e_aud}). Bấm đổi bài khác!")
         with bc3:
             st.write("")
-            if st.button("🎲 Đổi bài ngẫu nhiên khác", use_container_width=True, disabled=bool(cfg.get("bgm_local_name"))):
+            if st.button("🎲 Đổi bài ngẫu nhiên khác", use_container_width=True, disabled=bool(cfg.get("bgm_local_name")), key="p8_bgm_shuffle_btn_1"):
                 pool_other = [b.name for b in bgms if b.name != chosen_bgm_path.name] or [chosen_bgm_path.name]
                 st.session_state["p8_rand_bgm_name"] = random.choice(pool_other)
                 st.rerun()
@@ -4490,12 +4490,12 @@ if bgms:
                 )
         with bc2:
             try:
-                st.audio(chosen_bgm_path.read_bytes(), format=_audio_mime_for_path(chosen_bgm_path))
+                st.audio(chosen_bgm_path.read_bytes(), format=_audio_mime_for_path(chosen_bgm_path), key=f"p8_bgm_aud_2_{chosen_bgm_path.name}")
             except Exception as _e_aud:
                 st.warning(f"Không phát thử được bài này ({_e_aud}). Bấm đổi bài khác!")
         with bc3:
             st.write("")
-            if st.button("🎲 Đổi bài ngẫu nhiên khác", use_container_width=True, disabled=bool(cfg.get("bgm_local_name"))):
+            if st.button("🎲 Đổi bài ngẫu nhiên khác", use_container_width=True, disabled=bool(cfg.get("bgm_local_name")), key="p8_bgm_shuffle_btn_2"):
                 pool_other = [b.name for b in bgms if b.name != chosen_bgm_path.name] or [chosen_bgm_path.name]
                 st.session_state["p8_rand_bgm_name"] = random.choice(pool_other)
                 st.rerun()
