@@ -1564,36 +1564,78 @@ def _generate_shopee_script(
     slogan: str = "",
     target_duration: int = 25,
     speed_pct: int = 8,
+    variant_idx: int = 0,
+    avoid_hooks: list[str] | None = None,
+    run_seed: str = "",
 ) -> dict[str, Any]:
-    """Tạo kịch bản Shopee sạch có số câu & số từ khớp chuẩn thời lượng video, luôn có CTA đặt hàng góc trái."""
+    """Tạo kịch bản Shopee sạch đa dạng theo từng lần xuất & từng biến thể, khớp chuẩn thời lượng video."""
+    import uuid as _uuid
     clean_prod = _sanitize_for_shopee(product_name)
     clean_slogan = _sanitize_for_shopee(slogan) if slogan else ""
-    words_per_sec = 2.85 * max(0.75, min(1.4, 1.0 + float(speed_pct) / 100.0))
-    target_words = max(32, min(160, int(round(target_duration * words_per_sec))))
-    num_lines = max(4, min(14, int(round(target_duration / 3.1))))
-    words_per_line = max(6, min(13, int(round(target_words / max(1, num_lines)))))
+    words_per_sec = 2.55 * max(0.78, min(1.38, 1.0 + float(speed_pct) / 100.0))
+    target_words = max(28, min(155, int(round(target_duration * words_per_sec))))
+    num_lines = max(4, min(14, int(round(target_duration / 3.2))))
+    words_per_line = max(6, min(12, int(round(target_words / max(1, num_lines)))))
 
-    base_pool = [
-        f"Ai đang tìm {clean_prod} thì xem ngay nha.",
-        f"{clean_prod} đang được rất nhiều người tin dùng.",
-        f"Chất lượng chuẩn xịn, đóng gói gọn gàng tiện lợi.",
-        f"Mở ra dùng ngay, cực kỳ dễ dùng mỗi ngày.",
-        f"Trải nghiệm thực tế rất ưng, xứng đáng đồng tiền.",
-        f"Nhiều khách dùng xong đều quay lại đặt thêm.",
-        f"Đợt này giá đang ưu đãi rất hời luôn.",
-        f"Mình có gắn sẵn {clean_prod} ngay góc trái màn hình.",
-        "Cả nhà bấm đặt hàng ngay ở giỏ hàng góc trái màn hình nhé.",
+    seed_tag = run_seed or _uuid.uuid4().hex[:8]
+    angle_bank = [
+        ("Review trải nghiệm thực tế", "Mở đầu bằng cảm nhận bất ngờ ngay lần đầu dùng thử"),
+        ("Giải quyết nỗi đau nhanh gọn", "Mở đầu bằng tình huống bất tiện hay gặp và cách sản phẩm xử lý dứt điểm"),
+        ("Săn deal hời đáng tiền", "Mở đầu nhấn mạnh mức giá mềm so với chất lượng vượt mong đợi"),
+        ("Chia sẻ chân thật cho gia đình", "Giọng gần gũi như người nhà mách nhau món đồ đáng sắm"),
+        ("Chốt nhanh 3 điểm ăn tiền", "Đi thẳng vào 3 ưu điểm rõ rệt nhất khiến khách mua xong rất ưng"),
+        ("Góc nhìn người kỹ tính", "Mở đầu kiểu ban đầu còn phân vân nhưng dùng rồi mới thấy đáng"),
+        ("Mẹo dùng hằng ngày cực tiện", "Tập trung vào sự gọn nhẹ, dễ dùng và tiết kiệm thời gian mỗi ngày"),
+        ("Đánh giá chi tiết chất liệu", "Nhấn mạnh độ hoàn thiện, cảm giác cầm chắc tay và dùng bền lâu"),
+        ("Hỏi đáp thắc mắc phổ biến", "Mở đầu bằng câu hỏi nhiều người hay lăn tăn trước khi chốt đơn"),
+        ("Gợi ý nâng cấp không gian sống", "Nhấn vào tính thẩm mỹ, gọn gàng và tiện ích thiết thực"),
     ]
+    rng = random.Random(f"{seed_tag}_{variant_idx}_{clean_prod}")
+    angle_name, angle_desc = angle_bank[(rng.randint(0, len(angle_bank) - 1) + int(variant_idx)) % len(angle_bank)]
+
+    fb_variants = [
+        [
+            f"Ai đang tìm {clean_prod} thì xem kỹ clip này nha.",
+            f"Điểm mình ưng nhất ở {clean_prod} là dùng cực kỳ tiện lợi.",
+            "Thiết kế gọn gàng, cầm chắc tay và hoàn thiện rất chỉn chu.",
+            "Mỗi ngày lấy ra dùng nhanh gọn, tiết kiệm hẳn thời gian.",
+            "Trải nghiệm thực tế thấy rất đáng tiền so với tầm giá.",
+            "Nhiều nhà dùng xong đều khen ổn áp và mua thêm.",
+        ],
+        [
+            f"Đừng vội mua {clean_prod} trước khi biết điểm này nhé.",
+            f"Mẫu {clean_prod} này được đánh giá cao nhờ độ bền và tính thực dụng.",
+            "Mở hộp ra là dùng ngay, thao tác đơn giản ai cũng làm được.",
+            "Dùng thực tế thấy êm, gọn và rất hợp cho nhu cầu hằng ngày.",
+            "Đóng gói cẩn thận, nhận hàng kiểm tra thấy ưng ngay từ đầu.",
+            "Đang có ưu đãi tốt, sắm sớm dùng cho tiện cả nhà ơi.",
+        ],
+        [
+            f"Tìm mãi mới thấy mẫu {clean_prod} vừa gọn vừa dễ dùng như này.",
+            f"Điểm cộng lớn của {clean_prod} là giải quyết gọn việc nhà mỗi ngày.",
+            "Chất liệu dày dặn, dùng lâu vẫn giữ form đẹp và sạch sẽ.",
+            "Từ lúc có món này sinh hoạt nhẹ nhàng và ngăn nắp hơn hẳn.",
+            "Mức giá đang rất mềm nên cực kỳ dễ chốt đơn hôm nay.",
+            "Ai cần hàng chuẩn chính hãng thì tham khảo ngay mẫu này nhé.",
+        ],
+    ]
+    base_pool = list(fb_variants[(int(variant_idx) + rng.randint(0, 2)) % len(fb_variants)])
+    cta_choices = [
+        "Cả nhà bấm đặt hàng ngay ở giỏ hàng góc trái màn hình nhé.",
+        "Bấm vào giỏ hàng góc trái màn hình để đặt hàng săn ưu đãi ngay nha.",
+        "Mọi người nhấn giỏ hàng góc trái màn hình đặt hàng chính hãng liền nhé.",
+    ]
+    cta_line = cta_choices[int(variant_idx) % len(cta_choices)]
     if num_lines <= len(base_pool):
-        fb_lines = base_pool[: max(1, num_lines - 1)] + [base_pool[-1]]
+        fb_lines = base_pool[: max(1, num_lines - 1)] + [cta_line]
     else:
-        fb_lines = list(base_pool)
+        fb_lines = list(base_pool) + [cta_line]
         while len(fb_lines) < num_lines:
-            fb_lines.insert(-1, f"Chọn đúng {clean_prod} chuẩn chính hãng để yên tâm sử dụng mỗi ngày.")
+            fb_lines.insert(-1, f"Chọn đúng {clean_prod} chính hãng để yên tâm sử dụng lâu dài mỗi ngày.")
     fb_lines = _ensure_left_cart_cta(fb_lines, clean_slogan)
 
     fallback = {
-        "shopee_title": f"Review {clean_prod} thực tế - Đáng mua nhất hôm nay"[:75],
+        "shopee_title": f"Review {clean_prod} thực tế - {angle_name}"[:75],
         "shopee_caption": f"Trải nghiệm thực tế {clean_prod} cực kỳ ưng ý. Đặt hàng ngay ở giỏ hàng góc trái màn hình để săn giá tốt nhé!",
         "sub_lines": fb_lines,
         "sub_text": " ".join(fb_lines),
@@ -1602,23 +1644,32 @@ def _generate_shopee_script(
     if not api_key:
         return fallback
 
+    avoid_txt = ""
+    if avoid_hooks:
+        clean_av = [str(x).strip() for x in avoid_hooks if str(x).strip()][:6]
+        if clean_av:
+            avoid_txt = "- TUYỆT ĐỐI KHÔNG lặp lại câu mở đầu, cấu trúc hay ý diễn đạt giống các biến thể trước: " + " || ".join(clean_av) + "\n"
+
     prompt = (
-        f"Bạn là chuyên gia viết kịch bản review Shopee Video Affiliate bán hàng chuyển đổi cao.\n"
+        f"Bạn là chuyên gia sáng tạo kịch bản review Shopee Video Affiliate chuyển đổi cao (Mã phiên sáng tạo: {seed_tag}-V{int(variant_idx)+1}).\n"
         f"Sản phẩm: {clean_prod}.\n"
+        f"Góc tiếp cận BẮT BUỘC cho phiên bản này: {angle_name} — {angle_desc}.\n"
         f"Thông tin tham khảo từ các clip thực tế: {' | '.join(raw_captions[:5])}\n"
         f"Thời lượng video mục tiêu: {target_duration} giây.\n"
         f"YÊU CẦU BẮT BUỘC:\n"
-        f"- Viết ĐÚNG {num_lines} câu thoại ngắn (mảng sub_lines), tổng khoảng {target_words} từ (mỗi câu {max(5, words_per_line-2)} den {words_per_line+2} từ) để đọc vừa khít {target_duration} giây.\n"
-        f"- Bố cục tự nhiên, cuốn hút: Câu 1 là Hook giữ chân; Câu 2 va 3 giới thiệu sản phẩm; các câu giữa nêu công dụng/điểm nổi bật/trải nghiệm thật.\n"
-        f"- CÂU CUỐI CÙNG BẮT BUỘC phải kêu gọi người xem bấm ĐẶT HÀNG ngay ở GIỎ HÀNG GÓC TRÁI màn hình (phải có rõ cụm 'đặt hàng' và 'góc trái')"
-        + (f" (có thể lồng nhẹ câu kết: {clean_slogan})" if clean_slogan else "")
+        f"- Viết MỚI HOÀN TOÀN, tự nhiên như người thật đang nói chuyện, đa dạng từ ngữ cho từng biến thể.\n"
+        f"{avoid_txt}"
+        f"- Viết ĐÚNG {num_lines} câu thoại ngắn (mảng sub_lines), tổng khoảng {target_words} từ (mỗi câu {max(5, words_per_line-2)} đến {words_per_line+2} từ) để giọng đọc nói hết trọn vẹn vừa khít {target_duration} giây.\n"
+        f"- Câu 1 là Hook cuốn hút đúng góc tiếp cận trên; các câu giữa nêu công dụng, trải nghiệm thực tế và điểm nổi bật rõ ràng.\n"
+        f"- CÂU CUỐI CÙNG BẮT BUỘC kêu gọi người xem bấm ĐẶT HÀNG ngay ở GIỎ HÀNG GÓC TRÁI màn hình (có rõ cụm 'đặt hàng' và 'góc trái')"
+        + (f" (lồng nhẹ câu kết: {clean_slogan})" if clean_slogan else "")
         + ".\n"
         f"- TUYỆT ĐỐI KHÔNG nhắc tên nền tảng khác (TikTok, Douyin, Facebook, Zalo, Lazada, Tiki), không emoji, không hashtag, không @.\n"
         f"Chỉ trả về duy nhất 1 JSON hợp lệ gồm 3 trường:\n"
-        f'{{"shopee_title": "tiêu đề ngắn dưới 75 ký tự", "shopee_caption": "mô tả 2 câu nhắc đặt hàng ở giỏ hàng góc trái", "sub_lines": ["câu 1", "câu 2", ...]}}'
+        f'{{"shopee_title": "tiêu đề mới ngắn dưới 75 ký tự", "shopee_caption": "mô tả 2 câu nhắc đặt hàng ở giỏ hàng góc trái", "sub_lines": ["câu 1", "câu 2", ...]}}'
     )
 
-    raw_txt = _call_gemini_parts([{"text": prompt}], api_key=api_key, timeout=35)
+    raw_txt = _call_gemini_parts([{"text": prompt}], api_key=api_key, timeout=38)
     if raw_txt:
         m = re.search(r"\{.*\}", raw_txt, re.S)
         if m:
@@ -2443,24 +2494,6 @@ def _build_mashup_video(
     last_v = "[0:v]"
     next_idx = 1
 
-    lg_img = _prepare_logo_image(logo_bytes, cfg, (out_w, out_h))
-    if lg_img is not None:
-        lg_path = work_dir / "overlay_logo.png"
-        lg_img.save(lg_path, "PNG")
-        inputs_v += ["-i", str(lg_path)]
-        m = int(cfg.get("wm_margin", 24))
-        pos = "bottom_right"  # Khoa cung goc phai duoi
-        if pos == "bottom_right":
-            pos_expr = f"W-w-{m}:H-h-{m}"
-        elif pos == "bottom_left":
-            pos_expr = f"{m}:H-h-{m}"
-        elif pos == "top_left":
-            pos_expr = f"{m}:{m}"
-        else:
-            pos_expr = f"W-w-{m}:{m}"
-        v_filters.append(f"{last_v}[{next_idx}:v]overlay={pos_expr}:eof_action=repeat:format=auto[vlg]")
-        last_v = "[vlg]"
-        next_idx += 1
 
     # === TAB8_CLEAN_WM_AND_OLD_SUB_START ===
     if cfg.get('mirror_video', False):
@@ -2483,6 +2516,17 @@ def _build_mashup_video(
     v_filters.append(f'{last_v}{_eq}[vgrd]')
     last_v = '[vgrd]'
     # === TAB8_COMMERCIAL_GRADE_END ===
+
+    lg_img = _prepare_logo_image(logo_bytes, cfg, (out_w, out_h))
+    if lg_img is not None:
+        lg_path = work_dir / "overlay_logo.png"
+        lg_img.save(lg_path, "PNG")
+        inputs_v += ["-loop", "1", "-i", str(lg_path)]
+        m = int(cfg.get("wm_margin", 24))
+        pos_expr = f"W-w-{m}:H-h-{m}"
+        v_filters.append(f"{last_v}[{next_idx}:v]overlay={pos_expr}:eof_action=repeat:format=auto[vlg]")
+        last_v = "[vlg]"
+        next_idx += 1
 
     wm_img = _render_wm_text_image(cfg, (out_w, out_h))
     if wm_img is not None:
@@ -2516,8 +2560,8 @@ def _build_mashup_video(
                 vy = round(random.uniform(118.0, 165.0), 1)
             sx = round(random.uniform(0.0, 2.0 * rx), 1)
             sy = round(random.uniform(0.0, 2.0 * ry), 1)
-            x_e = f"W-w-{mx}"  # Khoa cung goc phai
-            y_e = f"H-h-{mx}"  # Khoa cung goc duoi
+            x_e = f"{mx}+{rx}-abs(mod({sx}+t*{vx},{2*rx})-{rx})"
+            y_e = f"{my_top}+{ry}-abs(mod({sy}+t*{vy},{2*ry})-{ry})"
 
         v_filters.append(f"{last_v}[{next_idx}:v]overlay=x='{x_e}':y='{y_e}':eof_action=repeat:format=auto[vwm]")
         last_v = "[vwm]"
@@ -2526,7 +2570,12 @@ def _build_mashup_video(
     if cfg.get("burn_sub", True):
         effective_cues: list[tuple[float, float, str]] = []
         if sub_cues:
-            effective_cues = [(t0, min(total_dur, t1), ch) for (t0, t1, ch) in sub_cues if ch.strip() and t0 < total_dur]
+            _max_cue_t1 = max((float(t1) for (_, t1, ch) in sub_cues if str(ch).strip()), default=0.0)
+            if _max_cue_t1 > total_dur:
+                _scale_cue = max(0.75, (total_dur - 0.15) / max(0.1, _max_cue_t1))
+                effective_cues = [(t0 * _scale_cue, min(total_dur, t1 * _scale_cue), ch) for (t0, t1, ch) in sub_cues if str(ch).strip()]
+            else:
+                effective_cues = [(t0, min(total_dur, t1), ch) for (t0, t1, ch) in sub_cues if str(ch).strip()]
         elif sub_text.strip():
             chunks = _split_sub_chunks(sub_text, int(cfg.get("words_per_chunk", 5)))
             if chunks:
@@ -4052,10 +4101,16 @@ def _t8_run_background_job(job_id: str, snap: dict) -> None:
                 v_cfg["mirror_video"] = True if (v_idx % 2 == 1) else bool(cfg_snap.get("mirror_video", False))
                 v_cfg["speed_pct"] = [8, 12, 10, 9, 11][v_idx % 5]
 
-                script_data = _t8_build_variant_script(
+                if "_used_hooks_batch" not in locals():
+                    _used_hooks_batch = []
+                    _batch_run_seed = f"{int(time.time())}_{random.randint(1000, 9999)}"
+                script_data = _generate_shopee_script(
                     product_name, raw_captions, api_key, "",
-                    target_duration=target_duration, speed_pct=int(v_cfg["speed_pct"]), variant_idx=v_idx,
+                    target_duration=target_duration, speed_pct=int(v_cfg["speed_pct"]),
+                    variant_idx=v_idx, avoid_hooks=_used_hooks_batch, run_seed=_batch_run_seed,
                 )
+                if script_data.get("sub_lines"):
+                    _used_hooks_batch.append(str(script_data["sub_lines"][0]))
                 sub_lines = script_data.get("sub_lines") or [script_data["sub_text"]]
                 voice_wav_path = None
                 sub_cues = []
