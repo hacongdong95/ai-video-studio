@@ -1162,7 +1162,7 @@ def ensure_draft_watcher_running() -> None:
     def _watcher_loop() -> None:
         global _FB_RATE_LIMIT_UNTIL
         while True:
-            time.sleep(600)
+            time.sleep(1200)
             if time.time() < _FB_RATE_LIMIT_UNTIL:
                 continue
             try:
@@ -1805,8 +1805,12 @@ def check_and_flush_published_drafts(target_video_id: Optional[str] = None) -> l
     logs: list[str] = []
     changed = False
     now = time.time()
+    checked_cnt = 0
+    max_per_run = 8 if not target_video_id else 9999
 
     for vid, item in list(queue.items()):
+        if not target_video_id and checked_cnt >= max_per_run:
+            break
         if target_video_id and vid != target_video_id:
             continue
 
@@ -1832,7 +1836,10 @@ def check_and_flush_published_drafts(target_video_id: Optional[str] = None) -> l
         is_ready = bool(target_video_id == vid)
         live_post_id = ""
         if not is_ready:
+            checked_cnt += 1
             is_ready, live_post_id = _check_fb_reel_live_status(vid, pid, tok)
+            if not target_video_id:
+                time.sleep(1.5)
         if not is_ready:
             continue
 
@@ -1857,6 +1864,9 @@ def check_and_flush_published_drafts(target_video_id: Optional[str] = None) -> l
             if ok_c2:
                 ok_c, msg_c = ok_c2, msg_c2
 
+        if not ok_c and any(k in str(msg_c).lower() for k in ("80001", "too many calls", "rate limit", "368", "429")):
+            logs.append(f"⏸️ Tạm dừng quét do Facebook giới hạn tần suất (#80001): {msg_c}")
+            break
         title_lbl = item.get("title") or vid
         if ok_c:
             logs.append(f"✅ [{title_lbl}]: {msg_c}")
