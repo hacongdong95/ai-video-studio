@@ -4323,7 +4323,7 @@ elif _latest_job and _latest_job.get("status") == "done":
         with lg_c2:
             cfg["wm_logo_w"] = st.slider("Cỡ Logo (% chiều rộng)", 8, 30, int(cfg.get("wm_logo_w", 15)), key="p8_wm_logo_w_l4319")
         with lg_c3:
-            cfg["wm_logo_opacity"] = st.slider("Độ mờ Logo (%)", 10, 100, int(cfg.get("wm_logo_opacity", 75)))
+            cfg["wm_logo_opacity"] = st.slider("Độ mờ Logo (%)", 10, 100, int(cfg.get("wm_logo_opacity", 75)), key="p8_slider_l4326")
 
         up_logo = st.file_uploader("Đổi Logo PNG khác (để trống sẽ tự dùng Logo mặc định của hệ thống)", type=["png", "jpg", "jpeg"])
         up_logo_bytes = up_logo.getvalue() if up_logo is not None else None
@@ -4333,13 +4333,13 @@ elif _latest_job and _latest_job.get("status") == "done":
         st.markdown("**2. Watermark chữ chạy**")
         wm_c1, wm_c2, wm_c3, wm_c4 = st.columns(4)
         with wm_c1:
-            cfg["wm_text"] = st.text_input("Nội dung Watermark", value=str(cfg.get("wm_text", "GiaDinhSuDo")))
+            cfg["wm_text"] = st.text_input("Nội dung Watermark", value=str(cfg.get("wm_text", "GiaDinhSuDo")), key="p8_text_input_l4336")
         with wm_c2:
-            cfg["wm_color"] = st.color_picker("Màu chữ WM", value=str(cfg.get("wm_color", "#ff0000")))
+            cfg["wm_color"] = st.color_picker("Màu chữ WM", value=str(cfg.get("wm_color", "#ff0000")), key="p8_color_picker_l4338")
         with wm_c3:
-            cfg["wm_font_sz"] = st.number_input("Cỡ chữ WM", 14, 60, int(cfg.get("wm_font_sz", 26)))
+            cfg["wm_font_sz"] = st.number_input("Cỡ chữ WM", 14, 60, int(cfg.get("wm_font_sz", 26)), key="p8_number_input_l4340")
         with wm_c4:
-            cfg["wm_opacity"] = st.slider("Độ mờ WM (%)", 10, 100, int(cfg.get("wm_opacity", 35)))
+            cfg["wm_opacity"] = st.slider("Độ mờ WM (%)", 10, 100, int(cfg.get("wm_opacity", 35)), key="p8_slider_l4342")
 
         wm_modes = ["Chạy xung quanh viền", "Chạy random mượt", "Cố định"]
         cur_wm_mode = str(cfg.get("wm_mode") or wm_modes[0])
@@ -4353,36 +4353,36 @@ elif _latest_job and _latest_job.get("status") == "done":
             cfg['blur_old_sub'] = c_cl2.checkbox('L\u00e0m m\u1edd ph\u1ee5 \u0111\u1ec1 c\u0169 \u1edf \u0111\u00e1y video (ki\u1ec3u Tab 7)', value=bool(cfg.get('blur_old_sub', True)), key='p8_blur_old_sub_l4352')
             cfg['mirror_video'] = c_cl3.checkbox('L\u1eadt ngang khung h\u00ecnh (ch\u1ed1ng tr\u00f9ng l\u1eb7p)', value=bool(cfg.get('mirror_video', False)), key='p8_mirror_vid_l4353')
             # === TAB8_UI_CLEANUP_OPTS_END ===
-            cfg["wm_mode"] = st.selectbox("Kiểu chạy Watermark", wm_modes, index=wm_modes.index(cur_wm_mode))
+            cfg["wm_mode"] = st.selectbox("Kiểu chạy Watermark", wm_modes, index=wm_modes.index(cur_wm_mode), key="p8_selectbox_l4356")
         with wm_c6:
-            cfg["wm_margin"] = st.number_input("Lề Logo (px)", 8, 80, int(cfg.get("wm_margin", 24)))
+            cfg["wm_margin"] = st.number_input("Lề Logo (px)", 8, 80, int(cfg.get("wm_margin", 24)), key="p8_number_input_l4358")
 
         st.markdown("**3. Phụ đề (Sub chuẩn form & vị trí TikTok)**")
         sub_c1, sub_c2, sub_c3, sub_c4 = st.columns(4)
         with sub_c1:
-            cfg["burn_sub"] = st.checkbox("Chèn Sub vào video", value=bool(cfg.get("burn_sub", True)))
+            cfg["burn_sub"] = st.checkbox("Chèn Sub vào video", value=bool(cfg.get("burn_sub", True)), key="p8_checkbox_l4363")
         with sub_c2:
-            cfg["sub_y_pct"] = st.slider("Vị trí dọc Sub (% từ trên)", 55, 92, int(cfg.get("sub_y_pct", 86)))
+            cfg["sub_y_pct"] = st.slider("Vị trí dọc Sub (% từ trên)", 55, 92, int(cfg.get("sub_y_pct", 86)), key="p8_slider_l4365")
         with sub_c3:
-            cfg["sub_font_size"] = st.slider("Cỡ chữ Sub", 20, 56, int(cfg.get("sub_font_size", 32)))
+            cfg["sub_font_size"] = st.slider("Cỡ chữ Sub", 20, 56, int(cfg.get("sub_font_size", 32)), key="p8_slider_l4367")
         with sub_c4:
-            cfg["words_per_chunk"] = st.slider("Số từ mỗi cụm", 3, 9, int(cfg.get("words_per_chunk", 5)))
+            cfg["words_per_chunk"] = st.slider("Số từ mỗi cụm", 3, 9, int(cfg.get("words_per_chunk", 5)), key="p8_slider_l4369")
 
         sub_c5, sub_c6, sub_c7, sub_c8 = st.columns(4)
         with sub_c5:
-            cfg["sub_text_color"] = st.color_picker("Màu chữ Sub", value=str(cfg.get("sub_text_color", "#FFF59B")))
+            cfg["sub_text_color"] = st.color_picker("Màu chữ Sub", value=str(cfg.get("sub_text_color", "#FFF59B")), key="p8_color_picker_l4373")
         with sub_c6:
-            cfg["sub_stroke_color"] = st.color_picker("Màu viền Sub", value=str(cfg.get("sub_stroke_color", "#000000")))
+            cfg["sub_stroke_color"] = st.color_picker("Màu viền Sub", value=str(cfg.get("sub_stroke_color", "#000000")), key="p8_color_picker_l4375")
         with sub_c7:
-            cfg["sub_bg_on"] = st.checkbox("Bật khung nền Sub", value=bool(cfg.get("sub_bg_on", True)))
+            cfg["sub_bg_on"] = st.checkbox("Bật khung nền Sub", value=bool(cfg.get("sub_bg_on", True)), key="p8_checkbox_l4377")
         with sub_c8:
-            cfg["sub_bg_color"] = st.color_picker("Màu nền Sub", value=str(cfg.get("sub_bg_color", "#0000ff")))
+            cfg["sub_bg_color"] = st.color_picker("Màu nền Sub", value=str(cfg.get("sub_bg_color", "#0000ff")), key="p8_color_picker_l4379")
 
         sub_c9, sub_c10 = st.columns(2)
         with sub_c9:
-            cfg["sub_bg_op"] = st.slider("Độ mờ nền Sub (%)", 0, 90, int(cfg.get("sub_bg_op", 12)))
+            cfg["sub_bg_op"] = st.slider("Độ mờ nền Sub (%)", 0, 90, int(cfg.get("sub_bg_op", 12)), key="p8_slider_l4383")
         with sub_c10:
-            cfg["sub_stroke_w"] = st.slider("Độ dày viền chữ", 0, 6, int(cfg.get("sub_stroke_w", 2)))
+            cfg["sub_stroke_w"] = st.slider("Độ dày viền chữ", 0, 6, int(cfg.get("sub_stroke_w", 2)), key="p8_slider_l4385")
 
         st.markdown("**4. Âm thanh nền (BGM)**")
         _RANDOM_BGM_LABEL = "🎲 Ngẫu nhiên từ kho nhạc hệ thống"
@@ -4392,13 +4392,13 @@ elif _latest_job and _latest_job.get("status") == "done":
         bgm_idx = bgm_names.index(saved_bgm) if (lock_single and saved_bgm in bgm_names) else 0
         bgm_c1, bgm_c2, bgm_c3 = st.columns(3)
         with bgm_c1:
-            picked_bgm_label = st.selectbox("Chế độ chọn nhạc nền", bgm_names, index=bgm_idx)
+            picked_bgm_label = st.selectbox("Chế độ chọn nhạc nền", bgm_names, index=bgm_idx, key="p8_selectbox_l4395")
         with bgm_c2:
             mix_modes = ["Chỉ nhạc nền (Tắt tiếng gốc cho sạch)", "Trộn nhạc nền + tiếng gốc nhỏ"]
             cur_mix = str(cfg.get("bgm_mix_mode") or mix_modes[0])
-            cfg["bgm_mix_mode"] = st.selectbox("Chế độ âm thanh", mix_modes, index=mix_modes.index(cur_mix) if cur_mix in mix_modes else 0)
+            cfg["bgm_mix_mode"] = st.selectbox("Chế độ âm thanh", mix_modes, index=mix_modes.index(cur_mix) if cur_mix in mix_modes else 0, key="p8_selectbox_l4399")
         with bgm_c3:
-            cfg["bgm_vol"] = st.slider("Âm lượng nhạc nền", 0.10, 1.20, float(cfg.get("bgm_vol", 0.40)), 0.05)
+            cfg["bgm_vol"] = st.slider("Âm lượng nhạc nền", 0.10, 1.20, float(cfg.get("bgm_vol", 0.40)), 0.05, key="p8_slider_l4401")
 
         if picked_bgm_label != _RANDOM_BGM_LABEL:
             cfg["bgm_local_name"] = picked_bgm_label
@@ -4411,11 +4411,11 @@ elif _latest_job and _latest_job.get("status") == "done":
         st.markdown("**5. Tùy chỉnh nâng cao Giọng đọc AI & AI Vision cắt cảnh**")
         adv_c1, adv_c2, adv_c3 = st.columns(3)
         with adv_c1:
-            cfg["tts_vol"] = st.slider("Âm lượng giọng đọc AI", 0.60, 1.80, float(cfg.get("tts_vol", 1.15)), 0.05)
+            cfg["tts_vol"] = st.slider("Âm lượng giọng đọc AI", 0.60, 1.80, float(cfg.get("tts_vol", 1.15)), 0.05, key="p8_slider_l4414")
         with adv_c2:
-            cfg["pitch_hz"] = st.slider("Cao độ giọng (Hz - Edge-TTS)", -10, 10, int(cfg.get("pitch_hz", 0)))
+            cfg["pitch_hz"] = st.slider("Cao độ giọng (Hz - Edge-TTS)", -10, 10, int(cfg.get("pitch_hz", 0)), key="p8_slider_l4416")
         with adv_c3:
-            cfg["ai_highlight_cut"] = st.checkbox("AI Vision chọn cảnh hay", value=bool(cfg.get("ai_highlight_cut", True)))
+            cfg["ai_highlight_cut"] = st.checkbox("AI Vision chọn cảnh hay", value=bool(cfg.get("ai_highlight_cut", True)), key="p8_checkbox_l4418")
 
         # Đồng bộ lựa chọn giọng ngoài màn hình chính vào cfg trước khi bấm Lưu Preset
         if "p8_tts_chk_main" in st.session_state:
@@ -4429,7 +4429,7 @@ elif _latest_job and _latest_job.get("status") == "done":
 
         save_c1, save_c2 = st.columns([2, 1])
         with save_c1:
-            save_as_name = st.text_input("Tên Preset muốn lưu đè / tạo mới", value=selected_preset)
+            save_as_name = st.text_input("Tên Preset muốn lưu đè / tạo mới", value=selected_preset, key="p8_text_input_l4432")
         with save_c2:
             st.write("")
             st.write("")
@@ -4551,7 +4551,7 @@ with st.container(border=True):
         )
     with vc3:
         st.write("")
-        if st.button("Nghe thử giọng đọc", use_container_width=True, disabled=not cfg["tts_chk"]):
+        if st.button("Nghe thử giọng đọc", use_container_width=True, disabled=not cfg["tts_chk"], key="p8_button_l4554"):
             with st.spinner("Đang tạo mẫu giọng..."):
                 _sample_txt = f"Review {product_name.strip() or 'sản phẩm hot'} thực tế cực kỳ ưng ý, bấm ngay giỏ hàng góc trái nha."
                 _pv_bytes, _pv_info = _synthesize_voice_preview(cfg["voice_pick"], int(cfg["speed_pct"]), _sample_txt)
@@ -4867,7 +4867,7 @@ def _t8_get_video_bytes(path_str: str, job_id: str) -> bytes | None:
         cache[ck] = p.read_bytes()
     return cache[ck]
 
-if st.button("🚀 Chạy ngầm: tải Shopee sạch / tìm video, lắp ghép & xuất biến thể", type="primary", use_container_width=True):
+if st.button("🚀 Chạy ngầm: tải Shopee sạch / tìm video, lắp ghép & xuất biến thể", type="primary", use_container_width=True, key="p8_button_l4870"):
     if not product_name.strip():
         st.warning("Hãy nhập tên sản phẩm trước khi chạy.")
         st.stop()
