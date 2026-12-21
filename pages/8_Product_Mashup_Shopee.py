@@ -3702,7 +3702,7 @@ with st.expander("🎨 Cấu hình Watermark, Logo góc dưới phải, Sub chu�
         with save_c2:
             st.write("")
             st.write("")
-            if st.button("💾 Lưu cấu hình này vào Preset", use_container_width=True):
+            if st.button("💾 Lưu cấu hình này vào Preset", use_container_width=True, key="p8_save_preset_btn_1"):
                 target_name = (save_as_name or "").strip() or selected_preset
                 to_save = dict(cfg)
                 _logo_b = up_logo_bytes or active_logo_bytes
@@ -4427,7 +4427,7 @@ elif _latest_job and _latest_job.get("status") == "done":
         with save_c2:
             st.write("")
             st.write("")
-            if st.button("💾 Lưu cấu hình này vào Preset", use_container_width=True):
+            if st.button("💾 Lưu cấu hình này vào Preset", use_container_width=True, key="p8_save_preset_btn_2"):
                 target_name = (save_as_name or "").strip() or selected_preset
                 to_save = dict(cfg)
                 _logo_b = up_logo_bytes or active_logo_bytes
@@ -4451,9 +4451,7 @@ elif _latest_job and _latest_job.get("status") == "done":
                         pass
                     st.session_state["p8_preset_toast"] = f"✅ Đã lưu Preset **{target_name}** ({msg_s})"
                     st.session_state["p8_selected_preset"] = target_name
-                    for _k in list(st.session_state.keys()):
-                        if "preset" in str(_k).lower() and str(_k).endswith("_select"):
-                            st.session_state[_k] = target_name
+                    st.session_state["p8_pending_preset_select"] = target_name
                     st.rerun()
                 else:
                     st.error(msg_s)
