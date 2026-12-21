@@ -4566,7 +4566,7 @@ with st.container(border=True):
 auto_expand_kw = st.checkbox(
     "🔄 Tự động xoay vòng & mở rộng từ khóa để tìm bằng ra video sản phẩm (tách tên hãng dính/rời, hashtag, dòng sản phẩm)",
     value=True,
-)
+ key="p8_checkbox_l4566")
 if product_name.strip():
     _kp = _build_keyword_plan(product_name.strip())
     st.caption(
@@ -4577,7 +4577,7 @@ if product_name.strip():
 require_multi_video = st.checkbox(
     "Bắt buộc có ít nhất 2 video khác nhau mới ghép (tránh xuất chỉ 1 video khi chọn mix nhiều video)",
     value=True,
-)
+ key="p8_checkbox_l4577")
 
 import threading as _t8_threading
 import traceback as _t8_tb
