@@ -2488,7 +2488,7 @@ def _build_mashup_video(
     if wm_img is not None:
         wm_path = work_dir / "overlay_wm.png"
         wm_img.save(wm_path, "PNG")
-        inputs_v += ["-i", str(wm_path)]
+        inputs_v += ["-loop", "1", "-i", str(wm_path)]
         wm_w, wm_h = wm_img.size
         wm_mode = str(cfg.get("wm_mode") or "Va cạnh màn hình (DVD mượt)")
 
