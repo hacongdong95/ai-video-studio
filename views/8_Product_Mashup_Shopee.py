@@ -1463,30 +1463,131 @@ def _run_coro_safe(coro):
         return ex.submit(asyncio.run, coro).result()
 
 
-def _call_gemini_parts(parts: list[dict[str, Any]], api_key: str, timeout: int = 45) -> str:
-    """Gọi Gemini đa phương thức (ưu tiên 2.5-flash -> 2.0-flash -> 2.5-flash-lite)."""
+_LAST_GEMINI_ERR = ""
+
+
+def _call_gemini_parts(
+    parts: list[dict[str, Any]],
+    api_key: str,
+    timeout: int = 45,
+    temperature: float = 0.78,
+    use_search: bool = False,
+) -> str:
+    """Gọi Gemini đa phương thức (xoay vòng model, hỗ trợ Google Search grounding & ghi nhận lỗi thật)."""
+    global _LAST_GEMINI_ERR
+    _LAST_GEMINI_ERR = ""
+    if not api_key:
+        _LAST_GEMINI_ERR = "Thiếu GEMINI_API_KEY"
+        return ""
+
+    models = ("gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.0-flash")
+    for model in models:
+        payload: dict[str, Any] = {
+            "contents": [{"parts": parts}],
+            "generationConfig": {"temperature": float(temperature)},
+        }
+        if use_search and "2.5" in model:
+            payload["tools"] = [{"google_search": {}}]
+
+        for attempt in range(2):
+            try:
+                r = requests.post(
+                    f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={api_key}",
+                    json=payload,
+                    timeout=timeout,
+                )
+                if r.status_code == 200:
+                    cands = (r.json() or {}).get("candidates") or []
+                    if cands:
+                        p_list = ((cands[0].get("content") or {}).get("parts")) or []
+                        txt = "".join(str(x.get("text") or "") for x in p_list).strip()
+                        if txt:
+                            _LAST_GEMINI_ERR = ""
+                            return txt
+                else:
+                    _LAST_GEMINI_ERR = f"{model} HTTP {r.status_code}: {(r.text or '')[:140]}"
+                    if use_search and "tools" in payload and r.status_code == 400:
+                        payload.pop("tools", None)
+                        continue
+                    if r.status_code in (503, 429) and attempt == 0:
+                        time.sleep(1.5)
+                        continue
+                    break
+            except Exception as ex:
+                _LAST_GEMINI_ERR = f"{model} exception: {str(ex)[:120]}"
+                if attempt == 0:
+                    time.sleep(1.0)
+                    continue
+                break
+    return ""
+
+
+def _build_product_sales_dossier(
+    product_name: str,
+    video_paths: list[Path],
+    raw_captions: list[str],
+    api_key: str,
+    work_dir: Path,
+) -> str:
+    """1) Tách lời thoại hay từ các clip nguồn; 2) Dùng AI tra cứu USP/công dụng nổi trội theo tên sản phẩm."""
+    import base64 as _b64
     if not api_key:
         return ""
-    for model in ("gemini-2.5-flash", "gemini-2.0-flash", "gemini-2.5-flash-lite"):
-        try:
-            r = requests.post(
-                f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={api_key}",
-                json={
-                    "contents": [{"parts": parts}],
-                    "generationConfig": {"temperature": 0.65},
-                },
-                timeout=timeout,
+
+    clean_prod = _sanitize_for_shopee(product_name)
+    sections: list[str] = []
+
+    # Buoc A: Tach am thanh tu toi da 2 clip nguon de lay cau review/trai nghiem that dat gia
+    try:
+        ffmpeg = _get_ffmpeg_exe()
+        audio_parts: list[dict[str, Any]] = []
+        for idx, vp in enumerate((video_paths or [])[:2]):
+            if not vp or not Path(vp).exists():
+                continue
+            tmp_mp3 = work_dir / f"src_speech_{idx}.mp3"
+            r_ex = subprocess.run(
+                [ffmpeg, "-y", "-v", "error", "-i", str(vp), "-vn", "-t", "35", "-ac", "1", "-ar", "16000", "-b:a", "32k", str(tmp_mp3)],
+                stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=30,
             )
-            if r.status_code == 200:
-                cands = (r.json() or {}).get("candidates") or []
-                if cands:
-                    p_list = ((cands[0].get("content") or {}).get("parts")) or []
-                    txt = "".join(str(x.get("text") or "") for x in p_list).strip()
-                    if txt:
-                        return txt
-        except Exception:
-            continue
-    return ""
+            if r_ex.returncode == 0 and tmp_mp3.exists() and tmp_mp3.stat().st_size > 2000:
+                audio_parts.append({
+                    "inline_data": {
+                        "mime_type": "audio/mpeg",
+                        "data": _b64.b64encode(tmp_mp3.read_bytes()).decode("ascii"),
+                    }
+                })
+        if audio_parts:
+            p_speech = (
+                f"Nghe các đoạn audio review thực tế về sản phẩm '{clean_prod}'. "
+                f"Hãy chắt lọc ra 5-8 ý/câu nói ĐẮT GIÁ NHẤT về cảm nhận thật, công dụng cụ thể, điểm khiến người dùng bất ngờ hoặc hài lòng "
+                f"(bỏ toàn bộ câu chào sáo rỗng, bỏ tên kênh/nền tảng khác). Trả về dạng gạch đầu dòng ngắn gọn bằng tiếng Việt."
+            )
+            speech_notes = _call_gemini_parts([{"text": p_speech}] + audio_parts, api_key=api_key, timeout=40, temperature=0.4)
+            if speech_notes:
+                sections.append("CÂU REVIEW & Ý ĐẮT GIÁ TÁCH TỪ VIDEO GỐC:\n" + speech_notes[:900])
+    except Exception:
+        pass
+
+    # Buoc B: Dung Gemini (+ Google Search) tra cuu cong dung dac biet, cong nghe, chat lieu & USP cua san pham
+    try:
+        cap_hint = " | ".join(str(c) for c in (raw_captions or [])[:4] if str(c).strip())
+        p_usp = (
+            f"Bạn là giám đốc thương hiệu & chuyên gia phân tích sản phẩm thương mại điện tử Việt Nam.\n"
+            f"Sản phẩm: {clean_prod}\n"
+            + (f"Gợi ý từ mô tả clip: {cap_hint[:400]}\n" if cap_hint else "")
+            + "Hãy tìm hiểu chính xác sản phẩm này và liệt kê ngắn gọn bằng tiếng Việt:\n"
+            "1. NỖI ĐAU THỰC TẾ của khách hàng trước khi dùng sản phẩm này (2 ý cụ thể).\n"
+            "2. 4-5 TÍNH NĂNG NỔI TRỘI / CÔNG NGHỆ / CHẤT LIỆU ĐẶC BIỆT (nêu rõ thông số, cơ chế, điểm ăn tiền hơn hàng thường).\n"
+            "3. LỢI ÍCH CẢM XÚC & LÝ DO NGHE LÀ MUỐN MUA NGAY (tạo niềm tin thương hiệu).\n"
+            "Viết súc tích, thực tế, không chung chung."
+        )
+        usp_notes = _call_gemini_parts([{"text": p_usp}], api_key=api_key, timeout=35, temperature=0.35, use_search=True)
+        if usp_notes:
+            sections.append("HỒ SƠ USP & TÍNH NĂNG ĐẶC BIỆT CỦA SẢN PHẨM:\n" + usp_notes[:1200])
+    except Exception:
+        pass
+
+    return "\n\n".join(sections).strip()
 
 
 # === TAB8_COMPLETE_PRODUCT_AND_CLEANUP_START ===
@@ -1557,6 +1658,29 @@ def _ensure_left_cart_cta(lines: list[str], slogan: str = "") -> list[str]:
     return cleaned
 
 
+def _dedup_sub_lines(lines: list[str]) -> list[str]:
+    """Loại bỏ tuyệt đối các câu trùng hoặc gần giống nhau trong cùng 1 video."""
+    out: list[str] = []
+    seen_sets: list[set[str]] = []
+    for raw in lines:
+        s = str(raw or "").strip()
+        if not s:
+            continue
+        words = set(_strip_accents(s).lower().split())
+        if not words:
+            continue
+        is_dup = False
+        for prev in seen_sets:
+            overlap = len(words & prev) / max(1, min(len(words), len(prev)))
+            if overlap >= 0.72:
+                is_dup = True
+                break
+        if not is_dup:
+            out.append(s)
+            seen_sets.append(words)
+    return out
+
+
 def _generate_shopee_script(
     product_name: str,
     raw_captions: list[str],
@@ -1567,116 +1691,139 @@ def _generate_shopee_script(
     variant_idx: int = 0,
     avoid_hooks: list[str] | None = None,
     run_seed: str = "",
+    sales_dossier: str = "",
 ) -> dict[str, Any]:
-    """Tạo kịch bản Shopee sạch đa dạng theo từng lần xuất & từng biến thể, khớp chuẩn thời lượng video."""
+    """Tạo kịch bản Shopee Video bán hàng chuyên nghiệp, giàu USP sản phẩm, khác biệt 100% giữa các biến thể."""
     import uuid as _uuid
     clean_prod = _sanitize_for_shopee(product_name)
     clean_slogan = _sanitize_for_shopee(slogan) if slogan else ""
     words_per_sec = 2.55 * max(0.78, min(1.38, 1.0 + float(speed_pct) / 100.0))
-    target_words = max(28, min(155, int(round(target_duration * words_per_sec))))
-    num_lines = max(4, min(14, int(round(target_duration / 3.2))))
-    words_per_line = max(6, min(12, int(round(target_words / max(1, num_lines)))))
+    target_words = max(32, min(155, int(round(target_duration * words_per_sec))))
+    num_lines = max(4, min(12, int(round(target_duration / 3.4))))
+    words_per_line = max(7, min(14, int(round(target_words / max(1, num_lines)))))
 
     seed_tag = run_seed or _uuid.uuid4().hex[:8]
-    angle_bank = [
-        ("Review trải nghiệm thực tế", "Mở đầu bằng cảm nhận bất ngờ ngay lần đầu dùng thử"),
-        ("Giải quyết nỗi đau nhanh gọn", "Mở đầu bằng tình huống bất tiện hay gặp và cách sản phẩm xử lý dứt điểm"),
-        ("Săn deal hời đáng tiền", "Mở đầu nhấn mạnh mức giá mềm so với chất lượng vượt mong đợi"),
-        ("Chia sẻ chân thật cho gia đình", "Giọng gần gũi như người nhà mách nhau món đồ đáng sắm"),
-        ("Chốt nhanh 3 điểm ăn tiền", "Đi thẳng vào 3 ưu điểm rõ rệt nhất khiến khách mua xong rất ưng"),
-        ("Góc nhìn người kỹ tính", "Mở đầu kiểu ban đầu còn phân vân nhưng dùng rồi mới thấy đáng"),
-        ("Mẹo dùng hằng ngày cực tiện", "Tập trung vào sự gọn nhẹ, dễ dùng và tiết kiệm thời gian mỗi ngày"),
-        ("Đánh giá chi tiết chất liệu", "Nhấn mạnh độ hoàn thiện, cảm giác cầm chắc tay và dùng bền lâu"),
-        ("Hỏi đáp thắc mắc phổ biến", "Mở đầu bằng câu hỏi nhiều người hay lăn tăn trước khi chốt đơn"),
-        ("Gợi ý nâng cấp không gian sống", "Nhấn vào tính thẩm mỹ, gọn gàng và tiện ích thiết thực"),
+    frameworks = [
+        (
+            "PAS — Đánh trúng nỗi đau & Giải pháp tức thì",
+            "Câu 1 gọi thẳng tình huống ức chế/bất tiện ai cũng từng gặp; các câu giữa chứng minh tính năng đặc biệt của sản phẩm xử lý dứt điểm ra sao; câu cuối chốt đơn mạnh mẽ.",
+            "Giọng đồng cảm, sắc sảo, dứt khoát như người từng trải mách nước.",
+        ),
+        (
+            "USP Expert — Bóc tách công nghệ & chất liệu ăn tiền",
+            "Câu 1 đặt vấn đề vì sao mẫu này vượt trội hẳn hàng đại trà; các câu giữa đi thẳng vào chất liệu, cơ chế hoạt động, độ bền và trải nghiệm cao cấp tạo niềm tin thương hiệu.",
+            "Giọng chuyên gia rành đồ, tự tin, thuyết phục bằng lý lẽ và chi tiết thật.",
+        ),
+        (
+            "Real Review — Trải nghiệm thực chiến nghe là muốn mua",
+            "Khai thác các câu nhận xét thật từ video gốc, kể cảm giác bất ngờ ngay lần đầu dùng và sự khác biệt rõ rệt sau khi sử dụng hằng ngày.",
+            "Giọng đời thường cuốn hút, chân thật, tạo cảm giác FOMO muốn sở hữu ngay.",
+        ),
+        (
+            "3 Lý do chốt đơn trong 25 giây",
+            "Mở đầu nhanh gọn vào thẳng 3 điểm đắt giá nhất khiến sản phẩm này cực kỳ đáng tiền, mỗi ý sắc gọn không lan man.",
+            "Nhịp nhanh, năng lượng cao, nhấn mạnh giá trị nhận được.",
+        ),
+        (
+            "So sánh giá trị & Đầu tư thông minh",
+            "Chỉ ra sai lầm khi mua hàng rẻ nhanh hỏng, chứng minh chọn đúng mẫu này dùng bền đẹp, tiết kiệm lâu dài mà giá đang cực hời.",
+            "Giọng thẳng thắn, thực tế, chạm tâm lý người mua thông thái.",
+        ),
+        (
+            "Góc nhìn người kỹ tính",
+            "Mở đầu bằng sự hoài nghi ban đầu rồi kiểm chứng từng điểm nổi bật khiến ngay cả người khó tính nhất cũng phải gật gù.",
+            "Giọng khách quan, đáng tin cậy, chốt đơn tự nhiên.",
+        ),
     ]
-    rng = random.Random(f"{seed_tag}_{variant_idx}_{clean_prod}")
-    angle_name, angle_desc = angle_bank[(rng.randint(0, len(angle_bank) - 1) + int(variant_idx)) % len(angle_bank)]
+    fw_name, fw_struct, fw_tone = frameworks[int(variant_idx) % len(frameworks)]
 
-    fb_variants = [
+    fb_bank = [
         [
-            f"Ai đang tìm {clean_prod} thì xem kỹ clip này nha.",
-            f"Điểm mình ưng nhất ở {clean_prod} là dùng cực kỳ tiện lợi.",
-            "Thiết kế gọn gàng, cầm chắc tay và hoàn thiện rất chỉn chu.",
-            "Mỗi ngày lấy ra dùng nhanh gọn, tiết kiệm hẳn thời gian.",
-            "Trải nghiệm thực tế thấy rất đáng tiền so với tầm giá.",
-            "Nhiều nhà dùng xong đều khen ổn áp và mua thêm.",
+            f"Nếu bạn đang đau đầu tìm {clean_prod} dùng bền mà hiệu quả thì xem hết clip này.",
+            f"Điểm ăn tiền của {clean_prod} nằm ở thiết kế tối ưu và chất liệu hoàn thiện chắc chắn.",
+            "Dùng thực tế thấy thao tác cực nhanh, xử lý gọn vấn đề chỉ trong vài giây.",
+            "Cảm giác sử dụng mượt mà, khác hẳn những mẫu giá rẻ nhanh xuống cấp ngoài thị trường.",
+            "Đầu tư một lần nhưng dùng ổn định lâu dài cho cả gia đình mỗi ngày.",
+            "Đang có mã trợ giá tốt, bấm đặt hàng ngay ở giỏ hàng góc trái màn hình nhé.",
         ],
         [
-            f"Đừng vội mua {clean_prod} trước khi biết điểm này nhé.",
-            f"Mẫu {clean_prod} này được đánh giá cao nhờ độ bền và tính thực dụng.",
-            "Mở hộp ra là dùng ngay, thao tác đơn giản ai cũng làm được.",
-            "Dùng thực tế thấy êm, gọn và rất hợp cho nhu cầu hằng ngày.",
-            "Đóng gói cẩn thận, nhận hàng kiểm tra thấy ưng ngay từ đầu.",
-            "Đang có ưu đãi tốt, sắm sớm dùng cho tiện cả nhà ơi.",
+            f"Lý do vì sao {clean_prod} luôn cháy hàng mỗi đợt sale chính là đây.",
+            f"So với mẫu cũ, {clean_prod} nâng cấp rõ rệt về độ bền lẫn hiệu năng sử dụng.",
+            "Từng chi tiết được làm chỉn chu, cầm lên là thấy ngay sự chắc tay và cao cấp.",
+            "Tiết kiệm hẳn thời gian và công sức mỗi ngày, ai dùng rồi cũng phải khen.",
+            "Hàng chuẩn thương hiệu giúp bạn yên tâm hoàn toàn trong suốt quá trình sử dụng.",
+            "Săn ngay ưu đãi hôm nay bằng cách bấm đặt hàng ở giỏ hàng góc trái màn hình nha.",
         ],
         [
-            f"Tìm mãi mới thấy mẫu {clean_prod} vừa gọn vừa dễ dùng như này.",
-            f"Điểm cộng lớn của {clean_prod} là giải quyết gọn việc nhà mỗi ngày.",
-            "Chất liệu dày dặn, dùng lâu vẫn giữ form đẹp và sạch sẽ.",
-            "Từ lúc có món này sinh hoạt nhẹ nhàng và ngăn nắp hơn hẳn.",
-            "Mức giá đang rất mềm nên cực kỳ dễ chốt đơn hôm nay.",
-            "Ai cần hàng chuẩn chính hãng thì tham khảo ngay mẫu này nhé.",
+            f"Ban đầu mình cũng đắn đo nhưng dùng thử {clean_prod} xong mới thấy quá đáng tiền.",
+            f"Điểm bất ngờ nhất là {clean_prod} hoạt động cực êm và giải quyết đúng nhu cầu thực tế.",
+            "Gọn gàng, dễ vệ sinh, dùng xong cất đâu cũng đẹp không gian nhà.",
+            "Từ ngày sắm em này về sinh hoạt hằng ngày nhẹ nhàng và tiện hơn hẳn.",
+            "Mức giá đang rất mềm so với chất lượng mang lại, cực kỳ dễ chốt đơn.",
+            "Cả nhà nhấn đặt hàng chính hãng ngay tại giỏ hàng góc trái màn hình liền nhé.",
         ],
     ]
-    base_pool = list(fb_variants[(int(variant_idx) + rng.randint(0, 2)) % len(fb_variants)])
-    cta_choices = [
-        "Cả nhà bấm đặt hàng ngay ở giỏ hàng góc trái màn hình nhé.",
-        "Bấm vào giỏ hàng góc trái màn hình để đặt hàng săn ưu đãi ngay nha.",
-        "Mọi người nhấn giỏ hàng góc trái màn hình đặt hàng chính hãng liền nhé.",
-    ]
-    cta_line = cta_choices[int(variant_idx) % len(cta_choices)]
-    if num_lines <= len(base_pool):
-        fb_lines = base_pool[: max(1, num_lines - 1)] + [cta_line]
-    else:
-        fb_lines = list(base_pool) + [cta_line]
-        while len(fb_lines) < num_lines:
-            fb_lines.insert(-1, f"Chọn đúng {clean_prod} chính hãng để yên tâm sử dụng lâu dài mỗi ngày.")
-    fb_lines = _ensure_left_cart_cta(fb_lines, clean_slogan)
+    fb_lines = _ensure_left_cart_cta(_dedup_sub_lines(fb_bank[int(variant_idx) % len(fb_bank)]), clean_slogan)
 
     fallback = {
-        "shopee_title": f"Review {clean_prod} thực tế - {angle_name}"[:75],
-        "shopee_caption": f"Trải nghiệm thực tế {clean_prod} cực kỳ ưng ý. Đặt hàng ngay ở giỏ hàng góc trái màn hình để săn giá tốt nhé!",
+        "shopee_title": f"{clean_prod} - {fw_name.split('—')[0].strip()}"[:75],
+        "shopee_caption": f"Khám phá điểm nổi bật của {clean_prod} qua trải nghiệm thực tế. Đặt hàng ngay ở giỏ hàng góc trái màn hình để nhận giá ưu đãi!",
         "sub_lines": fb_lines,
         "sub_text": " ".join(fb_lines),
+        "used_fallback": True,
+        "fallback_reason": "",
     }
 
     if not api_key:
+        fallback["fallback_reason"] = "Thiếu GEMINI_API_KEY"
         return fallback
 
     avoid_txt = ""
     if avoid_hooks:
-        clean_av = [str(x).strip() for x in avoid_hooks if str(x).strip()][:6]
+        clean_av = [str(x).strip()[:220] for x in avoid_hooks if str(x).strip()][:5]
         if clean_av:
-            avoid_txt = "- TUYỆT ĐỐI KHÔNG lặp lại câu mở đầu, cấu trúc hay ý diễn đạt giống các biến thể trước: " + " || ".join(clean_av) + "\n"
+            avoid_txt = (
+                "CÁC BIẾN THỂ TRƯỚC ĐÃ VIẾT (BẮT BUỘC VIẾT KHÁC HOÀN TOÀN — CẤM TRÙNG HOOK, CẤM TRÙNG CẤU TRÚC, CẤM TRÙNG Ý):\n"
+                + "\n".join(f"  - Biến thể cũ {i+1}: {t}" for i, t in enumerate(clean_av))
+                + "\n"
+            )
+
+    dossier_txt = ""
+    if sales_dossier:
+        dossier_txt = f"\n=== DỮ LIỆU THẬT TỪ VIDEO GỐC & NGHIÊN CỨU SẢN PHẨM ===\n{sales_dossier}\n=== HẾT DỮ LIỆU ===\n"
+    elif raw_captions:
+        dossier_txt = f"\nThông tin tham khảo từ clip gốc: {' | '.join(raw_captions[:5])}\n"
 
     prompt = (
-        f"Bạn là chuyên gia sáng tạo kịch bản review Shopee Video Affiliate chuyển đổi cao (Mã phiên sáng tạo: {seed_tag}-V{int(variant_idx)+1}).\n"
-        f"Sản phẩm: {clean_prod}.\n"
-        f"Góc tiếp cận BẮT BUỘC cho phiên bản này: {angle_name} — {angle_desc}.\n"
-        f"Thông tin tham khảo từ các clip thực tế: {' | '.join(raw_captions[:5])}\n"
-        f"Thời lượng video mục tiêu: {target_duration} giây.\n"
-        f"YÊU CẦU BẮT BUỘC:\n"
-        f"- Viết MỚI HOÀN TOÀN, tự nhiên như người thật đang nói chuyện, đa dạng từ ngữ cho từng biến thể.\n"
-        f"{avoid_txt}"
-        f"- Viết ĐÚNG {num_lines} câu thoại ngắn (mảng sub_lines), tổng khoảng {target_words} từ (mỗi câu {max(5, words_per_line-2)} đến {words_per_line+2} từ) để giọng đọc nói hết trọn vẹn vừa khít {target_duration} giây.\n"
-        f"- Câu 1 là Hook cuốn hút đúng góc tiếp cận trên; các câu giữa nêu công dụng, trải nghiệm thực tế và điểm nổi bật rõ ràng.\n"
-        f"- CÂU CUỐI CÙNG BẮT BUỘC kêu gọi người xem bấm ĐẶT HÀNG ngay ở GIỎ HÀNG GÓC TRÁI màn hình (có rõ cụm 'đặt hàng' và 'góc trái')"
-        + (f" (lồng nhẹ câu kết: {clean_slogan})" if clean_slogan else "")
+        f"Bạn là Giám đốc Sáng tạo & Copywriter chuyên viết kịch bản video bán hàng chuyển đổi cực cao trên Shopee Video (Phiên: {seed_tag}-V{int(variant_idx)+1}).\n"
+        f"Sản phẩm cần bán: {clean_prod}\n"
+        f"Thời lượng video: {target_duration} giây.\n"
+        f"KHUNG KỊCH BẢN BẮT BUỘC CHO BIẾN THỂ NÀY: {fw_name}\n"
+        f"- Cách triển khai: {fw_struct}\n"
+        f"- Giọng điệu thương hiệu: {fw_tone}\n"
+        f"{dossier_txt}\n"
+        f"{avoid_txt}\n"
+        f"QUY TẮC VÀNG ĐỂ NGƯỜI XEM NGHE LÀ MUỐN MUA NGAY:\n"
+        f"1. NÊU RÕ CÔNG DỤNG ĐẶC BIỆT & TÍNH NĂNG NỔI TRỘI: Mỗi câu phải mang thông tin giá trị thật (chất liệu, công nghệ, hiệu quả thực tế, trải nghiệm sướng tay/tiện lợi) lấy từ dữ liệu video gốc & hồ sơ sản phẩm trên.\n"
+        f"2. CẤM TUYỆT ĐỐI CÂU SÁO RỖNG & LẶP CÂU: Không viết những câu vô thưởng vô phạt kiểu 'đóng gói gọn gàng', 'nhiều người tin dùng', 'xứng đáng đồng tiền', 'mở ra dùng ngay'. TUYỆT ĐỐI KHÔNG lặp lại câu hoặc lặp lại cùng 1 ý để kéo dài thời lượng.\n"
+        f"3. VIẾT ĐÚNG {num_lines} CÂU THOẠI TỰ NHIÊN (mảng sub_lines), tổng khoảng {target_words} từ (mỗi câu {max(6, words_per_line-2)} đến {words_per_line+3} từ) để giọng AI đọc trọn vẹn khớp {target_duration} giây.\n"
+        f"4. Câu 1 phải là Hook cực cuốn giữ chân người xem trong 3 giây đầu; các câu giữa triển khai mạch lạc từng điểm ăn tiền khiến khách tin vào thương hiệu và muốn mua ngay.\n"
+        f"5. CÂU CUỐI CÙNG BẮT BUỘC kêu gọi bấm ĐẶT HÀNG ngay ở GIỎ HÀNG GÓC TRÁI màn hình (phải có rõ cụm 'đặt hàng' và 'góc trái')"
+        + (f" (lồng tự nhiên: {clean_slogan})" if clean_slogan else "")
         + ".\n"
-        f"- TUYỆT ĐỐI KHÔNG nhắc tên nền tảng khác (TikTok, Douyin, Facebook, Zalo, Lazada, Tiki), không emoji, không hashtag, không @.\n"
-        f"Chỉ trả về duy nhất 1 JSON hợp lệ gồm 3 trường:\n"
-        f'{{"shopee_title": "tiêu đề mới ngắn dưới 75 ký tự", "shopee_caption": "mô tả 2 câu nhắc đặt hàng ở giỏ hàng góc trái", "sub_lines": ["câu 1", "câu 2", ...]}}'
+        f"6. KHÔNG nhắc tên nền tảng khác (TikTok, Douyin, Facebook, Zalo, Lazada, Tiki), không emoji, không hashtag, không @.\n"
+        f"Chỉ trả về DUY NHẤT 1 JSON hợp lệ:\n"
+        f'{{"shopee_title": "tiêu đề bán hàng sắc nét dưới 75 ký tự", "shopee_caption": "mô tả ngắn 2 câu nêu USP chính + nhắc đặt hàng ở giỏ hàng góc trái", "sub_lines": ["câu 1", "câu 2", ...]}}'
     )
 
-    raw_txt = _call_gemini_parts([{"text": prompt}], api_key=api_key, timeout=38)
+    raw_txt = _call_gemini_parts([{"text": prompt}], api_key=api_key, timeout=42, temperature=0.85)
     if raw_txt:
         m = re.search(r"\{.*\}", raw_txt, re.S)
         if m:
             try:
                 jd = json.loads(m.group(0))
                 raw_lines = jd.get("sub_lines") or []
-                clean_lines = [_sanitize_for_shopee(str(ln)) for ln in raw_lines if _sanitize_for_shopee(str(ln))]
+                clean_lines = _dedup_sub_lines([_sanitize_for_shopee(str(ln)) for ln in raw_lines if _sanitize_for_shopee(str(ln))])
                 if len(clean_lines) >= 3:
                     clean_lines = _ensure_left_cart_cta(clean_lines, clean_slogan)
                     cap = _sanitize_for_shopee(str(jd.get("shopee_caption") or fallback["shopee_caption"]))
@@ -1687,9 +1834,13 @@ def _generate_shopee_script(
                         "shopee_caption": _t8_scrub_stale_product(cap, clean_prod),
                         "sub_lines": clean_lines,
                         "sub_text": " ".join(clean_lines),
+                        "used_fallback": False,
+                        "fallback_reason": "",
                     }
-            except Exception:
-                pass
+            except Exception as ex_p:
+                fallback["fallback_reason"] = f"Parse JSON lỗi: {str(ex_p)[:100]}"
+    if not fallback["fallback_reason"]:
+        fallback["fallback_reason"] = _LAST_GEMINI_ERR or "Gemini không trả về JSON hợp lệ"
     return fallback
 
 
@@ -4104,13 +4255,20 @@ def _t8_run_background_job(job_id: str, snap: dict) -> None:
                 if "_used_hooks_batch" not in locals():
                     _used_hooks_batch = []
                     _batch_run_seed = f"{int(time.time())}_{random.randint(1000, 9999)}"
+                    _upd(log="🔍 Đang tách lời thoại hay từ video nguồn & tra cứu công dụng nổi trội của sản phẩm...")
+                    _batch_sales_dossier = _build_product_sales_dossier(
+                        product_name, downloaded, raw_captions, api_key, work_dir
+                    )
                 script_data = _generate_shopee_script(
                     product_name, raw_captions, api_key, "",
                     target_duration=target_duration, speed_pct=int(v_cfg["speed_pct"]),
                     variant_idx=v_idx, avoid_hooks=_used_hooks_batch, run_seed=_batch_run_seed,
+                    sales_dossier=_batch_sales_dossier,
                 )
+                if script_data.get("used_fallback") and script_data.get("fallback_reason"):
+                    _upd(warn=f"Biến thể {v_num}: Gemini chưa phản hồi ({script_data['fallback_reason']}), đang dùng kịch bản dự phòng.")
                 if script_data.get("sub_lines"):
-                    _used_hooks_batch.append(str(script_data["sub_lines"][0]))
+                    _used_hooks_batch.append(" / ".join(str(x) for x in script_data["sub_lines"][:3]))
                 sub_lines = script_data.get("sub_lines") or [script_data["sub_text"]]
                 voice_wav_path = None
                 sub_cues = []
