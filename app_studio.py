@@ -8,9 +8,9 @@ pages = [
     st.Page("pages/3_Auto_Shopee_Video.py", title="3. Auto Shopee Video", icon="🛒"),
     st.Page("pages/4_Douyin_Viet_Hoa.py", title="4. Douyin Việt Hóa AI", icon="🇨🇳"),
     st.Page("pages/6_Auto_Shopee_Drive_Reels.py", title="5. Auto Shopee Drive → Reels", icon="🛒"),
-    st.Page("pages/7_TikTok_Batch_Remix.py", title="7. TikTok Batch Remix", icon="🎵"),
-    st.Page("pages/8_Product_Mashup_Shopee.py", title="8. Product Mashup Shopee", icon="🔥"),
-    st.Page("pages/5_Admin_Cau_Hinh.py", title="6. Admin Cấu Hình", icon="⚙️"),
+    st.Page("pages/7_TikTok_Batch_Remix.py", title="6. TikTok Batch Remix", icon="🎵"),
+    st.Page("pages/8_Product_Mashup_Shopee.py", title="7. Product Mashup Shopee", icon="🔥"),
+    st.Page("pages/5_Admin_Cau_Hinh.py", title="8. Admin Cấu Hình", icon="⚙️"),
 ]
 
 pg = st.navigation(pages, position="sidebar")
