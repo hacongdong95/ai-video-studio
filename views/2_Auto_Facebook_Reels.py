@@ -1385,7 +1385,13 @@ with t_voice:
     bgm_source = bm1.radio("Nguồn nhạc nền", BGM_SOURCES, horizontal=True, key="fb7_bgm_source")
     if "Thư mục có sẵn" in str(locals().get("_bgm_src_mode") or locals().get("bgm_source") or "Thư mục có sẵn (bgm/)"):
         _bgm_dir_p = Path("studio_all_in_one/bgm")
-        _bgm_files = sorted([p for p in _bgm_dir_p.glob("*.*") if p.suffix.lower() in (".mp3", ".wav", ".m4a", ".ogg") and p.stat().st_size > 1000], key=lambda x: x.stat().st_mtime, reverse=True) if _bgm_dir_p.exists() else []
+        _bgm_map = {}
+        for _bd in (Path("assets/bgm_drops"), _bgm_dir_p):
+            if _bd.exists():
+                for _bp in _bd.glob("*.*"):
+                    if _bp.is_file() and _bp.suffix.lower() in (".mp3", ".wav", ".m4a", ".ogg") and _bp.stat().st_size > 1000:
+                        _bgm_map.setdefault(_bp.name, _bp)
+        _bgm_files = sorted(_bgm_map.values(), key=lambda x: x.stat().st_mtime, reverse=True)
         _bgm_opts = [p.name for p in _bgm_files]
         if _bgm_opts:
             _prev_b = st.session_state.get("_selected_bgm_track_name", _bgm_opts[0])
@@ -1397,7 +1403,7 @@ with t_voice:
                 key="_bgm_section_single_picker",
             )
             st.session_state["_selected_bgm_track_name"] = _picked_bgm
-            _bgm_f = _bgm_dir_p / _picked_bgm
+            _bgm_f = _bgm_map.get(_picked_bgm, _bgm_dir_p / _picked_bgm)
             st.session_state["_selected_bgm_file_path"] = str(_bgm_f)
     
             import hashlib as _hl_b, subprocess as _sp_b
