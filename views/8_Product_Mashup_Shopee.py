@@ -2366,7 +2366,7 @@ def _build_mashup_video(
     cut_plan_override: list[tuple[Path, float, float, str]] | None = None,
 ) -> tuple[bool, str]:
     ffmpeg = _get_ffmpeg_exe()
-    out_w, out_h = 720, 1280
+    out_w, out_h = 1080, 1920
 
     if cut_plan_override:
         cut_plan = [(vp, st, ln) for (vp, st, ln, _rsn) in cut_plan_override]
@@ -2393,7 +2393,7 @@ def _build_mashup_video(
         _vp_boxes = _ai_map.get(str(vp)) or _ai_map.get(vp.name) or []
         _dl_chain = _t8_build_delogo_chain(_vp_boxes, out_w, out_h)
         vf = (
-            f"scale={out_w}:{out_h}:force_original_aspect_ratio=increase,"
+            f"scale={out_w}:{out_h}:force_original_aspect_ratio=increase:flags=lanczos,"
             f"crop={out_w}:{out_h}"
             + (f",{_dl_chain}" if _dl_chain else "")
             + ",setsar=1,fps=30,format=yuv420p"
@@ -2414,23 +2414,23 @@ def _build_mashup_video(
                     return base + [
                         "-map", "0:v:0", "-map", "0:a:0?",
                         "-vf", vf,
-                        "-c:v", "libx264", "-preset", "veryfast", "-crf", "23",
-                        "-c:a", "aac", "-ar", "44100", "-ac", "2", "-b:a", "128k",
+                        "-c:v", "libx264", "-preset", "veryfast", "-crf", "15",
+                        "-c:a", "aac", "-ar", "44100", "-ac", "2", "-b:a", "192k",
                         str(seg_out),
                     ]
                 return base + [
                     "-f", "lavfi", "-t", f"{actual_len:.2f}", "-i", "anullsrc=r=44100:cl=stereo",
                     "-map", "0:v:0", "-map", "1:a:0",
                     "-vf", vf,
-                    "-c:v", "libx264", "-preset", "veryfast", "-crf", "23",
-                    "-c:a", "aac", "-ar", "44100", "-ac", "2", "-b:a", "128k",
+                    "-c:v", "libx264", "-preset", "veryfast", "-crf", "15",
+                    "-c:a", "aac", "-ar", "44100", "-ac", "2", "-b:a", "192k",
                     "-shortest",
                     str(seg_out),
                 ]
             return base + [
                 "-map", "0:v:0", "-an",
                 "-vf", vf,
-                "-c:v", "libx264", "-preset", "veryfast", "-crf", "23",
+                "-c:v", "libx264", "-preset", "veryfast", "-crf", "15",
                 str(seg_out),
             ]
 
@@ -2502,15 +2502,15 @@ def _build_mashup_video(
     if cfg.get('clean_wm_corners', True):
         cw = max(16, (int(out_w * 0.96) // 2) * 2)
         ch = max(16, (int(out_h * 0.96) // 2) * 2)
-        v_filters.append(f'{last_v}crop={cw}:{ch}:(iw-{cw})/2:(ih-{ch})/2,scale={out_w}:{out_h},setsar=1[vzc]')
+        v_filters.append(f'{last_v}crop={cw}:{ch}:(iw-{cw})/2:(ih-{ch})/2,scale={out_w}:{out_h}:flags=lanczos,setsar=1[vzc]')
         last_v = '[vzc]'
     # === TAB8_CLEAN_WM_AND_OLD_SUB_END ===
     # === TAB8_COMMERCIAL_GRADE_START ===
     _g_idx = int(cfg.get('variant_idx', 0) or 0) % 3
     if _g_idx == 0:
-        _eq = 'eq=contrast=1.06:saturation=1.14:brightness=0.02,unsharp=3:3:0.5:3:3:0.0'
+        _eq = 'eq=contrast=1.06:saturation=1.14:brightness=0.02,unsharp=5:5:0.75:5:5:0.0'
     elif _g_idx == 1:
-        _eq = 'eq=contrast=1.08:saturation=1.18:brightness=0.015:gamma=1.03,unsharp=3:3:0.4:3:3:0.0'
+        _eq = 'eq=contrast=1.08:saturation=1.18:brightness=0.015:gamma=1.03,unsharp=5:5:0.70:5:5:0.0'
     else:
         _eq = 'eq=contrast=1.05:saturation=1.12:brightness=0.03,unsharp=3:3:0.6:3:3:0.0'
     v_filters.append(f'{last_v}{_eq}[vgrd]')
@@ -2522,7 +2522,7 @@ def _build_mashup_video(
         lg_path = work_dir / "overlay_logo.png"
         lg_img.save(lg_path, "PNG")
         inputs_v += ["-loop", "1", "-i", str(lg_path)]
-        m = int(cfg.get("wm_margin", 24))
+        m = int(round(int(cfg.get("wm_margin", 24)) * (out_w / 720.0)))
         pos_expr = f"W-w-{m}:H-h-{m}"
         v_filters.append(f"{last_v}[{next_idx}:v]overlay={pos_expr}:eof_action=repeat:format=auto[vlg]")
         last_v = "[vlg]"
@@ -2545,8 +2545,8 @@ def _build_mashup_video(
         else:
             # Chuyển động va cạnh màn hình mượt chuẩn DVD (chạy thẳng đều, chạm 4 mép bật ngược phản xạ mượt)
             mx = max(4, min(14, (out_w - wm_w) // 2))
-            my_top = 36
-            my_bot = 155
+            my_top = int(round(36 * (out_h / 1280.0)))
+            my_bot = int(round(155 * (out_h / 1280.0)))
             if out_h - wm_h - my_top - my_bot < 24:
                 my_top, my_bot = 12, 12
             rx = max(2, out_w - wm_w - 2 * mx)
@@ -2609,7 +2609,7 @@ def _build_mashup_video(
     cmd_v += [
         "-an",
         "-t", f"{total_dur:.2f}",
-        "-c:v", "libx264", "-preset", "veryfast", "-crf", "22", "-pix_fmt", "yuv420p",
+        "-c:v", "libx264", "-preset", "fast", "-crf", "18", "-profile:v", "high", "-level", "4.2", "-pix_fmt", "yuv420p",
         str(video_only),
     ]
     p_v = subprocess.run(cmd_v, capture_output=True, text=True, timeout=240)
