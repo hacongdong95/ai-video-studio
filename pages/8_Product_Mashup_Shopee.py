@@ -3764,7 +3764,7 @@ if bgms:
                 )
         with bc2:
             try:
-                st.audio(chosen_bgm_path.read_bytes(), format=_audio_mime_for_path(chosen_bgm_path), key=f"p8_bgm_aud_1_{chosen_bgm_path.name}")
+                st.audio(chosen_bgm_path.read_bytes(), format=_audio_mime_for_path(chosen_bgm_path))
             except Exception as _e_aud:
                 st.warning(f"Không phát thử được bài này ({_e_aud}). Bấm đổi bài khác!")
         with bc3:
@@ -4490,7 +4490,7 @@ if bgms:
                 )
         with bc2:
             try:
-                st.audio(chosen_bgm_path.read_bytes(), format=_audio_mime_for_path(chosen_bgm_path), key=f"p8_bgm_aud_2_{chosen_bgm_path.name}")
+                st.audio(chosen_bgm_path.read_bytes(), format=_audio_mime_for_path(chosen_bgm_path))
             except Exception as _e_aud:
                 st.warning(f"Không phát thử được bài này ({_e_aud}). Bấm đổi bài khác!")
         with bc3:
