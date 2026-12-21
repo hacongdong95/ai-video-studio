@@ -3697,6 +3697,8 @@ with st.expander("🎨 Cấu hình Watermark, Logo góc dưới phải, Sub chu�
             cfg["bgm_under_voice_vol"] = float(st.session_state["p8_bgm_under_voice_main"])
 
         save_c1, save_c2 = st.columns([2, 1])
+        if st.session_state.get("p8_preset_toast"):
+            st.success(st.session_state.pop("p8_preset_toast"))
         with save_c1:
             save_as_name = st.text_input("Tên Preset muốn lưu đè / tạo mới", value=selected_preset)
         with save_c2:
@@ -3724,10 +3726,13 @@ with st.expander("🎨 Cấu hình Watermark, Logo góc dưới phải, Sub chu�
                                 _p_root.write_text(_j_ps.dumps(_d_root, ensure_ascii=False, indent=2), encoding="utf-8")
                     except Exception:
                         pass
-                    st.session_state["p8_preset_toast"] = f"✅ Đã lưu Preset **{target_name}** ({msg_s})"
+                    _sync_msg = f"✅ Đã lưu Preset **{target_name}** ({msg_s})"
+                    st.session_state["p8_preset_toast"] = _sync_msg
                     st.session_state["p8_selected_preset"] = target_name
-                    # Tranh ghi de truc tiep session_state cua widget da render (gay StreamlitWidgetAlreadyInstantiatedError)
                     st.session_state["p8_pending_preset_select"] = target_name
+                    st.success(_sync_msg)
+                    st.toast(_sync_msg, icon="✅")
+                    st.rerun()
                     st.rerun()
                 else:
                     st.error(msg_s)
@@ -4449,9 +4454,13 @@ elif _latest_job and _latest_job.get("status") == "done":
                                 _p_root.write_text(_j_ps.dumps(_d_root, ensure_ascii=False, indent=2), encoding="utf-8")
                     except Exception:
                         pass
-                    st.session_state["p8_preset_toast"] = f"✅ Đã lưu Preset **{target_name}** ({msg_s})"
+                    _sync_msg = f"✅ Đã lưu Preset **{target_name}** ({msg_s})"
+                    st.session_state["p8_preset_toast"] = _sync_msg
                     st.session_state["p8_selected_preset"] = target_name
                     st.session_state["p8_pending_preset_select"] = target_name
+                    st.success(_sync_msg)
+                    st.toast(_sync_msg, icon="✅")
+                    st.rerun()
                     st.rerun()
                 else:
                     st.error(msg_s)
