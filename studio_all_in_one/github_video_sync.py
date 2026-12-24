@@ -129,14 +129,14 @@ def push_video_to_github(src_video_path: str) -> tuple[bool, str, str]:
         for meta_cand in ["video_meta_index.json", "studio_all_in_one/video_meta_index.json"]:
             if Path(meta_cand).exists():
                 files_to_add.append(meta_cand)
-        subprocess.run(["git", "add", "-A"] + files_to_add, check=True, capture_output=True, text=True, timeout=30)
+        subprocess.run(["git", "add", "-A"] + files_to_add, check=True, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30)
         subprocess.run(
             ["git", "commit", "-m", f"Sync rendered video {dest.name} to GitHub"],
             capture_output=True,
-            text=True,
+            text=True, encoding="utf-8", errors="replace",
             timeout=30,
         )
-        p_push = subprocess.run(["git", "push"], capture_output=True, text=True, timeout=90)
+        p_push = subprocess.run(["git", "push"], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=90)
         if p_push.returncode == 0:
             return True, f"Đã đẩy `{dest.name}` ({size_mb:.1f} MB) lên GitHub!", get_github_raw_url(dest.name)
         return (

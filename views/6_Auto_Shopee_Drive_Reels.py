@@ -879,7 +879,7 @@ def _get_ffmpeg_exe() -> str:
 
 def _probe_video_size(ffmpeg_exe: str, video_path: Path) -> tuple[int, int]:
     try:
-        proc = subprocess.run([ffmpeg_exe, "-i", str(video_path)], capture_output=True, text=True, timeout=15)
+        proc = subprocess.run([ffmpeg_exe, "-i", str(video_path)], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=15)
         m = re.search(r"Video:.*?,\s*(\d{3,4})x(\d{3,4})\b", proc.stderr or "")
         if m:
             return int(m.group(1)), int(m.group(2))
@@ -999,7 +999,7 @@ def _apply_random_watermark(
                 "-map_metadata", "-1",
                 str(output_mp4),
             ]
-            proc = subprocess.run(cmd, capture_output=True, text=True, timeout=300)
+            proc = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=300)
             if proc.returncode == 0 and output_mp4.exists() and output_mp4.stat().st_size >= 10_000:
                 return True, "OK"
             last_err = _extract_ffmpeg_error(proc.stderr)
@@ -1121,7 +1121,7 @@ def _generate_schedule_times(count: int, start_dt: datetime, min_hours: float, m
 
 
 # ==================== STREAMLIT UI ====================
-st.set_page_config(page_title="Auto Shopee Drive → Reels", page_icon="🛒", layout="wide")
+pass  # set_page_config da dat tai app_studio.py
 st.title("🛒 Auto Shopee Drive → Facebook Reels (Watermark Random + Nối Lịch Thông Minh)")
 st.caption(
     "Tự kiểm tra video STT cuối cùng & mốc giờ hẹn gần nhất trên Fanpage + GitHub, "

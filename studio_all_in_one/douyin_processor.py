@@ -20,7 +20,7 @@ def _probe_video(video_path: str) -> dict:
             "-show_entries", "stream=width,height:format=duration",
             "-of", "json", str(video_path),
         ]
-        res = subprocess.run(cmd, capture_output=True, text=True, timeout=10)
+        res = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=10)
         if res.returncode == 0 and res.stdout.strip():
             d = json.loads(res.stdout)
             st_list = d.get("streams") or []
@@ -85,7 +85,7 @@ def download_douyin_no_wm(url: str, dest_dir: Path, idx: int = 1) -> dict:
     try:
         res = subprocess.run(
             ["yt-dlp", "--no-warnings", "--no-playlist", "-f", "mp4/best[ext=mp4]/best", "-o", str(out_mp4), clean_u],
-            capture_output=True, text=True, timeout=45,
+            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=45,
         )
         if res.returncode == 0 and out_mp4.exists() and out_mp4.stat().st_size > 50_000:
             return {"ok": True, "video_path": str(out_mp4)}
@@ -300,7 +300,7 @@ def render_douyin_video(
             cmd.extend(["-an"])
 
         cmd.extend(["-c:v", "libx264", "-preset", "veryfast", "-crf", "22", "-pix_fmt", "yuv420p", str(out_p)])
-        res = subprocess.run(cmd, capture_output=True, text=True, timeout=240)
+        res = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=240)
         if res.returncode != 0 or not out_p.exists():
             return {"ok": False, "error": res.stderr[-400:]}
     return {"ok": True, "output_video": str(out_p)}

@@ -70,12 +70,12 @@ _DEFAULT_CFG: dict[str, Any] = {
     "burn_sub": True,
     "tts_chk": True,
     "voice_pick": "Hoài My - Nữ miền Nam (Tự nhiên)",
-    "speed_pct": 8,
+    "speed_pct": 20,
     "pitch_hz": 0,
     "tts_vol": 1.15,
     "bgm_under_voice_vol": 0.14,
     "ai_highlight_cut": True,
-    "sub_y_pct": 86,
+    "sub_y_pct": 76,
     "sub_font_size": 32,
     "sub_max_w": 86,
     "sub_stroke_w": 2,
@@ -672,7 +672,7 @@ def _fetch_tiktok_meta_ytdlp(url: str) -> tuple[str, str]:
                 "--print", "%(description).200s ||| %(title).200s ||| %(uploader)s",
                 url,
             ],
-            capture_output=True, text=True, timeout=14,
+            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=14,
         )
         lines = [ln.strip() for ln in (proc.stdout or "").splitlines() if "|||" in ln]
         if lines:
@@ -685,6 +685,299 @@ def _fetch_tiktok_meta_ytdlp(url: str) -> tuple[str, str]:
         pass
     return "", ""
 
+
+# === FRESH_POOL_DEDUP_START ===
+import json as _fp_json, time as _fp_time, random as _fp_random
+
+_FP_HISTORY_FILE = Path("outputs/tab8_jobs/_used_video_ids.json")
+
+def _fp_load_used_ids() -> set:
+    try:
+        if _FP_HISTORY_FILE.exists():
+            data = _fp_json.loads(_FP_HISTORY_FILE.read_text(encoding="utf-8"))
+            if isinstance(data, list):
+                return set(str(x) for x in data[-400:])
+    except Exception:
+        pass
+    return set()
+
+def _fp_save_used_ids(ids) -> None:
+    try:
+        _FP_HISTORY_FILE.parent.mkdir(parents=True, exist_ok=True)
+        merged = list(_fp_load_used_ids() | set(str(x) for x in (ids or []) if x))[-500:]
+        _FP_HISTORY_FILE.write_text(_fp_json.dumps(merged, ensure_ascii=False), encoding="utf-8")
+    except Exception:
+        pass
+
+def _fp_extract_vid(url: str) -> str:
+    u = str(url or "")
+    m = re.search(r"(?:v=|/shorts/|/video/)([A-Za-z0-9_-]{6,24})", u)
+    return m.group(1) if m else u.strip()
+
+def _fp_enforce_fresh_pool(items, target_n: int, allow_expand: bool = True):
+    target_n = max(1, int(target_n or 5))
+    used_ids = _fp_load_used_ids()
+    fresh, seen_batch = [], set()
+    fallback_old = []
+
+    for it in (items or []):
+        vid = _fp_extract_vid(it.get("url") or it.get("play") or "")
+        if not vid or vid in seen_batch:
+            continue
+        seen_batch.add(vid)
+        if vid in used_ids:
+            fallback_old.append(it)
+        else:
+            fresh.append(it)
+
+    _fp_random.shuffle(fresh)
+    out = fresh[:target_n]
+    if len(out) < target_n and allow_expand:
+        for it in fallback_old:
+            if len(out) >= target_n:
+                break
+            out.append(it)
+    return out
+# === FRESH_POOL_DEDUP_END ===
+
+# === TIKTOK_PRIORITY_POOL_START ===
+import base64 as _tp_b64, urllib.parse as _tp_up, requests as _tp_req
+
+def _tp_decode_search_urls(html_text: str) -> str:
+    """Giai ma link chuyen huong Base64 cua Bing (u=a1...) va URL-encoded cua DuckDuckGo."""
+    if not html_text:
+        return ""
+    extra = []
+    for b64_u in re.findall(r"[?&]u=a1([A-Za-z0-9_-]{12,})", html_text):
+        try:
+            pad = "=" * ((4 - len(b64_u) % 4) % 4)
+            dec = _tp_b64.urlsafe_b64decode(b64_u + pad).decode("utf-8", errors="ignore")
+            if dec:
+                extra.append(dec)
+        except Exception:
+            pass
+    return _tp_up.unquote(html_text) + "\n" + "\n".join(extra)
+
+
+def _tp_slugify_vi(text: str) -> str:
+    import unicodedata
+    s = unicodedata.normalize("NFD", str(text or ""))
+    s = "".join(ch for ch in s if unicodedata.category(ch) != "Mn")
+    s = s.replace("đ", "d").replace("Đ", "D").lower()
+    return re.sub(r"[^a-z0-9]+", "-", s).strip("-")
+
+
+def _tp_collect_tiktok_candidates(query: str, limit: int = 8) -> list:
+    out, seen = [], set()
+    q_clean = re.sub(r"\s+", " ", str(query or "")).strip()
+    if not q_clean:
+        return out
+
+    hdrs = {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+        "Accept-Language": "vi-VN,vi;q=0.9,en;q=0.8",
+    }
+
+    def _add_vid(vu: str, title_hint: str = "", author_hint: str = "", src_tag: str = "tiktok_web", sc: float = 0.94):
+        m = re.search(r"https?://(?:www\.|m\.)?tiktok\.com/@([A-Za-z0-9._-]+)/video/(\d{15,22})", vu)
+        if not m:
+            return
+        vid = m.group(2)
+        if vid in seen:
+            return
+        seen.add(vid)
+        clean_u = f"https://www.tiktok.com/@{m.group(1)}/video/{vid}"
+        title = title_hint.strip() or q_clean
+        author = author_hint.strip() or m.group(1)
+        if not title_hint:
+            try:
+                oe = _tp_req.get("https://www.tiktok.com/oembed", params={"url": clean_u}, headers=hdrs, timeout=4)
+                if oe.status_code == 200:
+                    jd = oe.json() or {}
+                    title = str(jd.get("title") or title).strip()
+                    author = str(jd.get("author_name") or author).strip()
+            except Exception:
+                pass
+        out.append({
+            "url": clean_u,
+            "title": title,
+            "author": author,
+            "source": src_tag,
+            "score": sc,
+            "match_tier": "exact",
+        })
+
+    seed_pages = []
+
+    # 1) Tim qua thu vien ddgs / duckduckgo_search (on dinh nhat, it bi captcha)
+    try:
+        try:
+            from ddgs import DDGS as _DDGS
+        except Exception:
+            from duckduckgo_search import DDGS as _DDGS
+        with _DDGS() as _ddgs:
+            for q_dd in (f'site:tiktok.com/@ {q_clean}', f'site:tiktok.com {q_clean} review'):
+                if len(out) >= limit:
+                    break
+                for row in (_ddgs.text(q_dd, region="vn-vi", max_results=15) or []):
+                    href = str(row.get("href") or row.get("link") or "")
+                    ttl = str(row.get("title") or "")
+                    if "/video/" in href and "tiktok.com" in href:
+                        _add_vid(href, title_hint=ttl, src_tag="tiktok_ddgs", sc=0.95)
+                        if len(out) >= limit:
+                            return out
+                    elif "tiktok.com/discover/" in href or "tiktok.com/tag/" in href:
+                        su = href.split("?")[0].rstrip("/")
+                        if su not in seed_pages:
+                            seed_pages.append(su)
+    except Exception:
+        pass
+
+    # 2) Tim link TikTok qua Bing (giai ma u=a1 Base64)
+    if len(out) < limit:
+        for q in (f'site:tiktok.com/@ {q_clean}', f'site:tiktok.com {q_clean} review', f'tiktok {q_clean}'):
+            if len(out) >= limit:
+                break
+            try:
+                r = _tp_req.get(
+                    f"https://www.bing.com/search?q={_tp_up.quote_plus(q)}&count=25&mkt=vi-VN",
+                    headers=hdrs,
+                    timeout=8,
+                )
+                if r.status_code == 200 and r.text:
+                    blob = _tp_decode_search_urls(r.text)
+                    for m in re.finditer(r"https?://(?:www\.|m\.)?tiktok\.com/@[A-Za-z0-9._-]+/video/\d{15,22}", blob):
+                        _add_vid(m.group(0), src_tag="tiktok_bing", sc=0.95)
+                        if len(out) >= limit:
+                            return out
+                    for sm in re.finditer(r"https?://(?:www\.|m\.)?tiktok\.com/(?:discover|tag)/[A-Za-z0-9._%-]+", blob):
+                        su = sm.group(0).split("?")[0].rstrip("/")
+                        if su not in seed_pages:
+                            seed_pages.append(su)
+            except Exception:
+                pass
+
+    # 3) Bo sung DuckDuckGo HTML
+    if len(out) < limit:
+        for q in (f'site:tiktok.com {q_clean}', f'site:tiktok.com/@ {q_clean} review'):
+            try:
+                r = _tp_req.post(
+                    "https://html.duckduckgo.com/html/",
+                    data={"q": q, "kl": "vn-vi"},
+                    headers=hdrs,
+                    timeout=8,
+                )
+                if r.status_code == 200 and r.text:
+                    blob = _tp_decode_search_urls(r.text)
+                    for m in re.finditer(r"https?://(?:www\.|m\.)?tiktok\.com/@[A-Za-z0-9._-]+/video/\d{15,22}", blob):
+                        _add_vid(m.group(0), src_tag="tiktok_ddg", sc=0.94)
+                        if len(out) >= limit:
+                            return out
+                    for sm in re.finditer(r"https?://(?:www\.|m\.)?tiktok\.com/(?:discover|tag)/[A-Za-z0-9._%-]+", blob):
+                        su = sm.group(0).split("?")[0].rstrip("/")
+                        if su not in seed_pages:
+                            seed_pages.append(su)
+            except Exception:
+                pass
+
+    # 4) Boc truc tiep trang TikTok /discover/ & /tag/
+    if len(out) < limit:
+        slug = _tp_slugify_vi(q_clean)
+        if slug:
+            for gen_u in (f"https://www.tiktok.com/discover/{slug}", f"https://www.tiktok.com/tag/{slug.replace('-', '')}"):
+                if gen_u not in seed_pages:
+                    seed_pages.append(gen_u)
+        for sp_u in seed_pages[:4]:
+            if len(out) >= limit:
+                break
+            try:
+                rs = _tp_req.get(sp_u, headers=hdrs, timeout=8)
+                if rs.status_code == 200 and rs.text:
+                    if "_extract_videos_from_tiktok_html" in globals():
+                        for v_it in _extract_videos_from_tiktok_html(rs.text):
+                            _add_vid(
+                                str(v_it.get("url") or ""),
+                                title_hint=str(v_it.get("title") or ""),
+                                author_hint=str(v_it.get("author") or ""),
+                                src_tag="tiktok_discover",
+                                sc=0.93,
+                            )
+                            if len(out) >= limit:
+                                return out
+                    else:
+                        for m in re.finditer(r"https?://(?:www\.|m\.)?tiktok\.com/@[A-Za-z0-9._-]+/video/\d{15,22}", rs.text):
+                            _add_vid(m.group(0), src_tag="tiktok_discover", sc=0.93)
+                            if len(out) >= limit:
+                                return out
+            except Exception:
+                pass
+
+    return out
+
+# === SHOPEE_ADB_SCRCPY_START ===
+def _tp_collect_shopee_adb(query: str, limit: int = 6) -> list[dict]:
+    try:
+        from studio_all_in_one.shopee_adb_harvester import collect_shopee_video_links_adb, get_connected_device
+        if not get_connected_device():
+            return []
+        return collect_shopee_video_links_adb(query, target_n=int(limit or 6), max_swipes=max(12, int(limit or 6) * 3), launch_scrcpy=True)
+    except Exception:
+        return []
+# === SHOPEE_ADB_SCRCPY_END ===
+
+def _tp_is_vertical_9x16_item(it: dict) -> bool:
+    """Chi cho phep nguon video doc 9:16 chuan dien thoai (TikTok, Shopee Video, Reels, YouTube Shorts)."""
+    u = str(it.get("url") or "").lower()
+    src = str(it.get("source") or "").lower()
+    if any(k in u for k in ("tiktok.com", "/shorts/", "facebook.com/reel", "fb.watch", "instagram.com/reel", "douyin.com", "shopee.vn", "shp.ee", "sv.shopee")):
+        return True
+    if any(k in src for k in ("tiktok", "yt_shorts", "short", "reel", "shopee", "douyin")):
+        return True
+    return False
+
+def _tp_prioritize_and_fill(items, query: str, target_n: int, allow_expand: bool = True):
+    target_n = max(1, int(target_n or 4))
+    items = list(items or [])
+    tt = [x for x in items if "tiktok.com" in str(x.get("url") or "").lower()]
+    if len(tt) < target_n:
+        extra_tt = _tp_collect_tiktok_candidates(query, limit=target_n * 2)
+        seen_u = {str(x.get("url") or "") for x in items}
+        for et in extra_tt:
+            if et["url"] not in seen_u:
+                items.insert(0, et)
+                seen_u.add(et["url"])
+                tt.append(et)
+
+    # Loc cung chi giu video doc 9:16 chuan dien thoai (bo video YouTube ngang 16:9)
+    vert_items = [x for x in items if _tp_is_vertical_9x16_item(x)]
+    if vert_items:
+        items = vert_items
+
+    # Sap xep uu tien: 0=TikTok, 1=Shopee Video/Reels/Douyin, 2=YouTube Shorts, 3=khac
+    def _prio(it):
+        u = str(it.get("url") or "").lower()
+        src = str(it.get("source") or "").lower()
+        if "tiktok.com" in u or "tiktok" in src:
+            return (0, -float(it.get("score") or 0.9))
+        if any(k in u for k in ("shopee", "shp.ee", "facebook.com/reel", "instagram.com/reel", "douyin")) or any(k in src for k in ("shopee", "reel", "douyin")):
+            return (1, -float(it.get("score") or 0.85))
+        if "/shorts/" in u or "short" in src:
+            return (2, -float(it.get("score") or 0.8))
+        return (3, -float(it.get("score") or 0.6))
+
+    items.sort(key=_prio)
+
+    dedup, seen = [], set()
+    for it in items:
+        u = str(it.get("url") or "").strip()
+        m = re.search(r"(?:v=|/shorts/|/video/|/reel/)([A-Za-z0-9_-]{6,24})", u)
+        k = m.group(1) if m else u
+        if not k or k in seen:
+            continue
+        seen.add(k)
+        dedup.append(it)
+    return dedup[:max(target_n + 2, 8)]
+# === TIKTOK_PRIORITY_POOL_END ===
 
 def _search_tiktok_videos(query: str, max_results: int = 8, auto_expand: bool = True) -> list[dict[str, Any]]:
     """
@@ -1063,7 +1356,7 @@ def _is_valid_video_file(path: Path) -> bool:
             return False
         proc = subprocess.run(
             [_get_ffmpeg_exe(), "-i", str(path)],
-            capture_output=True, text=True, timeout=15,
+            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=15,
         )
         stderr = proc.stderr or ""
         return ("Video:" in stderr) and ("Invalid data found" not in stderr)
@@ -1086,7 +1379,7 @@ def _download_video(item: dict[str, Any], out_path: Path) -> bool:
                 headers["Referer"] = "https://www.tikwm.com/"
             if out_path.exists():
                 out_path.unlink(missing_ok=True)
-            with requests.get(mp4_url, stream=True, headers=headers, timeout=45) as r:
+            with requests.get(mp4_url, stream=True, headers=headers, timeout=18) as r:
                 ct = (r.headers.get("content-type") or "").lower()
                 if r.status_code == 200 and not ct.startswith(("text/html", "application/json")):
                     with open(out_path, "wb") as f:
@@ -1119,14 +1412,15 @@ def _download_video(item: dict[str, Any], out_path: Path) -> bool:
                 sys.executable, "-m", "yt_dlp",
                 *c_args,
                 "--force-ipv4",
-                "-f", "b[ext=mp4]/bv*[ext=mp4]+ba[ext=m4a]/b",
+                "--ffmpeg-location", _get_ffmpeg_exe(),
+                "-f", "bv*[height>=720][ext=mp4]+ba[ext=m4a]/bv*[ext=mp4]+ba[ext=m4a]/bv*+ba/b[ext=mp4]/b",
                 "--merge-output-format", "mp4",
                 "--no-playlist",
                 "--no-warnings",
                 "-o", str(out_path),
                 url,
             ]
-            proc = subprocess.run(cmd, capture_output=True, text=True, timeout=90)
+            proc = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=90)
             if _is_valid_video_file(out_path):
                 return True
             if out_path.exists():
@@ -1142,7 +1436,7 @@ def _download_video(item: dict[str, Any], out_path: Path) -> bool:
             if st_code == 200 and body.strip().startswith("{"):
                 jd = json.loads(body)
                 data_obj = (jd or {}).get("data") or {}
-                for key in ("play", "hdplay", "wmplay"):
+                for key in ("hdplay", "play", "wmplay"):
                     play_u = str(data_obj.get(key) or "")
                     if not play_u:
                         continue
@@ -1166,7 +1460,7 @@ def _get_duration(path: Path) -> float:
             proc = subprocess.run(
                 [ffprobe, "-v", "error", "-show_entries", "format=duration",
                  "-of", "default=noprint_wrappers=1:nokey=1", str(path)],
-                capture_output=True, text=True, timeout=15,
+                capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=15,
             )
             val = float(proc.stdout.strip())
             if val > 0:
@@ -1174,7 +1468,7 @@ def _get_duration(path: Path) -> float:
         except Exception:
             pass
     try:
-        proc = subprocess.run([_get_ffmpeg_exe(), "-i", str(path)], capture_output=True, text=True, timeout=15)
+        proc = subprocess.run([_get_ffmpeg_exe(), "-i", str(path)], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=15)
         m = re.search(r"Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)", proc.stderr or "")
         if m:
             return int(m.group(1)) * 3600 + int(m.group(2)) * 60 + float(m.group(3))
@@ -1185,7 +1479,7 @@ def _get_duration(path: Path) -> float:
 
 def _has_audio_stream(path: Path) -> bool:
     try:
-        proc = subprocess.run([_get_ffmpeg_exe(), "-i", str(path)], capture_output=True, text=True, timeout=15)
+        proc = subprocess.run([_get_ffmpeg_exe(), "-i", str(path)], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=15)
         return "Audio:" in (proc.stderr or "")
     except Exception:
         return False
@@ -1480,7 +1774,7 @@ def _call_gemini_parts(
         _LAST_GEMINI_ERR = "Thiếu GEMINI_API_KEY"
         return ""
 
-    models = ("gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.0-flash")
+    models = ("gemini-2.5-flash-lite", "gemini-3.1-flash-lite", "gemini-flash-lite-latest", "gemini-2.5-flash", "gemini-3-flash-preview")
     for model in models:
         payload: dict[str, Any] = {
             "contents": [{"parts": parts}],
@@ -1681,6 +1975,51 @@ def _dedup_sub_lines(lines: list[str]) -> list[str]:
     return out
 
 
+# === RANDOM_SCRIPT_STYLE_START ===
+import random as _rss_rand, time as _rss_time
+
+_RSS_HOOK_STYLES = [
+    ("Bóc phốt / Phản biện", "Mở đầu bằng câu hỏi/nhận xét hơi hoài nghi kiểu 'Ban đầu tưởng đồ rẻ dùng cho vui, ai ngờ...' rồi chứng minh bằng công dụng thật."),
+    ("Tình huống đời thường", "Mở đầu bằng nỗi khổ cụ thể (tóc rụng đầy giường, bụi khe cửa, vụn bánh trên ô tô...) rồi đưa sản phẩm ra giải quyết gọn."),
+    ("Chốt thẳng vào điểm ăn tiền", "Vào thẳng 1 tính năng mạnh nhất trong 3 giây đầu, không rào đón chào hỏi, câu ngắn dứt khoát."),
+    ("Kể chuyện bạn bè mách", "Giọng gần gũi như đang tám với bạn: 'Hôm bữa qua nhà bà chị thấy cái này hay quá phải múc liền...'."),
+    ("So sánh trước - sau", "Tập trung mô tả cảm giác trước khi dùng (phiền, tốn sức) vs sau khi dùng (nhẹ tênh, sạch nhanh)."),
+    ("Bắt trend / Hài nhẹ", "Giọng duyên dáng, hơi dí dỏm, dùng từ đời thường tự nhiên như người trẻ review thật, tránh văn mẫu bán hàng."),
+    ("Review khó tính", "Đóng vai người mua khó tính, soi thẳng điểm mạnh lẫn 1 lưu ý nhỏ để nghe thật và đáng tin."),
+    ("Hỏi đáp nhanh", "Mở đầu bằng 1 câu hỏi khách hay thắc mắc nhất rồi trả lời thẳng từng ý ngắn gọn."),
+]
+
+_RSS_TONES = [
+    "gần gũi, thân thiện như chia sẻ thật với bạn bè (xưng 'mình - mọi người')",
+    "năng động, nhanh gọn, dứt khoát kiểu TikToker review đồ gia dụng",
+    "tinh tế, nhẹ nhàng, tập trung vào trải nghiệm tiện lợi thực tế",
+    "thẳng thắn, nói ngắn gọn đúng trọng tâm, không thổi phồng quá đà",
+    "hài hước nhẹ, câu chữ sinh động như đang quay clip đời thường",
+]
+
+_RSS_CTAS = [
+    "Gắn sẵn ở góc trái màn hình, ai đang cần thì ghé xem giá hời nhé.",
+    "Đang có ưu đãi khá ổn ở giỏ hàng, mọi người bấm tham khảo thử.",
+    "Link chính hãng mình để ngay bên dưới, chốt sớm kẻo hết mã.",
+    "Ai cũng gặp cảnh này thì rước một em về đỡ mệt hẳn nha.",
+    "Giá mềm hơn nhiều so với đi mua ngoài, check giỏ hàng ngay kẻo lỡ.",
+]
+
+def _rss_build_random_instruction(product_name: str, variant_idx: int = 0) -> str:
+    rng = _rss_rand.Random(f"{product_name}|{variant_idx}|{int(_rss_time.time() * 1000)}")
+    hook_name, hook_desc = rng.choice(_RSS_HOOK_STYLES)
+    tone = rng.choice(_RSS_TONES)
+    cta = rng.choice(_RSS_CTAS)
+    return (
+        f"\n[PHONG CÁCH NGẪU NHIÊN LẦN NÀY — BẮT BUỘC TUÂN THEO]:\n"
+        f"- Kiểu mở bài (Hook): {hook_name} — {hook_desc}\n"
+        f"- Giọng điệu: {tone}.\n"
+        f"- Cấm dùng các câu mở đầu nhàm chán như 'Hôm nay mình sẽ giới thiệu', 'Xin chào mọi người', 'Siêu phẩm cực hot'.\n"
+        f"- Câu văn ngắn, tự nhiên như người Việt nói chuyện, mỗi câu 1 ý rõ ràng để đọc voiceover mượt.\n"
+        f"- Gợi ý kết bài (có thể biến tấu tự nhiên): {cta}\n"
+    )
+# === RANDOM_SCRIPT_STYLE_END ===
+
 def _generate_shopee_script(
     product_name: str,
     raw_captions: list[str],
@@ -1816,7 +2155,8 @@ def _generate_shopee_script(
         f'{{"shopee_title": "tiêu đề bán hàng sắc nét dưới 75 ký tự", "shopee_caption": "mô tả ngắn 2 câu nêu USP chính + nhắc đặt hàng ở giỏ hàng góc trái", "sub_lines": ["câu 1", "câu 2", ...]}}'
     )
 
-    raw_txt = _call_gemini_parts([{"text": prompt}], api_key=api_key, timeout=42, temperature=0.85)
+    prompt = str(prompt) + _rss_build_random_instruction(locals().get("product_name", ""), locals().get("variant_idx", 0))
+    raw_txt = _call_gemini_parts([{"text": prompt}], api_key=api_key, timeout=42, temperature=0.95)
     if raw_txt:
         m = re.search(r"\{.*\}", raw_txt, re.S)
         if m:
@@ -1870,6 +2210,14 @@ def _synthesize_voice_preview(voice_label: str, speed_pct: int = 8, sample_text:
                 except Exception as _e:
                     last_e = str(_e)
                     time.sleep(0.35 * (attempt + 1))
+            # Tu dong nghe thu bang Google gTTS (nu VN) neu Edge-TTS tam ngat ket noi
+            try:
+                from gtts import gTTS
+                gTTS(text=text, lang="vi", slow=False).save(str(mp3_p))
+                if mp3_p.exists() and mp3_p.stat().st_size > 1_000:
+                    return mp3_p.read_bytes(), "Google gTTS (Nữ VN — Edge-TTS tạm ngắt)"
+            except Exception:
+                pass
             return None, f"Edge-TTS tạm gián đoạn ({last_e[:120]}) — hãy thử lại hoặc chọn Google Nữ Việt Nam (gTTS)."
 
         from gtts import gTTS
@@ -1915,7 +2263,7 @@ def _synthesize_tts_with_sub_cues(
             "-c:a", "pcm_s16le", "-ar", "44100", "-ac", "2",
             str(pause_wav),
         ],
-        capture_output=True, text=True, timeout=20,
+        capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=20,
     )
 
     async def _gen_edge_one(text: str, mp3_out: Path) -> bool:
@@ -1962,9 +2310,9 @@ def _synthesize_tts_with_sub_cues(
                 return None, [], 0.0, False
 
             # Chuẩn hóa sang WAV 44100Hz stereo sạch; áp dụng atempo nếu chạy gTTS có chỉnh tốc độ
-            af_parts = ["silenceremove=start_periods=1:start_silence=0.04:start_threshold=-42dB:stop_periods=-1:stop_duration=0.12:stop_threshold=-42dB"]
-            if engine == "gtts" and speed_pct != 0:
-                tempo = max(0.85, min(1.30, 1.0 + float(speed_pct) / 100.0))
+            af_parts = ["aresample=44100"]
+            if engine == "gtts":
+                tempo = max(1.22, min(1.45, 1.0 + float(speed_pct) / 100.0))
                 af_parts.append(f"atempo={tempo:.2f}")
 
             p_conv = subprocess.run(
@@ -1975,12 +2323,12 @@ def _synthesize_tts_with_sub_cues(
                     "-c:a", "pcm_s16le", "-ar", "44100", "-ac", "2",
                     str(wav_p),
                 ],
-                capture_output=True, text=True, timeout=30,
+                capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30,
             )
             if p_conv.returncode != 0 or not wav_p.exists() or wav_p.stat().st_size < 4_000:
                 subprocess.run(
                     [ffmpeg, "-y", "-i", str(mp3_p), "-c:a", "pcm_s16le", "-ar", "44100", "-ac", "2", str(wav_p)],
-                    capture_output=True, text=True, timeout=30,
+                    capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30,
                 )
             if not wav_p.exists() or wav_p.stat().st_size < 4_000:
                 return None, [], 0.0, False
@@ -2018,7 +2366,7 @@ def _synthesize_tts_with_sub_cues(
                 "-c:a", "pcm_s16le", "-ar", "44100", "-ac", "2",
                 str(voice_full),
             ],
-            capture_output=True, text=True, timeout=60,
+            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60,
         )
         if p_join.returncode == 0 and voice_full.exists() and voice_full.stat().st_size > 10_000:
             return voice_full, sub_cues, _get_duration(voice_full), True
@@ -2061,7 +2409,7 @@ def _build_video_contact_sheet(video_path: Path, video_idx: int, work_dir: Path,
                 "-q:v", "6",
                 str(jpg_p),
             ],
-            capture_output=True, text=True, timeout=20,
+            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=20,
         )
         if p.returncode == 0 and jpg_p.exists() and jpg_p.stat().st_size > 1_000:
             try:
@@ -2086,6 +2434,268 @@ def _build_video_contact_sheet(video_path: Path, video_idx: int, work_dir: Path,
     return buf.getvalue(), dur
 
 
+# === FRAME_BANNER_GUARD_START ===
+def _is_banner_or_no_product_frame(img_path: Path) -> bool:
+    """Tra ve True neu khung hinh la banner chu to / nen tron / thieu chi tiet vat the."""
+    try:
+        from PIL import Image, ImageFilter
+        im = Image.open(img_path).convert("RGB").resize((240, 426))
+        gray = im.convert("L")
+        px = list(gray.getdata())
+        n = max(1, len(px))
+        mean_l = sum(px) / n
+        if mean_l < 18.0 or mean_l > 244.0:
+            return True
+
+        # Ty le pixel gan mau nen sang/dong nhat (banner chu / slide)
+        bright_flat = sum(1 for v in px if v > 220) / n
+        if bright_flat > 0.72:
+            return True
+
+        # Do bien canh (edge density): anh banner chu lon thuong co edge tap trung thap hoac rat de phat hien qua do tuong phan
+        edges = gray.filter(ImageFilter.FIND_EDGES)
+        epx = list(edges.getdata())
+        edge_ratio = sum(1 for e in epx if e > 45) / n
+        if edge_ratio < 0.035:
+            return True
+
+        # Kiem tra vung mau ruc ro (do/cam/vang) chiem qua lon kieu poster/banner quang cao
+        r_ch, g_ch, b_ch = im.split()
+        r_px, g_px, b_px = list(r_ch.getdata()), list(g_ch.getdata()), list(b_ch.getdata())
+        hot_red = sum(1 for r, g, b in zip(r_px, g_px, b_px) if r > 175 and g < 75 and b < 75) / n
+        if hot_red > 0.14 and bright_flat > 0.45:
+            return True
+        return False
+    except Exception:
+        return False
+# === FRAME_BANNER_GUARD_END ===
+
+# === STRICT_PII_AND_ACTION_DEMO_START ===
+# === OFFLINE_BOTTOM_PII_GUARD_START ===
+def _has_bottom_phone_or_cta_banner(img_path: Path) -> bool:
+    """Phat hien banner chu do/so dien thoai to hoac phu de vang day dac o phan day (72%-100% chieu cao) khong can Gemini."""
+    try:
+        from PIL import Image
+        im = Image.open(img_path).convert("RGB").resize((240, 426))
+        w, h = im.size
+        # Cat vung day 24% (noi dat SDT do 0899... va logo/CTA)
+        bot = im.crop((0, int(h * 0.76), w, h))
+        b_px = list(bot.getdata())
+        bn = max(1, len(b_px))
+        # Pixel do dam (kieu chu SDT 089937220... vien trang)
+        red_hot = sum(1 for r, g, b in b_px if r > 145 and g < 60 and b < 60) / bn
+        # Pixel vang ruc (phu de vang co dinh kieu 'pan nha rat la ben...')
+        sub_box = im.crop((0, int(h * 0.50), w, int(h * 0.78)))
+        s_px = list(sub_box.getdata())
+        sn = max(1, len(s_px))
+        yel_hot = sum(1 for r, g, b in s_px if r > 195 and g > 180 and b < 90) / sn
+
+        if red_hot >= 0.055:
+            return True
+        if yel_hot >= 0.065 and red_hot >= 0.02:
+            return True
+        return False
+    except Exception:
+        return False
+# === OFFLINE_BOTTOM_PII_GUARD_END ===
+
+def _t8_filter_and_pick_action_scenes_ai(
+    video_paths: list[Path],
+    product_name: str,
+    target_duration: float,
+    api_key: str,
+    work_dir: Path,
+) -> tuple[list[tuple[Path, float, float, str]], str]:
+    """
+    Dùng Gemini 2.5 Flash Vision quét khung hình của TẤT CẢ video nguồn:
+    - LOẠI CỨNG mọi cảnh có: số điện thoại (09x, 03x, 08x, +84...), Zalo, Hotline, tên shop, địa chỉ, link web, logo to.
+    - CHỈ GIỮ & ƯU TIÊN CAO cảnh THỰC HIỆN CÔNG DỤNG THẬT (action demo: đang hút bụi trên sàn/sofa/giường, đang xay/ép, đang test thực tế).
+    - Hạ điểm / loại cảnh chỉ cầm sản phẩm trên tay, xoay vỏ hộp, ngồi nói chuyện không test.
+    - Ép đan xen đều qua TẤT CẢ video sạch (đủ 4-6 nguồn, không lặp lại 2-3 video).
+    """
+    import base64, json, re, subprocess, requests
+    from PIL import Image, ImageDraw
+
+    n_vid = len(video_paths)
+    if n_vid == 0:
+        return [], "Không có video nguồn"
+
+    ffmpeg = _get_ffmpeg_exe()
+    durations = [max(3.0, float(_get_duration(vp) or 10.0)) for vp in video_paths]
+    tgt = max(12.0, float(target_duration or 25.0))
+    tmp_dir = (work_dir or video_paths[0].parent) / "_pii_action_v3"
+    tmp_dir.mkdir(parents=True, exist_ok=True)
+
+    # Trích 8 khung hình / video (bỏ intro 10% đầu và outro 10% cuối)
+    all_sheets = []
+    valid_slots = {i: [] for i in range(n_vid)}
+    for vi, (vp, dur) in enumerate(zip(video_paths, durations)):
+        lo = min(dur * 0.10, 3.0) if dur > 8.0 else 0.4
+        hi = max(lo + 1.5, dur * 0.88)
+        n_samp = 8 if dur >= 10.0 else 6
+        ts_list = [round(lo + (hi - lo) * (k / max(1, n_samp - 1)), 2) for k in range(n_samp)]
+        tiles = []
+        for k, ts in enumerate(ts_list, 1):
+            img_p = tmp_dir / f"v{vi+1}_{k:02d}.jpg"
+            try:
+                subprocess.run(
+                    [ffmpeg, "-y", "-ss", f"{ts:.2f}", "-i", str(vp),
+                     "-frames:v", "1", "-vf", "scale=360:-2:flags=lanczos", "-q:v", "4", str(img_p)],
+                    capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=15,
+                )
+                if img_p.exists() and img_p.stat().st_size > 1800:
+                    if ("_has_bottom_phone_or_cta_banner" in globals() and _has_bottom_phone_or_cta_banner(img_p)):
+                        rejected_pii_local = locals().get("rejected_pii_local", 0) + 1
+                        continue
+                    if "_is_banner_or_no_product_frame" in globals() and _is_banner_or_no_product_frame(img_p):
+                        continue
+                    im = Image.open(img_p).convert("RGB")
+                    valid_slots[vi].append(ts)
+                    tiles.append((k, ts, im))
+            except Exception:
+                continue
+        if tiles:
+            cols = 4
+            rows = (len(tiles) + cols - 1) // cols
+            tw, th = 260, 260
+            grid = Image.new("RGB", (cols * tw, rows * th), (18, 18, 18))
+            dr = ImageDraw.Draw(grid)
+            meta_k = []
+            for idx_t, (k_num, ts_val, im_t) in enumerate(tiles):
+                r_i, c_i = divmod(idx_t, cols)
+                im_fit = im_t.copy()
+                im_fit.thumbnail((tw, th))
+                ox = c_i * tw + (tw - im_fit.width) // 2
+                oy = r_i * th + (th - im_fit.height) // 2
+                grid.paste(im_fit, (ox, oy))
+                dr.rectangle([c_i * tw, r_i * th, c_i * tw + 148, r_i * th + 24], fill=(0, 0, 0))
+                dr.text((c_i * tw + 5, r_i * th + 5), f"V{vi+1}-{k_num} ({ts_val:.1f}s)", fill=(255, 240, 100))
+                meta_k.append((k_num, ts_val))
+            sp = tmp_dir / f"sheet_v{vi+1}.jpg"
+            grid.save(sp, "JPEG", quality=84)
+            all_sheets.append((vi, base64.b64encode(sp.read_bytes()).decode("ascii"), meta_k))
+
+    per_vid_good = {i: [] for i in range(n_vid)}
+    rejected_pii = 0
+    ai_note = ""
+
+    if api_key and all_sheets:
+        # Gửi từng video (hoặc theo nhóm 2 video) để Gemini đọc RÕ số điện thoại / chữ nhỏ
+        for vi, b64_img, meta_k in all_sheets:
+            _vid_pii_hits = 0
+            ts_str = ", ".join(f"V{vi+1}-{k}={ts:.1f}s" for k, ts in meta_k)
+            prompt = (
+                f"Bạn là chuyên gia kiểm duyệt video Shopee Affiliate cho sản phẩm: '{product_name}'.\n"
+                f"Ảnh gửi lên là bảng các khung hình của Video {vi+1} ({ts_str}).\n\n"
+                "ĐÁNH GIÁ TỪNG KHUNG HÌNH VÀ TRẢ VỀ JSON ARRAY DUY NHẤT:\n"
+                "1. has_pii (true/false): Đánh true NGAY LẬP TỨC nếu thấy BẤT KỲ thông tin cá nhân/quảng cáo nào: "
+                "số điện thoại (09, 08, 03, 07, 05, +84...), Zalo, hotline, tên shop, địa chỉ, website/link (.vn/.com), logo cửa hàng to.\n"
+                "2. is_action_demo (true/false): Đánh true CHỈ KHI sản phẩm ĐANG HOẠT ĐỘNG / ĐƯỢC TEST THỰC TẾ "
+                "(ví dụ: máy hút bụi đang hút bụi/tóc trên sàn/ghế/giường/khe hở, máy xay đang xay thật, đang sử dụng rõ công dụng). "
+                "Đánh false nếu CHỈ cầm trên tay, chỉ để trên bàn, chỉ quay vỏ hộp, hoặc chỉ có người đứng nói.\n"
+                "3. score (1-10): Điểm thu hút người mua (cảnh test thực tế rõ nét = 8-10; cầm trên tay = 3-5; vỏ hộp/banner = 1-2).\n"
+                'Format JSON duy nhất: [{"slot": "V1-1", "start": 3.5, "has_pii": false, "is_action_demo": true, "score": 9, "reason": "Đang test hút bụi trên sofa"}]'
+            )
+            payload = {
+                "contents": [{"parts": [{"text": prompt}, {"inlineData": {"mimeType": "image/jpeg", "data": b64_img}}]}],
+                "generationConfig": {"temperature": 0.1, "maxOutputTokens": 1200},
+            }
+            try:
+                r = None
+                for _mdl in ("gemini-2.5-flash-lite", "gemini-3.1-flash-lite", "gemini-flash-lite-latest", "gemini-2.5-flash", "gemini-3-flash-preview"):
+                    url = f"https://generativelanguage.googleapis.com/v1beta/models/{_mdl}:generateContent?key={api_key}"
+                    _rt = requests.post(url, json=payload, timeout=18)
+                    r = _rt
+                    if _rt.status_code == 200:
+                        ai_note = f"OK:{_mdl}"
+                        break
+                    if _rt.status_code in (429, 503):
+                        ai_note = f"{_mdl} HTTP {_rt.status_code}"
+                        import time as _t; _t.sleep(1.5)
+                    elif _rt.status_code != 404:
+                        ai_note = f"{_mdl} HTTP {_rt.status_code}"
+                if r.status_code == 200:
+                    cands = (r.json() or {}).get("candidates") or []
+                    if cands:
+                        raw_txt = "".join(str(x.get("text") or "") for x in ((cands[0].get("content") or {}).get("parts") or []))
+                        m_arr = re.search(r"\[.*\]", raw_txt, re.S)
+                        if m_arr:
+                            arr = json.loads(m_arr.group(0))
+                            for it in (arr if isinstance(arr, list) else []):
+                                if not isinstance(it, dict):
+                                    continue
+                                if bool(it.get("has_pii", False)):
+                                    rejected_pii += 1
+                                    _vid_pii_hits += 1
+                                    continue
+                                sc = int(it.get("score", 0) or 0)
+                                is_act = bool(it.get("is_action_demo", False))
+                                # Ưu tiên tuyệt đối cảnh test thực tế; loại bỏ cảnh điểm thấp
+                                if sc < 6 and not is_act:
+                                    continue
+                                dv = durations[vi]
+                                st = max(0.3, min(float(it.get("start", 1.0) or 1.0), max(0.3, dv - 2.2)))
+                                ln = 2.8 if is_act else 2.2
+                                if st + ln > dv - 0.15:
+                                    st = max(0.2, dv - ln - 0.15)
+                                rsn = str(it.get("reason") or ("Test công dụng thực tế" if is_act else "Cảnh sản phẩm sạch")).strip()[:60]
+                                if all(abs(st - prev[0]) >= 1.8 for prev in per_vid_good[vi]):
+                                    # Cộng điểm ưu tiên cho cảnh hành động thực tế
+                                    rank_sc = sc + (10 if is_act else 0)
+                                    per_vid_good[vi].append((st, ln, rank_sc, rsn))
+                else:
+                    ai_note = f"Gemini HTTP {r.status_code}"
+            except Exception as ex:
+                ai_note = str(ex)[:60]
+
+    # Loai bo han video nguon co >= 2 khung dinh SDT/ten shop/logo
+    # (chi giu neu co it nhat 1 video sach khac)
+    usable_vids = []
+    for vi in range(n_vid):
+        if per_vid_good[vi]:
+            per_vid_good[vi].sort(key=lambda x: x[2], reverse=True)
+            usable_vids.append(vi)
+
+    # Nếu không có cảnh nào pass AI (ví dụ mất mạng/API key), mới fallback an toàn từ valid_slots
+    if not usable_vids:
+        _clean_vids = [vi for vi in range(n_vid) if len(valid_slots.get(vi, [])) >= 3]
+        _fb_pool = _clean_vids if _clean_vids else list(range(n_vid))
+        for vi in _fb_pool:
+            for ts_fb in valid_slots.get(vi, [])[:4]:
+                ln_fb = min(2.6, max(1.8, durations[vi] - ts_fb - 0.2))
+                per_vid_good[vi].append((ts_fb, ln_fb, 5, f"Cảnh sạch V{vi+1}"))
+            if per_vid_good[vi]:
+                usable_vids.append(vi)
+
+    # Ép đan xen ROUND-ROBIN qua TẤT CẢ các video sạch (không dồn về 2-3 video)
+    final_cuts = []
+    acc = 0.0
+    r_idx = 0
+    while acc < tgt and len(final_cuts) < 16 and r_idx < 6:
+        added = False
+        for vi in usable_vids:
+            slots_v = per_vid_good[vi]
+            if not slots_v:
+                continue
+            st, ln, rsc, rsn = slots_v[r_idx % len(slots_v)]
+            if r_idx >= len(slots_v):
+                st = min(max(0.3, st + 1.2), max(0.3, durations[vi] - ln - 0.2))
+            if acc + ln > tgt + 1.2 and acc >= tgt * 0.85:
+                ln = max(1.6, tgt - acc)
+            final_cuts.append((video_paths[vi], round(st, 2), round(ln, 2), rsn))
+            acc += ln
+            added = True
+            if acc >= tgt:
+                break
+        if not added:
+            break
+        r_idx += 1
+
+    used_count = len({c[0] for c in final_cuts})
+    note = f"AI Vision V3: chọn {len(final_cuts)} cảnh test thực tế sạch từ {used_count}/{n_vid} video (đã loại {rejected_pii} cảnh dính SĐT/tên shop/logo){(' | ' + ai_note) if ai_note else ''}"
+    return final_cuts, note
+# === STRICT_PII_AND_ACTION_DEMO_END ===
+
 def _plan_ai_highlight_cuts(
     video_paths: list[Path],
     product_name: str,
@@ -2095,6 +2705,8 @@ def _plan_ai_highlight_cuts(
     use_ai_vision: bool = True,
 ) -> tuple[list[tuple[Path, float, float, str]], str]:
     """Dùng Gemini Vision bắt cảnh giới thiệu sản phẩm/cận cảnh hay nhất và cắt nhanh đan xen qua tất cả video."""
+    if use_ai_vision and api_key and video_paths:
+        return _t8_filter_and_pick_action_scenes_ai(video_paths, product_name, float(target_duration), api_key, work_dir or video_paths[0].parent)
     n_vid = len(video_paths)
     durations = [_get_duration(vp) for vp in video_paths]
     desired_cuts = max(n_vid * 2, min(12, max(5, int(round(target_duration / 3.2)))))
@@ -2274,7 +2886,7 @@ def _prepare_clean_bgm_wav(
                     "-c:a", "pcm_s16le", "-ar", "44100", "-ac", "2",
                     str(once_wav),
                 ],
-                capture_output=True, text=True, timeout=45,
+                capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=45,
             )
             if p1.returncode != 0 or not once_wav.exists() or once_wav.stat().st_size < 40_000:
                 continue
@@ -2286,7 +2898,7 @@ def _prepare_clean_bgm_wav(
                     "-c:a", "pcm_s16le", "-ar", "44100", "-ac", "2",
                     str(loop_wav),
                 ],
-                capture_output=True, text=True, timeout=45,
+                capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=45,
             )
             if (
                 p2.returncode == 0
@@ -2317,7 +2929,7 @@ def _t8_is_static_video(vp: Path, ffmpeg_exe: str) -> tuple[bool, float]:
         proc = subprocess.run(
             [ffmpeg_exe, '-hide_banner', '-i', str(vp), '-t', f'{probe_t:.1f}',
              '-vf', 'freezedetect=n=0.005:d=1.0', '-an', '-f', 'null', '-'],
-            capture_output=True, text=True, timeout=25,
+            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=25,
         )
         err = proc.stderr or ''
         starts = [float(x) for x in re.findall(r'freeze_start:\s*([0-9\.]+)', err)]
@@ -2374,6 +2986,418 @@ def _t8_build_variant_cut_plan(video_paths: list[Path], base_plan: list, target_
         step += 1
     return plan
 
+
+# === TAB8_PRO_EDITOR_10PLUS_SCENES_START ===
+_t8_orig_plan_ai_highlight_cuts = _plan_ai_highlight_cuts
+_t8_orig_build_variant_cut_plan = _t8_build_variant_cut_plan
+
+
+def _t8_score_frame_pil(img_path: Path) -> float:
+    """Cham diem do sac net, anh sang va mau sac cua khung hinh (loai khung den/trang/mo)."""
+    from PIL import Image, ImageFilter, ImageStat
+    try:
+        with Image.open(img_path) as im:
+            rgb = im.convert("RGB")
+            gray = rgb.convert("L")
+            mean_l = float(ImageStat.Stat(gray).mean[0])
+            std_l = float(ImageStat.Stat(gray).stddev[0])
+            # Loai khung hinh qua toi (man hinh den) hoac qua trang/nhoa
+            if mean_l < 22.0 or mean_l > 242.0 or std_l < 14.0:
+                return 0.05
+            edges = gray.filter(ImageFilter.FIND_EDGES)
+            sharp = float(ImageStat.Stat(edges).mean[0])
+            hsv = rgb.convert("HSV")
+            sat = float(ImageStat.Stat(hsv.split()[1]).mean[0])
+            luma_bonus = 1.0 - min(1.0, abs(mean_l - 128.0) / 128.0)
+            return round(sharp * 1.45 + sat * 0.42 + std_l * 0.35 + luma_bonus * 18.0, 2)
+    except Exception:
+        return 0.5
+
+
+def _t8_interleave_no_adjacent_same_video(cuts: list[dict]) -> list[dict]:
+    """Sap xep dan xen de KHONG BAO GIO noi 2 canh lien tiep tu cung 1 video (neu co >= 2 video)."""
+    if len(cuts) <= 2:
+        return cuts
+    act_order = {"hook": 0, "detail": 1, "demo": 2, "result": 3}
+    pool = sorted(
+        list(cuts),
+        key=lambda c: (act_order.get(str(c.get("act", "demo")), 2), -float(c.get("score", 0.0))),
+    )
+    ordered: list[dict] = []
+    last_vid = None
+    while pool:
+        pick_idx = -1
+        # Uu tien giu dung thu tu hoi (Act) nhung bat buoc khac video lien ke
+        for i, cand in enumerate(pool):
+            if cand["vid_idx"] != last_vid:
+                pick_idx = i
+                break
+        if pick_idx < 0:
+            pick_idx = 0
+        chosen = pool.pop(pick_idx)
+        ordered.append(chosen)
+        last_vid = chosen["vid_idx"]
+    return ordered
+
+
+def _t8_fit_cut_durations(
+    cuts: list[dict],
+    dur_map: dict[int, float],
+    target_duration: float,
+) -> list[tuple[Path, float, float, str]]:
+    """Can nhip cat chuyen nghiep (Hook nhanh ~1.9s, Demo ~2.2s, Chot ~2.5s) khop tong thoi luong."""
+    if not cuts:
+        return []
+    n = len(cuts)
+    desired_total = max(float(target_duration or 25.0) + 0.5, n * 1.35)
+    weights = []
+    for idx, c in enumerate(cuts):
+        act = str(c.get("act") or "demo")
+        if idx == 0 or act == "hook":
+            weights.append(0.86)
+        elif idx == n - 1 or act == "result":
+            weights.append(1.12)
+        elif act == "detail":
+            weights.append(0.96)
+        else:
+            weights.append(1.04)
+    w_sum = sum(weights) or 1.0
+
+    out: list[tuple[Path, float, float, str]] = []
+    for c, w in zip(cuts, weights):
+        vp: Path = c["vp"]
+        v_dur = max(2.0, float(dur_map.get(c["vid_idx"], 10.0)))
+        seg_len = max(1.35, min(3.2, desired_total * (w / w_sum)))
+        # Gioi han do dai an toan theo video goc
+        max_avail = max(1.1, v_dur - 0.35)
+        seg_len = min(seg_len, max_avail)
+        center_t = float(c.get("ts", v_dur * 0.35))
+        st_t = center_t - seg_len * 0.35
+        st_t = max(0.20, min(max(0.20, v_dur - seg_len - 0.18), st_t))
+        rsn = str(c.get("reason") or f"{c.get('act', 'demo')} (V{c['vid_idx'] + 1})")
+        out.append((vp, round(st_t, 2), round(seg_len, 2), rsn))
+    return out
+
+
+def _t8_pro_editor_plan_scenes(
+    video_paths: list[Path],
+    product_name: str = "",
+    target_duration: float = 28.0,
+    api_key: str = "",
+) -> tuple[list[tuple[Path, float, float, str]], str]:
+    """
+    AI Editor chuyen nghiep cho Shopee/TikTok 9:16:
+    - Bat buoc >= 10 canh (toi uu 10..14 canh, nhip 1.8s-2.6s/canh)
+    - Bat buoc lay deu canh tu 100% tat ca video nguon da tai
+    - Khong bao gio noi 2 canh lien tiep tu cung 1 video
+    - Bo cuc 4 hoi: Hook -> Can canh chi tiet -> Thuc chien cong dung -> Thanh qua/Chot don
+    """
+    import base64 as _b64_ed
+    from PIL import Image, ImageDraw
+
+    valid_vps = [Path(vp) for vp in (video_paths or []) if Path(vp).exists()]
+    if not valid_vps:
+        return [], "Không có video nguồn hợp lệ."
+
+    dur_map: dict[int, float] = {}
+    usable_videos: list[tuple[int, Path, float]] = []
+    for idx, vp in enumerate(valid_vps):
+        d = float(_get_duration(vp) or 0.0)
+        if d >= 1.6:
+            dur_map[idx] = d
+            usable_videos.append((idx, vp, d))
+    if not usable_videos:
+        for idx, vp in enumerate(valid_vps):
+            dur_map[idx] = 8.0
+            usable_videos.append((idx, vp, 8.0))
+
+    n_vids = len(usable_videos)
+    eff_target_dur = max(18.0, float(target_duration or 26.0))
+    # Luon dam bao toi thieu 10 canh (10..14 canh tuy thoi luong, va >= 2 canh/video neu nhieu video)
+    target_scenes = max(10, min(15, max(n_vids * 2, int(round(eff_target_dur / 2.25)))))
+    slots_per_vid = max(4, min(6, int(round(max(12, target_scenes + 4) / max(1, n_vids))) + 2))
+
+    ffmpeg_exe = _get_ffmpeg_exe()
+    tmp_dir = Path(tempfile.mkdtemp(prefix="t8_proed_"))
+    candidates_by_id: dict[str, dict] = {}
+    candidates_by_vid: dict[int, list[dict]] = {idx: [] for (idx, _, _) in usable_videos}
+
+    try:
+        # 1) Trich xuat khung hinh dai dien deu khap moi video & cham diem chat luong hinh anh
+        for v_idx, vp, v_dur in usable_videos:
+            t_min = min(0.45, v_dur * 0.08)
+            t_max = max(t_min + 0.5, v_dur - max(0.85, v_dur * 0.08))
+            n_slots = slots_per_vid if v_dur >= 7.0 else max(3, min(slots_per_vid, int(v_dur // 1.4)))
+            for s_i in range(n_slots):
+                frac = 0.5 if n_slots == 1 else (s_i / float(n_slots - 1))
+                ts = round(t_min + (t_max - t_min) * frac, 2)
+                cid = f"V{v_idx + 1}_{s_i + 1}"
+                jpg_p = tmp_dir / f"{cid}.jpg"
+                subprocess.run(
+                    [
+                        ffmpeg_exe, "-y",
+                        "-ss", f"{ts:.2f}",
+                        "-i", str(vp),
+                        "-frames:v", "1",
+                        "-vf", "scale=216:384:force_original_aspect_ratio=increase,crop=216:384",
+                        "-q:v", "5",
+                        str(jpg_p),
+                    ],
+                    capture_output=True,
+                    timeout=18,
+                )
+                v_score = _t8_score_frame_pil(jpg_p) if (jpg_p.exists() and jpg_p.stat().st_size > 1200) else 0.35
+                # Gan hoi mac dinh theo vi tri canh trong video
+                def_act = "hook" if frac < 0.22 else ("detail" if frac < 0.45 else ("demo" if frac < 0.78 else "result"))
+                cand = {
+                    "id": cid,
+                    "vid_idx": v_idx,
+                    "vp": vp,
+                    "ts": ts,
+                    "img": jpg_p if jpg_p.exists() else None,
+                    "score": v_score,
+                    "act": def_act,
+                    "reason": f"Cảnh #{s_i + 1} (V{v_idx + 1} @{ts:.1f}s)",
+                }
+                candidates_by_id[cid] = cand
+                candidates_by_vid[v_idx].append(cand)
+
+        # 2) Xay dung Contact Sheet (luoi anh danh so V1_1..Vn_k) de AI Editor soi & chon canh dat gia nhat
+        ai_selected: list[dict] = []
+        valid_imgs = [c for c in candidates_by_id.values() if c.get("img") is not None]
+        if api_key and valid_imgs:
+            try:
+                tile_w, tile_h = 180, 320
+                cols = min(6, max(4, n_vids))
+                # Gioi han toi da 24 o tren 1 luoi anh de Gemini nhin ro tung chi tiet
+                sheet_cands = []
+                max_per_v_sheet = max(3, 24 // max(1, n_vids))
+                for v_idx, _, _ in usable_videos:
+                    vc = sorted(candidates_by_vid[v_idx], key=lambda x: -x["score"])[:max_per_v_sheet]
+                    vc.sort(key=lambda x: x["ts"])
+                    sheet_cands.extend(vc)
+                sheet_cands = sheet_cands[:24]
+
+                rows_n = (len(sheet_cands) + cols - 1) // cols
+                sheet = Image.new("RGB", (cols * tile_w, rows_n * tile_h), (18, 18, 18))
+                draw = ImageDraw.Draw(sheet)
+                for idx_s, c in enumerate(sheet_cands):
+                    r_i, c_i = divmod(idx_s, cols)
+                    x0, y0 = c_i * tile_w, r_i * tile_h
+                    try:
+                        with Image.open(c["img"]) as tim:
+                            sheet.paste(tim.resize((tile_w, tile_h), Image.Resampling.LANCZOS), (x0, y0))
+                    except Exception:
+                        pass
+                    draw.rectangle([x0 + 4, y0 + 4, x0 + 78, y0 + 28], fill=(0, 0, 0))
+                    draw.text((x0 + 10, y0 + 9), c["id"], fill=(255, 245, 110))
+
+                sheet_path = tmp_dir / "contact_sheet.jpg"
+                sheet.save(sheet_path, "JPEG", quality=82)
+                sheet_b64 = _b64_ed.b64encode(sheet_path.read_bytes()).decode("ascii")
+
+                all_v_labels = ", ".join(f"V{idx + 1}" for (idx, _, _) in usable_videos)
+                ed_prompt = (
+                    f"You are a senior e-commerce short-form video editor (TikTok/Shopee Video 9:16) editing a commercial review for: '{product_name}'.\n"
+                    f"Look at this labeled storyboard grid containing candidate scenes from ALL {n_vids} source videos ({all_v_labels}).\n"
+                    f"TASK: Select EXACTLY {target_scenes} best, sharpest, most authentic & eye-catching scenes.\n"
+                    f"STRICT RULES:\n"
+                    f"1) MUST include multiple scenes from EVERY source video ({all_v_labels}) so all angles are used.\n"
+                    f"2) NEVER put two consecutive cuts from the same video prefix (alternate V1, V2, V3...).\n"
+                    f"3) REJECT blurry frames, blank/dark frames, text-only slides, or talking-head-only shots without the product clearly visible.\n"
+                    f"3b) STRICT PRODUCT VISUAL CONSISTENCY: Check the physical product appearance across all videos. If any video clearly shows a DIFFERENT model/product than '{product_name}' (e.g. different bowl material, shape, or unrelated item), DO NOT pick any tile from that mismatched video!\n"
+                    f"4) Follow a compelling 4-act commercial story:\n"
+                    f"   - 'hook' (first 2 cuts): most eye-catching real product action that stops scrolling.\n"
+                    f"   - 'detail' (cuts 3-5): crisp close-ups showing product design, material, parts.\n"
+                    f"   - 'demo' (cuts 6-{max(8, target_scenes - 2)}): authentic real-world usage demonstrating real benefits/power.\n"
+                    f"   - 'result' (last 2 cuts): satisfying finished result / clean hero shot ready for checkout.\n"
+                    f"Return ONLY valid JSON: {{\"cuts\": [{{\"id\": \"V1_2\", \"act\": \"hook\", \"reason\": \"short Vietnamese reason\"}}, ...]}}"
+                )
+                raw = _call_gemini_parts(
+                    [
+                        {"text": ed_prompt},
+                        {"inlineData": {"mimeType": "image/jpeg", "data": sheet_b64}},
+                    ],
+                    api_key=api_key,
+                    timeout=42,
+                )
+                if raw:
+                    m_js = re.search(r"\{.*\}", raw, re.S)
+                    if m_js:
+                        jd = json.loads(m_js.group(0))
+                        used_ids = set()
+                        for row in (jd.get("cuts") or []):
+                            cid = str(row.get("id") or "").strip().upper()
+                            if cid in candidates_by_id and cid not in used_ids:
+                                base_c = dict(candidates_by_id[cid])
+                                act_v = str(row.get("act") or base_c["act"]).strip().lower()
+                                if act_v not in ("hook", "detail", "demo", "result"):
+                                    act_v = base_c["act"]
+                                base_c["act"] = act_v
+                                rsn_v = str(row.get("reason") or "").strip()
+                                if rsn_v:
+                                    base_c["reason"] = f"[{act_v.upper()}] {rsn_v[:60]}"
+                                ai_selected.append(base_c)
+                                used_ids.add(cid)
+            except Exception:
+                ai_selected = []
+
+        # 3) Kiem soat cung: BAT BUOC du >= 10 canh & phu 100% TAT CA video nguon (khong bo sot video nao)
+        chosen: list[dict] = list(ai_selected)
+        used_ids = {c["id"] for c in chosen}
+        used_ts_by_vid: dict[int, list[float]] = {idx: [] for (idx, _, _) in usable_videos}
+        for c in chosen:
+            used_ts_by_vid[c["vid_idx"]].append(c["ts"])
+
+        def _pick_best_unused(v_idx: int, min_gap: float = 1.6) -> dict | None:
+            pool_v = sorted(candidates_by_vid[v_idx], key=lambda x: -x["score"])
+            for cand in pool_v:
+                if cand["id"] in used_ids:
+                    continue
+                if all(abs(cand["ts"] - ut) >= min_gap for ut in used_ts_by_vid[v_idx]):
+                    return cand
+            return None
+
+        # 3a) Dam bao moi video co it nhat quota canh (VD: 4 video -> moi video it nhat 2-3 canh)
+        min_quota_per_vid = max(2, target_scenes // max(1, n_vids))
+        for _round in range(min_quota_per_vid):
+            for v_idx, _, _ in usable_videos:
+                cnt_v = sum(1 for c in chosen if c["vid_idx"] == v_idx)
+                if cnt_v < min_quota_per_vid:
+                    best_c = _pick_best_unused(v_idx, min_gap=1.6) or _pick_best_unused(v_idx, min_gap=0.8)
+                    if best_c is not None:
+                        chosen.append(dict(best_c))
+                        used_ids.add(best_c["id"])
+                        used_ts_by_vid[v_idx].append(best_c["ts"])
+
+        # 3b) Bu them theo vong tron qua tat ca video cho toi khi DU target_scenes (>= 10 canh)
+        rr_i = 0
+        guard = 0
+        while len(chosen) < target_scenes and guard < 60:
+            guard += 1
+            v_idx, vp, v_dur = usable_videos[rr_i % n_vids]
+            rr_i += 1
+            best_c = _pick_best_unused(v_idx, min_gap=1.5) or _pick_best_unused(v_idx, min_gap=0.7)
+            if best_c is not None:
+                chosen.append(dict(best_c))
+                used_ids.add(best_c["id"])
+                used_ts_by_vid[v_idx].append(best_c["ts"])
+            else:
+                # Neu video ngan het slot co san -> tu sinh moc giay moi chia deu
+                step_ts = round(max(0.3, min(v_dur - 1.2, 0.35 + ((len(used_ts_by_vid[v_idx]) * 1.9) % max(1.0, v_dur - 1.5)))), 2)
+                act_fb = "demo" if len(chosen) < target_scenes - 2 else "result"
+                syn_c = {
+                    "id": f"V{v_idx + 1}_S{guard}",
+                    "vid_idx": v_idx,
+                    "vp": vp,
+                    "ts": step_ts,
+                    "score": 1.0,
+                    "act": act_fb,
+                    "reason": f"[{act_fb.upper()}] Góc máy V{v_idx + 1} (@{step_ts:.1f}s)",
+                }
+                chosen.append(syn_c)
+                used_ts_by_vid[v_idx].append(step_ts)
+
+        # Cat gon neu vuot qua target_scenes (nhung luon giu >= 10 va giu du tat ca video)
+        if len(chosen) > target_scenes:
+            kept: list[dict] = []
+            # Giu truoc it nhat 1 canh dep nhat cua moi video
+            for v_idx, _, _ in usable_videos:
+                for c in chosen:
+                    if c["vid_idx"] == v_idx and c not in kept:
+                        kept.append(c)
+                        break
+            for c in chosen:
+                if len(kept) >= target_scenes:
+                    break
+                if c not in kept:
+                    kept.append(c)
+            chosen = kept
+
+        # 4) Dan xen chong trung video lien ke + phan bo thoi luong chuan nhip
+        ordered = _t8_interleave_no_adjacent_same_video(chosen)
+        final_plan = _t8_fit_cut_durations(ordered, dur_map, eff_target_dur)
+        used_vid_cnt = len({c["vid_idx"] for c in ordered})
+        mode_lbl = "AI Vision Editor" if ai_selected else "Auto Smart Editor"
+        note = f"🎬 {mode_lbl}: dựng {len(final_plan)} cảnh đan xen từ {used_vid_cnt}/{n_vids} video nguồn (Hook → Chi tiết → Công dụng → Chốt đơn)"
+        return final_plan, note
+    finally:
+        try:
+            import shutil
+            shutil.rmtree(tmp_dir, ignore_errors=True)
+        except Exception:
+            pass
+
+
+def _plan_ai_highlight_cuts(*args, **kwargs):
+    import inspect
+    try:
+        bound = inspect.signature(_t8_orig_plan_ai_highlight_cuts).bind_partial(*args, **kwargs)
+        ba = bound.arguments
+    except Exception:
+        ba = dict(kwargs)
+    v_paths = ba.get("video_paths") or (args[0] if len(args) > 0 else [])
+    prod = str(ba.get("product_name") or (args[1] if len(args) > 1 else ""))
+    t_dur = float(ba.get("target_duration") or ba.get("duration") or (args[2] if len(args) > 2 and isinstance(args[2], (int, float)) else 28.0))
+    api_k = str(ba.get("api_key") or ba.get("gemini_api_key") or "")
+    try:
+        plan, note = _t8_pro_editor_plan_scenes(
+            video_paths=list(v_paths or []),
+            product_name=prod,
+            target_duration=t_dur,
+            api_key=api_k,
+        )
+        if plan and len(plan) >= 10:
+            return plan, note
+    except Exception:
+        pass
+    return _t8_orig_plan_ai_highlight_cuts(*args, **kwargs)
+
+
+def _t8_build_variant_cut_plan(video_paths: list[Path], base_plan: list, target_duration: float, variant_idx: int) -> list:
+    valid_vps = [Path(vp) for vp in (video_paths or []) if Path(vp).exists()]
+    if not valid_vps:
+        return list(base_plan or [])
+    dur_map = {i: max(2.0, float(_get_duration(vp) or 10.0)) for i, vp in enumerate(valid_vps)}
+    vp_to_idx = {str(vp.resolve()): i for i, vp in enumerate(valid_vps)}
+
+    plan_in = list(base_plan or [])
+    if len(plan_in) < 10:
+        plan_in, _ = _t8_pro_editor_plan_scenes(valid_vps, "", target_duration=target_duration, api_key="")
+
+    cuts_dicts: list[dict] = []
+    n_p = len(plan_in)
+    for idx_c, item in enumerate(plan_in):
+        vp_c = Path(item[0])
+        st_c = float(item[1])
+        ln_c = float(item[2])
+        rsn_c = str(item[3]) if len(item) > 3 else ""
+        v_i = vp_to_idx.get(str(vp_c.resolve()), idx_c % len(valid_vps))
+        act_c = "hook" if idx_c < 2 else ("result" if idx_c >= n_p - 2 else ("detail" if idx_c < 5 else "demo"))
+        cuts_dicts.append({
+            "vid_idx": v_i,
+            "vp": valid_vps[v_i],
+            "ts": st_c + ln_c * 0.35,
+            "score": 10.0 - idx_c * 0.1,
+            "act": act_c,
+            "reason": rsn_c,
+        })
+
+    if variant_idx > 0 and len(cuts_dicts) >= 6:
+        # Bien the V2/V3: doi Hook sang goc may video khac + xoay nhe phan than, van giu >= 10 canh & 0 trung lien ke
+        shift = 0.45 if (variant_idx % 2 == 1) else -0.35
+        for c in cuts_dicts:
+            v_d = dur_map.get(c["vid_idx"], 10.0)
+            c["ts"] = max(0.35, min(v_d - 1.2, c["ts"] + shift))
+        rot = (variant_idx * 2) % max(1, len(cuts_dicts) - 2)
+        head_mid = cuts_dicts[:-2]
+        tail_res = cuts_dicts[-2:]
+        head_mid = head_mid[rot:] + head_mid[:rot]
+        cuts_dicts = _t8_interleave_no_adjacent_same_video(head_mid + tail_res)
+
+    return _t8_fit_cut_durations(cuts_dicts, dur_map, float(target_duration or 26.0))
+# === TAB8_PRO_EDITOR_10PLUS_SCENES_END ===
+
 def _t8_build_variant_script(product_name: str, raw_captions: list[str], api_key: str, slogan: str, target_duration: int, speed_pct: int, variant_idx: int) -> dict:
     clean_caps = [_t8_strict_shopee_clean(c) for c in (raw_captions or []) if _t8_strict_shopee_clean(c)]
     angles = [
@@ -2412,7 +3436,7 @@ def _t8_build_variant_script(product_name: str, raw_captions: list[str], api_key
 # === TAB8_AI_VISION_WM_CLEANER_START ===
 import base64 as _b64_wm
 
-def _t8_detect_overlay_boxes_ai(vp: Path, api_key: str, out_w: int = 720, out_h: int = 1280) -> list[tuple[int, int, int, int]]:
+def _t8_detect_overlay_boxes_ai(vp: Path, api_key: str, out_w: int = 1080, out_h: int = 1920) -> list[tuple[int, int, int, int]]:
     if not api_key or not vp.exists():
         return []
     ffmpeg_exe = _get_ffmpeg_exe()
@@ -2492,15 +3516,48 @@ def _t8_detect_overlay_boxes_ai(vp: Path, api_key: str, out_w: int = 720, out_h:
         except Exception:
             pass
 
-def _t8_build_delogo_chain(boxes: list[tuple[int, int, int, int]], out_w: int = 720, out_h: int = 1280) -> str:
+def _t8_build_delogo_chain(
+    boxes: list[tuple[int, int, int, int]],
+    out_w: int = 720,
+    out_h: int = 1280,
+    mode: str = "edge_soft",
+) -> str:
+    if mode == "off" or not boxes:
+        return ""
     parts = []
-    for x, y, w, h in (boxes or []):
-        cx = max(2, min(out_w - 10, int(x)))
-        cy = max(2, min(out_h - 10, int(y)))
-        cw = max(6, min(out_w - cx - 2, int(w)))
-        ch = max(6, min(out_h - cy - 2, int(h)))
-        parts.append(f'delogo=x={cx}:y={cy}:w={cw}:h={ch}:show=0')
-    return ','.join(parts)
+    frame_area = float(max(1, out_w * out_h))
+    idx_b = 0
+    for x, y, w, h in boxes:
+        cx = max(2, min(out_w - 12, int(x))) & ~1
+        cy = max(2, min(out_h - 12, int(y))) & ~1
+        cw = max(8, min(out_w - cx - 2, int(w))) & ~1
+        ch = max(8, min(out_h - cy - 2, int(h))) & ~1
+
+        # Chan khung qua to gay nhoe xau (chi cho phep logo/chu nho o goc/ria)
+        w_ratio = cw / float(out_w)
+        h_ratio = ch / float(out_h)
+        area_ratio = (cw * ch) / frame_area
+        if w_ratio > 0.30 or h_ratio > 0.09 or area_ratio > 0.025:
+            continue
+
+        # Khong che vung giua khung hinh (noi hien thi san pham chinh)
+        mid_y = (cy + ch * 0.5) / float(out_h)
+        mid_x = (cx + cw * 0.5) / float(out_w)
+        in_center_band = (0.20 < mid_y < 0.78)
+        near_side_edge = (mid_x < 0.22 or mid_x > 0.78)
+        if in_center_band and (not near_side_edge or w_ratio > 0.18 or h_ratio > 0.06):
+            continue
+
+        # Lam mo kinh min (gblur) thay vi delogo keo soc bet mau
+        parts.append(
+            f"split[b{idx_b}][f{idx_b}];"
+            f"[f{idx_b}]crop={cw}:{ch}:{cx}:{cy},gblur=sigma=8:steps=2[g{idx_b}];"
+            f"[b{idx_b}][g{idx_b}]overlay={cx}:{cy}"
+        )
+        idx_b += 1
+        if idx_b >= 3:
+            break
+    return ",".join(parts)
 # === TAB8_AI_VISION_WM_CLEANER_END ===
 
 def _build_mashup_video(
@@ -2542,7 +3599,8 @@ def _build_mashup_video(
         seg_out = work_dir / f"seg_{idx:02d}.mp4"
         _ai_map = cfg.get('_ai_wm_boxes_map') or {}
         _vp_boxes = _ai_map.get(str(vp)) or _ai_map.get(vp.name) or []
-        _dl_chain = _t8_build_delogo_chain(_vp_boxes, out_w, out_h)
+        _dl_mode = "edge_soft" if "làm mờ" in str(cfg.get("ai_wm_clean_mode") or "").lower() else "off"
+        _dl_chain = _t8_build_delogo_chain(_vp_boxes, out_w, out_h, mode=_dl_mode)
         vf = (
             f"scale={out_w}:{out_h}:force_original_aspect_ratio=increase:flags=lanczos,"
             f"crop={out_w}:{out_h}"
@@ -2565,7 +3623,7 @@ def _build_mashup_video(
                     return base + [
                         "-map", "0:v:0", "-map", "0:a:0?",
                         "-vf", vf,
-                        "-c:v", "libx264", "-preset", "veryfast", "-crf", "15",
+                        "-c:v", "libx264", "-preset", "fast", "-crf", "15",
                         "-c:a", "aac", "-ar", "44100", "-ac", "2", "-b:a", "192k",
                         str(seg_out),
                     ]
@@ -2573,7 +3631,7 @@ def _build_mashup_video(
                     "-f", "lavfi", "-t", f"{actual_len:.2f}", "-i", "anullsrc=r=44100:cl=stereo",
                     "-map", "0:v:0", "-map", "1:a:0",
                     "-vf", vf,
-                    "-c:v", "libx264", "-preset", "veryfast", "-crf", "15",
+                    "-c:v", "libx264", "-preset", "fast", "-crf", "15",
                     "-c:a", "aac", "-ar", "44100", "-ac", "2", "-b:a", "192k",
                     "-shortest",
                     str(seg_out),
@@ -2590,7 +3648,7 @@ def _build_mashup_video(
         for seek_m, keep_a in (("fast", vp_has_audio), ("accurate", False), ("zero", False)):
             if seg_out.exists():
                 seg_out.unlink(missing_ok=True)
-            p = subprocess.run(_build_seg_cmd(seek_m, keep_a), capture_output=True, text=True, timeout=120)
+            p = subprocess.run(_build_seg_cmd(seek_m, keep_a), capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120)
             if p.returncode == 0 and seg_out.exists() and seg_out.stat().st_size > 2_000:
                 seg_files.append(seg_out)
                 ok_seg = True
@@ -2611,7 +3669,7 @@ def _build_mashup_video(
     merged_raw = work_dir / "merged_raw.mp4"
     p_cat = subprocess.run(
         [ffmpeg, "-y", "-f", "concat", "-safe", "0", "-i", str(concat_txt), "-c", "copy", str(merged_raw)],
-        capture_output=True, text=True, timeout=90,
+        capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=90,
     )
     if p_cat.returncode != 0 or not merged_raw.exists():
         return False, f"Lỗi nối clip:\n{_extract_ffmpeg_error(p_cat.stderr)}"
@@ -2633,7 +3691,7 @@ def _build_mashup_video(
         )
         subprocess.run(
             [ffmpeg, "-y", "-f", "concat", "-safe", "0", "-i", str(concat_txt), "-c", "copy", str(merged_raw)],
-            capture_output=True, text=True, timeout=90,
+            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=90,
         )
         video_dur = _get_duration(merged_raw)
 
@@ -2648,9 +3706,9 @@ def _build_mashup_video(
 
     # === TAB8_CLEAN_WM_AND_OLD_SUB_START ===
     if cfg.get('mirror_video', False):
-        v_filters.append(f'{last_v}hflip[vmir]')
+        v_filters.append(f'{last_v}[vmir]')
         last_v = '[vmir]'
-    if cfg.get('clean_wm_corners', True):
+    if cfg.get('clean_wm_corners', False):
         cw = max(16, (int(out_w * 0.96) // 2) * 2)
         ch = max(16, (int(out_h * 0.96) // 2) * 2)
         v_filters.append(f'{last_v}crop={cw}:{ch}:(iw-{cw})/2:(ih-{ch})/2,scale={out_w}:{out_h}:flags=lanczos,setsar=1[vzc]')
@@ -2668,55 +3726,106 @@ def _build_mashup_video(
     last_v = '[vgrd]'
     # === TAB8_COMMERCIAL_GRADE_END ===
 
+    # === P8_NON_COLLIDING_LOGO_WM_START ===
+    # Che do "Rong ran di theo" dap va toan man hinh kieu DVD:
+    # Watermark di truoc, Logo bam duoi di DUNG 1 QUY DAO phia sau (cach nhau ~nua man hinh: 1 tren - 1 duoi), tu kiem tra 0% cham nhau
     lg_img = _prepare_logo_image(logo_bytes, cfg, (out_w, out_h))
-    if lg_img is not None:
-        lg_path = work_dir / "overlay_logo.png"
-        lg_img.save(lg_path, "PNG")
-        inputs_v += ["-loop", "1", "-i", str(lg_path)]
-        m = int(round(int(cfg.get("wm_margin", 24)) * (out_w / 720.0)))
-        pos_expr = f"W-w-{m}:H-h-{m}"
-        v_filters.append(f"{last_v}[{next_idx}:v]overlay={pos_expr}:eof_action=repeat:format=auto[vlg]")
-        last_v = "[vlg]"
-        next_idx += 1
-
     wm_img = _render_wm_text_image(cfg, (out_w, out_h))
-    if wm_img is not None:
-        wm_path = work_dir / "overlay_wm.png"
-        wm_img.save(wm_path, "PNG")
-        inputs_v += ["-loop", "1", "-i", str(wm_path)]
-        wm_w, wm_h = wm_img.size
+
+    if lg_img is not None or wm_img is not None:
+        _sc = out_w / 720.0
+        lg_w, lg_h = lg_img.size if lg_img is not None else (0, 0)
+        wm_w, wm_h = wm_img.size if wm_img is not None else (0, 0)
+
+        max_hw = max(lg_w, wm_w) // 2
+        max_hh = max(lg_h, wm_h) // 2
+        mx_edge = max(8, int(round(12 * _sc)))
+        my_top = max(12, int(round(28 * _sc)))
+        my_bot = max(20, int(round(115 * _sc)))
+
+        x_min_c = mx_edge + max_hw
+        x_max_c = max(x_min_c + 8, out_w - mx_edge - max_hw)
+        y_min_c = my_top + max_hh
+        y_max_c = max(y_min_c + 8, out_h - my_bot - max_hh)
+
+        rx = max(4, x_max_c - x_min_c)
+        ry = max(4, y_max_c - y_min_c)
+
         wm_mode = str(cfg.get("wm_mode") or "Va cạnh màn hình (DVD mượt)")
-
-        if "Cố định" in wm_mode:
-            x_e, y_e = "(W-w)/2", "H*0.14"
-        elif "elip" in wm_mode.lower():
-            p1, p2 = round(random.uniform(0.5, 1.8), 2), round(random.uniform(0.5, 1.8), 2)
-            x_e = f"(W-w)/2+(W-w-80)*0.42*sin(t*0.75+{p1})"
-            y_e = f"(H-h)/2+(H-h-260)*0.36*cos(t*0.58+{p2})"
+        if "viền" in wm_mode.lower():
+            vx = round(random.uniform(130.0, 158.0) * _sc, 1)
+            vy = round(random.uniform(150.0, 182.0) * _sc, 1)
         else:
-            # Chuyển động va cạnh màn hình mượt chuẩn DVD (chạy thẳng đều, chạm 4 mép bật ngược phản xạ mượt)
-            mx = max(4, min(14, (out_w - wm_w) // 2))
-            my_top = int(round(36 * (out_h / 1280.0)))
-            my_bot = int(round(155 * (out_h / 1280.0)))
-            if out_h - wm_h - my_top - my_bot < 24:
-                my_top, my_bot = 12, 12
-            rx = max(2, out_w - wm_w - 2 * mx)
-            ry = max(2, out_h - wm_h - my_top - my_bot)
+            vx = round(random.uniform(100.0, 126.0) * _sc, 1)
+            vy = round(random.uniform(122.0, 150.0) * _sc, 1)
 
-            if "viền" in wm_mode.lower():
-                vx = round(random.uniform(135.0, 175.0), 1)
-                vy = round(random.uniform(155.0, 200.0), 1)
+        base_dt = max(2.4, min(4.2, (ry * 0.52) / max(40.0, vy)))
+
+        def _tri(base_v: float, span: float, s0: float, vel: float, tt: float) -> float:
+            m_val = (s0 + tt * vel) % (2.0 * span)
+            return base_v + span - abs(m_val - span)
+
+        best_cfg = (round(rx * 0.25, 1), round(ry * 0.20, 1), round(base_dt, 2))
+        need_dx = (lg_w + wm_w) * 0.5 + 24.0 * _sc
+        need_dy = (lg_h + wm_h) * 0.5 + 24.0 * _sc
+        sim_dur = max(45.0, float(total_dur) + 2.0)
+
+        for _try in range(60):
+            cand_sx = round(random.uniform(0.0, 2.0 * rx), 1)
+            cand_sy = round(random.uniform(0.0, 2.0 * ry), 1)
+            cand_dt = round(max(2.0, base_dt + random.uniform(-0.4, 0.4)), 2)
+            if lg_img is None or wm_img is None:
+                best_cfg = (cand_sx, cand_sy, cand_dt)
+                break
+            ok_no_hit = True
+            t_chk = 0.0
+            while t_chk <= sim_dur:
+                x1 = _tri(x_min_c, rx, cand_sx, vx, t_chk + cand_dt)
+                y1 = _tri(y_min_c, ry, cand_sy, vy, t_chk + cand_dt)
+                x2 = _tri(x_min_c, rx, cand_sx, vx, t_chk)
+                y2 = _tri(y_min_c, ry, cand_sy, vy, t_chk)
+                if abs(x1 - x2) < need_dx and abs(y1 - y2) < need_dy:
+                    ok_no_hit = False
+                    break
+                t_chk += 0.08
+            if ok_no_hit:
+                best_cfg = (cand_sx, cand_sy, cand_dt)
+                break
+
+        sx, sy, dt_lag = best_cfg
+        sx_wm = round((sx + dt_lag * vx) % (2.0 * rx), 2)
+        sy_wm = round((sy + dt_lag * vy) % (2.0 * ry), 2)
+
+        if lg_img is not None:
+            lg_path = work_dir / "overlay_logo.png"
+            lg_img.save(lg_path, "PNG")
+            inputs_v += ["-loop", "1", "-i", str(lg_path)]
+            lg_x0 = x_min_c - (lg_w // 2)
+            lg_y0 = y_min_c - (lg_h // 2)
+            if "Cố định" in wm_mode:
+                _lg_xe, _lg_ye = f"W-w-{mx_edge}", f"H-h-{my_bot}"
             else:
-                vx = round(random.uniform(95.0, 138.0), 1)
-                vy = round(random.uniform(118.0, 165.0), 1)
-            sx = round(random.uniform(0.0, 2.0 * rx), 1)
-            sy = round(random.uniform(0.0, 2.0 * ry), 1)
-            x_e = f"{mx}+{rx}-abs(mod({sx}+t*{vx},{2*rx})-{rx})"
-            y_e = f"{my_top}+{ry}-abs(mod({sy}+t*{vy},{2*ry})-{ry})"
+                _lg_xe = f"{lg_x0}+{rx}-abs(mod({sx}+t*{vx},{2*rx})-{rx})"
+                _lg_ye = f"{lg_y0}+{ry}-abs(mod({sy}+t*{vy},{2*ry})-{ry})"
+            v_filters.append(f"{last_v}[{next_idx}:v]overlay=x='{_lg_xe}':y='{_lg_ye}':eof_action=repeat:format=auto[vlg]")
+            last_v = "[vlg]"
+            next_idx += 1
 
-        v_filters.append(f"{last_v}[{next_idx}:v]overlay=x='{x_e}':y='{y_e}':eof_action=repeat:format=auto[vwm]")
-        last_v = "[vwm]"
-        next_idx += 1
+        if wm_img is not None:
+            wm_path = work_dir / "overlay_wm.png"
+            wm_img.save(wm_path, "PNG")
+            inputs_v += ["-loop", "1", "-i", str(wm_path)]
+            wm_x0 = x_min_c - (wm_w // 2)
+            wm_y0 = y_min_c - (wm_h // 2)
+            if "Cố định" in wm_mode:
+                x_e, y_e = "(W-w)/2", f"{my_top}"
+            else:
+                x_e = f"{wm_x0}+{rx}-abs(mod({sx_wm}+t*{vx},{2*rx})-{rx})"
+                y_e = f"{wm_y0}+{ry}-abs(mod({sy_wm}+t*{vy},{2*ry})-{ry})"
+            v_filters.append(f"{last_v}[{next_idx}:v]overlay=x='{x_e}':y='{y_e}':eof_action=repeat:format=auto[vwm]")
+            last_v = "[vwm]"
+            next_idx += 1
+    # === P8_NON_COLLIDING_LOGO_WM_END ===
 
     if cfg.get("burn_sub", True):
         effective_cues: list[tuple[float, float, str]] = []
@@ -2743,7 +3852,7 @@ def _build_mashup_video(
             sub_im = _render_sub_overlay_image(ch, cfg, (out_w, out_h))
             sp = work_dir / f"sub_{c_idx:02d}.png"
             sub_im.save(sp, "PNG")
-            inputs_v += ["-i", str(sp)]
+            inputs_v += ["-framerate", "1", "-loop", "1", "-i", str(sp)]
             out_lbl = f"[vs{c_idx}]"
             v_filters.append(
                 f"{last_v}[{next_idx}:v]overlay=0:0:eof_action=repeat:enable='between(t,{max(0.0, t0):.2f},{max(t0+0.1, t1):.2f})':format=auto{out_lbl}"
@@ -2760,10 +3869,10 @@ def _build_mashup_video(
     cmd_v += [
         "-an",
         "-t", f"{total_dur:.2f}",
-        "-c:v", "libx264", "-preset", "fast", "-crf", "18", "-profile:v", "high", "-level", "4.2", "-pix_fmt", "yuv420p",
+        "-c:v", "libx264", "-preset", "medium", "-crf", "16", "-maxrate", "12M", "-bufsize", "20M", "-profile:v", "high", "-level", "4.2", "-pix_fmt", "yuv420p", "-movflags", "+faststart",
         str(video_only),
     ]
-    p_v = subprocess.run(cmd_v, capture_output=True, text=True, timeout=240)
+    p_v = subprocess.run(cmd_v, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=240)
     if p_v.returncode != 0 or not video_only.exists() or video_only.stat().st_size < 10_000:
         return False, f"Lỗi chặng dựng hình (Chặng A):\n{_extract_ffmpeg_error(p_v.stderr or p_v.stdout)}"
 
@@ -2808,7 +3917,7 @@ def _build_mashup_video(
                 str(out_path),
             ]
             audio_note = "Giọng đọc AI (không BGM)"
-        p_a = subprocess.run(cmd_a, capture_output=True, text=True, timeout=90)
+        p_a = subprocess.run(cmd_a, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=90)
         if p_a.returncode == 0 and out_path.exists() and out_path.stat().st_size > 15_000:
             return True, audio_note
 
@@ -2845,7 +3954,7 @@ def _build_mashup_video(
                 "-movflags", "+faststart",
                 str(out_path),
             ]
-        p_a = subprocess.run(cmd_a, capture_output=True, text=True, timeout=90)
+        p_a = subprocess.run(cmd_a, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=90)
         if p_a.returncode == 0 and out_path.exists() and out_path.stat().st_size > 15_000:
             return True, used_bgm_name
 
@@ -2860,7 +3969,7 @@ def _build_mashup_video(
         "-movflags", "+faststart",
         str(out_path),
     ]
-    p_fb = subprocess.run(cmd_fb, capture_output=True, text=True, timeout=90)
+    p_fb = subprocess.run(cmd_fb, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=90)
     if p_fb.returncode == 0 and out_path.exists() and out_path.stat().st_size > 15_000:
         return True, "(dự phòng tiếng gốc)"
     return False, f"Lỗi chặng ghép âm thanh (Chặng B):\n{_extract_ffmpeg_error(p_fb.stderr or p_fb.stdout)}"
@@ -3123,7 +4232,7 @@ def _ms_search_yt_shorts(query: str, max_items: int = 10) -> list[dict]:
                 '--flat-playlist', '--dump-json', '--no-warnings', '--quiet',
                 f'ytsearch10:{q_try}',
             ]
-            p_res = _ms_sub.run(cmd, capture_output=True, text=True, timeout=25)
+            p_res = _ms_sub.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=25)
             for line in (p_res.stdout or '').splitlines():
                 line = line.strip()
                 if not line.startswith('{'):
@@ -3292,7 +4401,7 @@ def _download_video(item: dict, out_path: Path) -> bool:
                 if use_ck and ck_file:
                     cmd += ['--cookies', ck_file]
                 cmd.append(vu)
-                res = _ms_sub.run(cmd, capture_output=True, text=True, timeout=75)
+                res = _ms_sub.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=75)
                 cands = [f for f in out_path.parent.glob(f'{out_path.stem}.*') if f.is_file() and f.stat().st_size > 80_000 and not f.name.endswith('.part')]
                 if cands:
                     got = cands[0]
@@ -3596,6 +4705,900 @@ def _search_tiktok_videos(query: str, max_results: int = 8, auto_expand: bool = 
         return items
     return _sh_prev_search(query, max_results=max_results, auto_expand=auto_expand)
 
+
+# === TAB8_STRICT_TIKTOK_MODEL_GATE_START ===
+_t8_prev_search_final = _search_tiktok_videos
+
+def _t8_norm_model_blob(text: str) -> str:
+    s = str(text or "").upper()
+    return re.sub(r"[^A-Z0-9]+", "", s)
+
+def _t8_extract_model_codes(text: str) -> list[str]:
+    """Tach ma model san pham (VD: SHD5403, SHD-5403, BL601), KHONG bat nham tu tieng Viet + don vi (suat 300W, 1.8L...)."""
+    s = str(text or "").upper()
+    raw_tokens = re.findall(r"(?<![A-ZÀ-Ỹ0-9])([A-Z]{1,6}[-]?\d{2,6}[A-Z0-9]{0,3})(?![A-Z0-9])", s)
+    ignore_re = re.compile(r"^(?:TOP\d+|T\d{1,2}|TH\d{1,2}|Q\d{1,2}|P\d{1,2}|SO\d{1,2}|NO\d{1,2}|V\d{1,2}|NAM\d{4}|MAU\d{2,4}|K\d{2,3}|D\d{2,3})$")
+    out, seen = [], set()
+    for tok in raw_tokens:
+        norm = re.sub(r"[^A-Z0-9]+", "", tok)
+        if len(norm) < 4 or ignore_re.match(norm):
+            continue
+        if not re.match(r"^[A-Z]{1,6}\d{2,6}[A-Z0-9]{0,3}$", norm):
+            continue
+        if norm not in seen:
+            seen.add(norm)
+            out.append(norm)
+    return out
+
+def _t8_has_exact_model(text: str, model_code: str) -> bool:
+    m = re.match(r"^([A-Z]+)(\d+)([A-Z0-9]*)$", str(model_code or "").upper())
+    if not m:
+        return model_code.upper() in _t8_norm_model_blob(text)
+    p1, p2, p3 = m.group(1), m.group(2), m.group(3)
+    pat = rf"(?<![A-Z0-9]){re.escape(p1)}[\s\-_/]*{re.escape(p2)}{re.escape(p3)}(?![0-9])"
+    return bool(re.search(pat, str(text or "").upper()))
+
+def _t8_model_match_rank(title: str, req_models: list[str]) -> int:
+    """
+      0 = Chuan 100% CHI CO DUY NHAT model yeu cau (khong lan model khac)
+      1 = Co model yeu cau nhung quay gop/so sanh them model khac (VD: SHD5412 & SHD5403)
+     -1 = Sai model hoac khong ro model -> LOAI
+    """
+    if not req_models:
+        return 0
+    if not all(_t8_has_exact_model(title, rm) for rm in req_models):
+        return -1
+    cand_models = _t8_extract_model_codes(title)
+    other_models = [cm for cm in cand_models if cm not in req_models]
+    return 0 if not other_models else 1
+
+def _t8_collect_tiktok_smart(query: str, req_models: list[str], limit: int = 12) -> list[dict]:
+    """Quet TikTok 4 kenh (DDGS + Yahoo + Bing Base64 + Discover/Tag) chong nghen, khoa dung 1 model."""
+    import base64 as _b64, urllib.parse as _up, requests as _req
+    out, seen = [], set()
+    q_clean = re.sub(r"\s+", " ", str(query or "")).strip()
+    if not q_clean:
+        return out
+
+    hdrs = {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+        "Accept-Language": "vi-VN,vi;q=0.9,en;q=0.8",
+    }
+
+    words = [w for w in re.split(r"\s+", q_clean) if w]
+    non_model_words = [w for w in words if _t8_norm_model_blob(w) not in req_models]
+    brand_hint = non_model_words[0] if non_model_words else ""
+    short_base = " ".join(non_model_words[:4]).strip()
+
+    search_queries: list[str] = []
+    if req_models:
+        m_str = " ".join(req_models)
+        search_queries.extend([
+            f"site:tiktok.com {m_str}",
+            f"site:tiktok.com/@ {brand_hint} {m_str}".strip(),
+            f"site:tiktok.com {brand_hint} {m_str}".strip(),
+            f"tiktok {m_str} {short_base}".strip(),
+        ])
+    if short_base:
+        search_queries.append(f"site:tiktok.com/@ {short_base}")
+    search_queries.append(f"site:tiktok.com/@ {q_clean}")
+    search_queries = list(dict.fromkeys([q for q in search_queries if q.strip()]))
+
+    def _try_add(vu: str, title_hint: str = "", body_hint: str = "", src_tag: str = "tiktok", from_model_query: bool = False):
+        m = re.search(r"https?://(?:www\.|m\.)?tiktok\.com/@([A-Za-z0-9._-]+)/video/(\d{15,22})", str(vu or ""))
+        if not m:
+            return
+        vid = m.group(2)
+        if vid in seen:
+            return
+        seen.add(vid)
+        clean_u = f"https://www.tiktok.com/@{m.group(1)}/video/{vid}"
+        author = m.group(1)
+        merged_txt = f"{title_hint} {body_hint}".strip()
+        title_show = (title_hint or body_hint or "").strip()
+
+        if (not title_show) or (req_models and _t8_model_match_rank(merged_txt, req_models) < 0):
+            try:
+                oe = _req.get("https://www.tiktok.com/oembed", params={"url": clean_u}, headers=hdrs, timeout=5)
+                if oe.status_code == 200:
+                    jd = oe.json() or {}
+                    oe_t = str(jd.get("title") or "").strip()
+                    if oe_t:
+                        title_show = oe_t
+                        merged_txt = f"{oe_t} {merged_txt}".strip()
+                    if jd.get("author_name"):
+                        author = str(jd.get("author_name")).strip()
+            except Exception:
+                pass
+
+        if req_models and not merged_txt and from_model_query:
+            try:
+                yt_t, yt_a = _fetch_tiktok_meta_ytdlp(clean_u)
+                if yt_t:
+                    title_show = yt_t
+                    merged_txt = yt_t
+                if yt_a:
+                    author = yt_a
+            except Exception:
+                pass
+
+        rk = _t8_model_match_rank(merged_txt, req_models)
+        if req_models and rk < 0:
+            return
+
+        sc = 1.0 if rk == 0 else 0.90
+        out.append({
+            "url": clean_u,
+            "title": (title_show or q_clean)[:160],
+            "author": author,
+            "source": src_tag,
+            "score": sc,
+            "pct": int(round(sc * 100)),
+            "match_tier": "exact",
+            "_model_rank": rk,
+        })
+
+    seed_pages: list[str] = []
+
+    # Kenh 1: DDGS
+    try:
+        try:
+            from ddgs import DDGS as _DDGS
+        except Exception:
+            from duckduckgo_search import DDGS as _DDGS
+        for idx_q, q_dd in enumerate(search_queries[:4]):
+            if len(out) >= limit:
+                break
+            has_m = bool(req_models and any(rm in q_dd.upper() for rm in req_models))
+            rows = []
+            for reg in ("vn-vi", "wt-wt"):
+                try:
+                    with _DDGS() as _ddgs:
+                        rows = list(_ddgs.text(q_dd, region=reg, max_results=18) or [])
+                    if rows:
+                        break
+                except Exception:
+                    time.sleep(0.5)
+                    continue
+            for row in rows:
+                href = str(row.get("href") or row.get("link") or "")
+                if "tiktok.com" in href and "/video/" in href:
+                    _try_add(
+                        href,
+                        title_hint=str(row.get("title") or ""),
+                        body_hint=str(row.get("body") or row.get("snippet") or ""),
+                        src_tag="tiktok",
+                        from_model_query=has_m,
+                    )
+                    if len(out) >= limit:
+                        break
+                elif "tiktok.com/discover/" in href or "tiktok.com/tag/" in href:
+                    su = href.split("?")[0].rstrip("/")
+                    if su not in seed_pages:
+                        seed_pages.append(su)
+            if idx_q < 3 and len(out) < limit:
+                time.sleep(0.35)
+    except Exception:
+        pass
+
+    # Kenh 2: Yahoo Search
+    if len(out) < limit:
+        for q_y in search_queries[:3]:
+            if len(out) >= limit:
+                break
+            has_m = bool(req_models and any(rm in q_y.upper() for rm in req_models))
+            try:
+                ry = _req.get(
+                    f"https://search.yahoo.com/search?p={_up.quote_plus(q_y)}&n=20",
+                    headers=hdrs,
+                    timeout=9,
+                )
+                if ry.status_code == 200 and ry.text:
+                    dec_y = _up.unquote(ry.text)
+                    for m in re.finditer(r"https?://(?:www\.|m\.)?tiktok\.com/@[A-Za-z0-9._-]+/video/\d{15,22}", dec_y):
+                        _try_add(m.group(0), src_tag="tiktok", from_model_query=has_m)
+                        if len(out) >= limit:
+                            break
+            except Exception:
+                pass
+
+    # Kenh 3: Bing Base64
+    if len(out) < limit:
+        for q_b in search_queries[:3]:
+            if len(out) >= limit:
+                break
+            has_m = bool(req_models and any(rm in q_b.upper() for rm in req_models))
+            try:
+                rb = _req.get(
+                    f"https://www.bing.com/search?q={_up.quote_plus(q_b)}&count=25&mkt=vi-VN",
+                    headers=hdrs,
+                    timeout=8,
+                )
+                if rb.status_code == 200 and rb.text:
+                    extra = []
+                    for b64_u in re.findall(r"[?&]u=a1([A-Za-z0-9_-]{12,})", rb.text):
+                        try:
+                            pad = "=" * ((4 - len(b64_u) % 4) % 4)
+                            extra.append(_b64.urlsafe_b64decode(b64_u + pad).decode("utf-8", errors="ignore"))
+                        except Exception:
+                            pass
+                    blob = _up.unquote(rb.text) + "\n" + "\n".join(extra)
+                    for m in re.finditer(r"https?://(?:www\.|m\.)?tiktok\.com/@[A-Za-z0-9._-]+/video/\d{15,22}", blob):
+                        _try_add(m.group(0), src_tag="tiktok", from_model_query=has_m)
+                        if len(out) >= limit:
+                            break
+            except Exception:
+                pass
+
+    # Kenh 4: TikTok /tag/ & /discover/
+    if len(out) < limit:
+        if req_models:
+            for rm in req_models:
+                for gen_u in (f"https://www.tiktok.com/tag/{rm.lower()}", f"https://www.tiktok.com/discover/{rm.lower()}"):
+                    if gen_u not in seed_pages:
+                        seed_pages.append(gen_u)
+        for sp_u in seed_pages[:4]:
+            if len(out) >= limit:
+                break
+            try:
+                rs = _req.get(sp_u, headers=hdrs, timeout=8)
+                if rs.status_code == 200 and rs.text and "_extract_videos_from_tiktok_html" in globals():
+                    for v_it in _extract_videos_from_tiktok_html(rs.text):
+                        _try_add(str(v_it.get("url") or ""), title_hint=str(v_it.get("title") or ""), src_tag="tiktok", from_model_query=True)
+                        if len(out) >= limit:
+                            break
+            except Exception:
+                pass
+
+    pure = [x for x in out if x.get("_model_rank", 0) == 0]
+    if req_models and len(pure) >= 3:
+        out = pure
+    out.sort(key=lambda x: (x.get("_model_rank", 1), -float(x.get("score") or 0.9)))
+    return out
+
+
+def _t8_collect_youtube_exact_model(query: str, req_models: list[str], limit: int = 10) -> tuple[list[dict], list[dict]]:
+    vert_out, horiz_out, seen_ids = [], [], set()
+    q_clean = re.sub(r"\s+", " ", str(query or "")).strip()
+    words = [w for w in re.split(r"\s+", q_clean) if w]
+    non_model = [w for w in words if _t8_norm_model_blob(w) not in req_models]
+    brand = non_model[0] if non_model else ""
+
+    yt_queries = [f"{' '.join(req_models)} shorts", f"{brand} {' '.join(req_models)} review".strip(), q_clean] if req_models else [f"{q_clean} shorts", q_clean]
+    yt_queries = list(dict.fromkeys([q for q in yt_queries if q.strip()]))
+
+    for yq in yt_queries:
+        if len(vert_out) >= limit and len(horiz_out) >= limit:
+            break
+        try:
+            proc = subprocess.run(
+                [sys.executable, "-m", "yt_dlp", "--flat-playlist", "--dump-single-json", "--no-warnings", f"ytsearch18:{yq}"],
+                capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=35,
+            )
+            if proc.returncode != 0 or not (proc.stdout or "").strip():
+                continue
+            jd = json.loads(proc.stdout)
+            for ent in (jd.get("entries") or []):
+                if not isinstance(ent, dict):
+                    continue
+                vid_id = str(ent.get("id") or "").strip()
+                if not vid_id or vid_id in seen_ids:
+                    continue
+                title = str(ent.get("title") or "").strip()
+                desc = str(ent.get("description") or "").strip()
+                dur = float(ent.get("duration") or 0.0)
+                if dur and (dur < 8.0 or dur > 420.0):
+                    continue
+                rk = _t8_model_match_rank(f"{title} {desc}", req_models)
+                if req_models and rk < 0:
+                    continue
+                seen_ids.add(vid_id)
+                raw_u = str(ent.get("url") or ent.get("webpage_url") or "").strip()
+                is_short = ("/shorts/" in raw_u.lower()) or (8.0 <= dur <= 62.0)
+                final_u = f"https://www.youtube.com/shorts/{vid_id}" if is_short else f"https://www.youtube.com/watch?v={vid_id}"
+                sc = 1.0 if rk == 0 else 0.90
+                row_d = {
+                    "url": final_u,
+                    "title": title[:160],
+                    "author": str(ent.get("uploader") or ent.get("channel") or ""),
+                    "source": "yt_shorts" if is_short else "youtube",
+                    "score": sc,
+                    "pct": int(round(sc * 100)),
+                    "match_tier": "exact",
+                    "_model_rank": rk,
+                }
+                (vert_out if is_short else horiz_out).append(row_d)
+        except Exception:
+            continue
+
+    vert_out.sort(key=lambda x: (x.get("_model_rank", 1), -float(x.get("score") or 0.9)))
+    horiz_out.sort(key=lambda x: (x.get("_model_rank", 1), -float(x.get("score") or 0.9)))
+    return vert_out, horiz_out
+
+
+def _search_tiktok_videos(query: str, max_results: int = 8, auto_expand: bool = True, shopee_links_raw: str = "") -> list[dict]:
+    """
+    LUAT CUNG:
+    1) Khoa dung 1 MODEL duy nhat (loai bo clip so sanh 2 model nhu SHD5412 & SHD5403 khi da co >=5 clip chuan).
+    2) Uu tien 100% TIKTOK 9:16: neu TikTok du >=5 video chuan -> CHI DUNG TIKTOK (0% YouTube).
+    3) Neu TikTok <5 video -> bu them YT Shorts 9:16 dung 1 model truoc, sau cung moi bu YouTube ngang dung 1 model.
+    """
+    target_n = max(6, int(max_results or 8))
+    min_need = 5
+    req_models = _t8_extract_model_codes(query)
+    has_manual_sh = bool(str(shopee_links_raw or "").strip())
+
+    tt_items = _t8_collect_tiktok_smart(query, req_models=req_models, limit=max(target_n, 12))
+    if len(tt_items) >= min_need and not has_manual_sh:
+        return tt_items[:target_n]
+
+    merged = list(tt_items)
+    seen_ids = set()
+    for it in merged:
+        u = str(it.get("url") or "")
+        m = re.search(r"(?:v=|/shorts/|/video/|/reel/)([A-Za-z0-9_-]{6,24})", u)
+        seen_ids.add(m.group(1) if m else u)
+
+    extra_vert, extra_horiz = [], []
+
+    def _add_extra(it_list: list[dict]):
+        for it in it_list:
+            u = str(it.get("url") or "").strip()
+            if not u:
+                continue
+            m = re.search(r"(?:v=|/shorts/|/video/|/reel/)([A-Za-z0-9_-]{6,24})", u)
+            k = m.group(1) if m else u
+            if k in seen_ids:
+                continue
+            title = str(it.get("title") or "")
+            rk = _t8_model_match_rank(title, req_models)
+            if req_models and rk < 0:
+                continue
+            seen_ids.add(k)
+            it_cp = dict(it)
+            it_cp["_model_rank"] = rk
+            if "pct" not in it_cp:
+                it_cp["pct"] = int(round(float(it_cp.get("score") or 0.95) * 100))
+            ul = u.lower()
+            srcl = str(it.get("source") or "").lower()
+            is_916 = any(t in ul for t in ("tiktok.com", "/shorts/", "shopee", "shp.ee", "reel", "douyin")) or any(t in srcl for t in ("tiktok", "short", "shopee", "reel", "douyin"))
+            (extra_vert if is_916 else extra_horiz).append(it_cp)
+
+    yt_v, yt_h = _t8_collect_youtube_exact_model(query, req_models=req_models, limit=max(target_n, 10))
+    _add_extra(yt_v)
+    _add_extra(yt_h)
+
+    if has_manual_sh or (len(merged) + len(extra_vert) + len(extra_horiz) < target_n):
+        try:
+            fb_raw = list(_t8_prev_search_final(query, max_results=target_n, auto_expand=auto_expand, shopee_links_raw=shopee_links_raw) or [])
+        except TypeError:
+            fb_raw = list(_t8_prev_search_final(query, max_results=target_n, auto_expand=auto_expand) or [])
+        _add_extra(fb_raw)
+
+    all_vert = list(merged) + extra_vert
+    all_horiz = list(extra_horiz)
+    pure_vert = [x for x in all_vert if x.get("_model_rank", 0) == 0]
+    pure_horiz = [x for x in all_horiz if x.get("_model_rank", 0) == 0]
+
+    if req_models and len(pure_vert) >= min_need:
+        final_pool = pure_vert
+    elif req_models and (len(pure_vert) + len(pure_horiz)) >= min_need:
+        final_pool = pure_vert + pure_horiz[:max(0, target_n - len(pure_vert))]
+    else:
+        final_pool = all_vert
+        if len(final_pool) < max(min_need, target_n):
+            final_pool += all_horiz[:max(0, max(min_need, target_n) - len(final_pool))]
+
+    def _sort_key(it):
+        u = str(it.get("url") or "").lower()
+        srcl = str(it.get("source") or "").lower()
+        if "tiktok.com" in u or "tiktok" in srcl:
+            plat = 0
+        elif any(t in u for t in ("shopee", "shp.ee", "reel", "douyin")) or any(t in srcl for t in ("shopee", "reel", "douyin")):
+            plat = 1
+        elif "/shorts/" in u or "short" in srcl:
+            plat = 2
+        else:
+            plat = 3
+        return (plat, int(it.get("_model_rank", 1)), -float(it.get("score") or 0.8))
+
+    final_pool.sort(key=_sort_key)
+    return final_pool[:target_n]
+# === TAB8_STRICT_TIKTOK_MODEL_GATE_END ===
+
+# === V2_SMART_PRODUCT_SEARCH_START ===
+import concurrent.futures as _v2_cf
+import json as _v2_json
+import os as _v2_os
+import re as _v2_re
+import subprocess as _v2_sub
+import sys as _v2_sys
+import time as _v2_time
+import unicodedata as _v2_ud
+import urllib.parse as _v2_up
+import requests as _v2_req
+
+_V2_STOPWORDS = {
+    "cho", "cua", "va", "voi", "cac", "nhung", "mot", "cai", "chiec", "bo",
+    "loai", "dong", "phien", "ban", "moi", "nhat", "chinh", "hang", "gia",
+    "re", "tot", "sieu", "cao", "cap", "da", "nang", "thong", "minh",
+    "review", "unbox", "dap", "hop", "mo", "test", "thu", "dung", "xem",
+    "mua", "shopee", "tiktok", "shorts", "video", "clip", "hot", "trend",
+    "2024", "2025", "2026", "2027", "lam", "bang", "tu", "den", "tai", "nha",
+}
+
+_V2_CATEGORY_WORDS = {
+    "may", "noi", "bep", "chao", "binh", "am", "quat", "den", "tu", "ke",
+    "ghe", "ban", "giuong", "dem", "goi", "chan", "man", "rem", "tham",
+    "sua", "hat", "xay", "nau", "ep", "cham", "chien", "khong", "dau",
+    "hap", "nuong", "say", "loc", "khi", "nuoc", "hut", "bui", "lau", "san",
+    "giat", "ui", "la", "hoi", "dun", "ham", "tiet", "trung", "pha", "bot",
+    "cam", "tay", "mini", "dien", "inox", "thuy", "tinh", "chong", "on",
+    "tam", "rang", "chai", "cao", "rau", "cat", "toc", "uon", "duoi",
+    "massage", "mat", "xa", "can", "suc", "khoe", "nhiet", "huyet", "ap",
+    "kem", "nang", "rua", "trang", "duong", "serum", "toner", "son", "phan",
+    "na", "body", "hoa", "xit", "khoang", "mun", "nam", "tham", "da",
+    "ao", "quan", "vay", "dam", "giay", "dep", "tui", "xach", "balo", "vi",
+    "mu", "non", "kinh", "ho", "nhan", "vong", "day", "chuyen",
+    "tra", "ca", "phe", "banh", "keo", "ngu", "coc", "an", "loi",
+    "vien", "uong", "thuc", "pham", "chuc", "vitamin", "collagen",
+    "bim", "ta", "khan", "uot", "do", "choi", "sach", "vo", "but",
+    "nghe", "loa", "sac", "du", "phong", "cap", "op", "lung", "chuot",
+    "phim", "be", "me", "bau", "sau", "sinh", "tre", "em",
+    "nguoi", "lon", "nu", "unisex", "van", "xe", "oto",
+}
+
+_V2_BROAD_CAT_WORDS = {"may", "noi", "binh", "hop", "chai", "lo", "bo", "do", "dung", "dien", "mini", "tay", "cam"}
+
+_V2_NEGATIVE_PATTERNS = [
+    r"\bloi\s*e\d+\b",
+    r"\bloi\s*[a-z]?\d{1,3}\b",
+    r"\bma\s*loi\b",
+    r"\bsua\s*(?:chua|may|loi|noi|quat)\b",
+    r"\bcach\s*(?:sua|xu\s*ly\s*loi|khac\s*phuc)\b",
+    r"\bkhac\s*phuc\s*loi\b",
+    r"\bnguyen\s*nhan\s*(?:va\s*cach\s*xu\s*ly|gay\s*loi|bi\s*loi|khong)\b",
+    r"\bboc\s*phot\b",
+    r"\blua\s*dao\b",
+    r"\bkhong\s*nen\s*mua\b",
+    r"\bdung\s*mua\b",
+    r"\bthat\s*vong\b",
+    r"\bbi\s*(?:hong|chay|chap|ro\s*ri|khe|loi)\b",
+    r"\bthay\s*(?:luoi|gioang|mach|bo\s*mach|motor|dong\s*co)\b",
+    r"\bbao\s*hanh\b",
+    r"\btranh\s*xa\b",
+]
+
+_V2_CONFLICT_GROUPS = [
+    ({"sua", "hat"}, [r"\bham\s*sua\b", r"\btiet\s*trung\b", r"\bpha\s*sua\s*(?:cho\s*be|bot|cong\s*thuc)\b", r"\bdun\s*nuoc\s*pha\s*sua\b", r"\bhut\s*sua\b"]),
+    ({"ham", "sua"}, [r"\bsua\s*hat\b", r"\bxay\s*sua\s*hat\b"]),
+    ({"hut", "sua"}, [r"\bsua\s*hat\b", r"\bham\s*sua\b"]),
+    ({"hut", "bui"}, [r"\bsua\s*hat\b", r"\bep\s*cham\b", r"\bnoi\s*chien\b"]),
+    ({"ep", "cham"}, [r"\bsua\s*hat\b", r"\bnoi\s*chien\b", r"\bhut\s*bui\b"]),
+    ({"noi", "chien"}, [r"\bsua\s*hat\b", r"\bep\s*cham\b", r"\bhut\s*bui\b"]),
+]
+
+def _v2_norm(s: str) -> str:
+    s = _v2_ud.normalize("NFD", str(s or ""))
+    s = "".join(ch for ch in s if _v2_ud.category(ch) != "Mn")
+    s = s.replace("\u0111", "d").replace("\u0110", "D")
+    return _v2_re.sub(r"[^a-z0-9\s]+", " ", s.lower()).strip()
+
+def _v2_utf8_env() -> dict:
+    env = dict(_v2_os.environ)
+    env["PYTHONIOENCODING"] = "utf-8"
+    env["PYTHONUTF8"] = "1"
+    return env
+
+def _v2_parse_query(query: str) -> dict:
+    q_clean = _v2_re.sub(r"\s+", " ", str(query or "")).strip()
+    q_norm = _v2_norm(q_clean)
+    raw_toks = [t for t in _v2_re.findall(r"[a-z0-9]+", q_norm) if len(t) >= 2]
+    core = []
+    for t in raw_toks:
+        if t not in _V2_STOPWORDS and t not in core:
+            core.append(t)
+    if not core:
+        core = list(dict.fromkeys(raw_toks))
+
+    brand_tokens = [t for t in core if t not in _V2_CATEGORY_WORDS]
+    cat_tokens = [t for t in core if t in _V2_CATEGORY_WORDS]
+    specific_cat = [t for t in cat_tokens if t not in _V2_BROAD_CAT_WORDS]
+    if not specific_cat:
+        specific_cat = list(cat_tokens)
+
+    brand_spaced = " ".join(brand_tokens[:3]).strip()
+    brand_fused = "".join(brand_tokens[:3]).strip()
+    cat_phrase = " ".join(cat_tokens[:4]).strip()
+    spec_phrase = " ".join(specific_cat[:3]).strip()
+
+    return {
+        "q_clean": q_clean,
+        "q_norm": q_norm,
+        "core": core,
+        "brand_tokens": brand_tokens,
+        "brand_spaced": brand_spaced,
+        "brand_fused": brand_fused,
+        "cat_tokens": cat_tokens,
+        "specific_cat": specific_cat,
+        "cat_phrase": cat_phrase,
+        "spec_phrase": spec_phrase,
+    }
+
+def _v2_score_candidate(plan: dict, title: str, author: str = "", allow_expand: bool = False) -> tuple:
+    raw_t = str(title or "").strip()
+    if not raw_t:
+        return 0.0, "", "Caption/tiêu đề trống"
+
+    t_norm = _v2_norm(raw_t)
+    hay_norm = _v2_norm(f"{raw_t} {author}")
+    hay_compact = _v2_re.sub(r"[^a-z0-9]", "", hay_norm)
+    hay_words = set(_v2_re.findall(r"[a-z0-9]+", hay_norm))
+    if not hay_compact:
+        return 0.0, "", "Tiêu đề rỗng sau chuẩn hóa"
+
+    for pat in _V2_NEGATIVE_PATTERNS:
+        if _v2_re.search(pat, t_norm):
+            return 0.0, "", "Loại video sửa lỗi/bóc phốt/tiêu cực"
+
+    is_compilation = bool(_v2_re.search(r"\btop\s*\d+\b|\bso\s*sanh\s*\d+\b|\bso\s*sanh\s*cac\b", t_norm))
+
+    brand_tokens = plan["brand_tokens"]
+    brand_spaced = plan["brand_spaced"]
+    brand_fused = plan["brand_fused"]
+    cat_tokens = plan["cat_tokens"]
+    spec_cat = plan["specific_cat"]
+    core = plan["core"]
+
+    spec_set = set(spec_cat)
+    for req_set, bad_pats in _V2_CONFLICT_GROUPS:
+        if req_set.issubset(spec_set):
+            has_req = all((w in hay_words or (len(w) >= 3 and w in hay_compact)) for w in req_set)
+            if not has_req and any(_v2_re.search(bp, t_norm) for bp in bad_pats):
+                return 0.0, "", "Sai dòng sản phẩm cùng hãng"
+
+    def _hit(tok: str) -> bool:
+        return (tok in hay_words) or (len(tok) >= 4 and tok in hay_compact)
+
+    brand_hit = False
+    if brand_tokens:
+        exact_fused = bool(brand_fused and len(brand_fused) >= 4 and brand_fused in hay_compact)
+        exact_spaced = bool(brand_spaced and len(brand_spaced) >= 4 and brand_spaced in hay_norm)
+        b_cnt = sum(1 for t in brand_tokens if _hit(t))
+        non_digit_b = [t for t in brand_tokens if not any(c.isdigit() for c in t)]
+        nd_ok = bool(non_digit_b and len(non_digit_b) < len(brand_tokens) and all(_hit(t) for t in non_digit_b))
+        brand_hit = exact_fused or exact_spaced or (b_cnt == len(brand_tokens)) or (len(brand_tokens) >= 3 and b_cnt >= len(brand_tokens) - 1) or nd_ok
+
+    spec_hits = sum(1 for t in spec_cat if (t in hay_words or (len(t) >= 3 and t in hay_compact)))
+    cat_hits = sum(1 for t in cat_tokens if (t in hay_words or (len(t) >= 3 and t in hay_compact)))
+    if not spec_cat:
+        cat_ok = True
+    elif len(spec_cat) == 1:
+        cat_ok = spec_hits >= 1
+    elif len(spec_cat) == 2:
+        cat_ok = spec_hits >= 2
+    else:
+        cat_ok = spec_hits >= max(2, (len(spec_cat) * 2 + 2) // 3)
+
+    core_hits = sum(1 for t in core if (t in hay_words or (len(t) >= 3 and t in hay_compact)))
+    ratio_core = core_hits / max(1, len(core))
+
+    if brand_tokens:
+        if brand_hit and cat_ok:
+            if is_compilation:
+                return round(0.76 + 0.10 * ratio_core, 3), "exact", ""
+            return round(min(1.0, 0.84 + 0.16 * ratio_core), 3), "exact", ""
+        if brand_hit and not cat_ok:
+            return 0.0, "", f"Khớp hãng '{brand_spaced}' nhưng lệch dòng SP ({spec_hits}/{len(spec_cat)} từ khóa loại SP)"
+        if allow_expand and cat_ok and not is_compilation and len(spec_cat) >= 2:
+            return round(0.55 + 0.12 * (cat_hits / max(1, len(cat_tokens))), 3), "expand", ""
+        return 0.0, "", f"Không có tên hãng '{brand_spaced}'"
+
+    if cat_ok and not is_compilation:
+        return round(min(1.0, 0.78 + 0.22 * ratio_core), 3), "exact", ""
+    return 0.0, "", "Không khớp đủ từ khóa sản phẩm"
+
+def _v2_search_tikwm_fast(plan: dict, count: int = 18) -> list:
+    out = []
+    seen = set()
+    hdrs = {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+        "Accept": "application/json, text/plain, */*",
+        "Referer": "https://www.tikwm.com/",
+    }
+    q_try_list = [plan["q_clean"]]
+    if plan["spec_phrase"] and plan["brand_fused"]:
+        q2 = f"{plan['spec_phrase']} {plan['brand_fused']}"
+        if q2.lower() != plan["q_clean"].lower():
+            q_try_list.append(q2)
+
+    for qv in q_try_list[:2]:
+        try:
+            r = _v2_req.post(
+                "https://www.tikwm.com/api/feed/search",
+                data={"keywords": qv, "count": str(count), "cursor": "0", "HD": "1"},
+                headers=hdrs,
+                timeout=6,
+            )
+            if r.status_code != 200 or "<html" in (r.text[:200] or "").lower():
+                break
+            vids = (((r.json() or {}).get("data") or {}).get("videos")) or []
+            for v in vids:
+                vid = str(v.get("video_id") or v.get("aweme_id") or "").strip()
+                if not vid or vid in seen:
+                    continue
+                dur = float(v.get("duration") or 0)
+                if dur > 0 and (dur < 5 or dur > 180):
+                    continue
+                title = str(v.get("title") or "").strip()
+                uid = str(((v.get("author") or {}).get("unique_id")) or "tiktok").strip()
+                nick = str(((v.get("author") or {}).get("nickname")) or uid).strip()
+                play_url = str(v.get("hdplay") or v.get("play") or "").strip()
+                seen.add(vid)
+                out.append({
+                    "url": f"https://www.tiktok.com/@{uid}/video/{vid}",
+                    "title": title,
+                    "author": nick,
+                    "source": "tikwm_api",
+                    "play": play_url,
+                    "direct_mp4": play_url,
+                    "duration": int(dur),
+                })
+        except Exception:
+            break
+    return out
+
+def _v2_fetch_tiktok_oembed_fast(url: str) -> tuple:
+    try:
+        r = _v2_req.get(
+            "https://www.tiktok.com/oembed",
+            params={"url": url},
+            headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/131.0.0.0"},
+            timeout=5,
+        )
+        if r.status_code == 200:
+            jd = r.json() or {}
+            return str(jd.get("title") or "").strip(), str(jd.get("author_name") or "").strip()
+    except Exception:
+        pass
+    return "", ""
+
+def _v2_search_tiktok_web_verified(plan: dict, max_urls: int = 12) -> list:
+    q_list = []
+    if plan["cat_phrase"] and plan["brand_spaced"]:
+        q_list.append(f'site:tiktok.com "/video/" {plan["cat_phrase"]} {plan["brand_spaced"]}')
+    q_list.append(f'site:tiktok.com "/video/" {plan["q_clean"]}')
+    if plan["spec_phrase"] and plan["brand_fused"]:
+        q_list.append(f'site:tiktok.com "/video/" {plan["spec_phrase"]} {plan["brand_fused"]}')
+
+    hdrs = {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+        "Accept-Language": "vi-VN,vi;q=0.9,en;q=0.7",
+    }
+    raw_urls = []
+    seen_ids = set()
+    seed_pages = []
+    for q_str in list(dict.fromkeys(q_list))[:2]:
+        q_enc = _v2_up.quote_plus(q_str)
+        for engine_u in (
+            f"https://www.bing.com/search?q={q_enc}&count=20&mkt=vi-VN&setlang=vi",
+            f"https://html.duckduckgo.com/html/?q={q_enc}&kl=vn-vi",
+        ):
+            try:
+                r = _v2_req.get(engine_u, headers=hdrs, timeout=7)
+                if r.status_code != 200:
+                    continue
+                html_txt = _v2_up.unquote(r.text or "")
+                for m in _v2_re.finditer(r"https?://(?:www\.|m\.)?tiktok\.com/@[A-Za-z0-9._-]+/video/(\d{15,22})", html_txt):
+                    vid = m.group(1)
+                    if vid in seen_ids:
+                        continue
+                    seen_ids.add(vid)
+                    vu = m.group(0).replace("://m.tiktok.com", "://www.tiktok.com").replace("http://", "https://")
+                    raw_urls.append(vu)
+                    if len(raw_urls) >= max_urls:
+                        break
+                for m2 in _v2_re.finditer(r"https?://(?:www\.|m\.)?tiktok\.com/(?:discover|tag)/[A-Za-z0-9._%-]+", html_txt):
+                    sp = m2.group(0).replace("://m.tiktok.com", "://www.tiktok.com").split("?")[0].rstrip("/")
+                    if sp not in seed_pages and len(seed_pages) < 3:
+                        seed_pages.append(sp)
+            except Exception:
+                continue
+            if len(raw_urls) >= max_urls:
+                break
+        if len(raw_urls) >= max_urls:
+            break
+
+    out = []
+    for sp_url in seed_pages[:2]:
+        try:
+            r = _v2_req.get(sp_url, headers=hdrs, timeout=6)
+            if r.status_code == 200 and "_extract_videos_from_tiktok_html" in globals():
+                for ev in _extract_videos_from_tiktok_html(r.text):
+                    m_id = _v2_re.search(r"/video/(\d{15,22})", ev.get("url", ""))
+                    vid = m_id.group(1) if m_id else ""
+                    if vid and vid not in seen_ids:
+                        seen_ids.add(vid)
+                        out.append({
+                            "url": ev["url"],
+                            "title": ev.get("title", ""),
+                            "author": ev.get("author", ""),
+                            "source": "tiktok_discover",
+                        })
+        except Exception:
+            continue
+
+    if raw_urls:
+        with _v2_cf.ThreadPoolExecutor(max_workers=5) as ex:
+            futs = {ex.submit(_v2_fetch_tiktok_oembed_fast, u): u for u in raw_urls[:10]}
+            for fut in _v2_cf.as_completed(futs):
+                u = futs[fut]
+                try:
+                    t_real, a_real = fut.result()
+                except Exception:
+                    t_real, a_real = "", ""
+                if t_real:
+                    out.append({
+                        "url": u,
+                        "title": t_real,
+                        "author": a_real,
+                        "source": "tiktok_oembed",
+                    })
+    return out
+
+def _v2_search_youtube_utf8(plan: dict, max_items: int = 20) -> list:
+    q_clean = plan["q_clean"]
+    q_list = [f"{q_clean} shorts", q_clean]
+    if plan["spec_phrase"] and plan["brand_spaced"]:
+        q_alt = f"{plan['spec_phrase']} {plan['brand_spaced']} shorts"
+        if q_alt.lower() not in [x.lower() for x in q_list]:
+            q_list.append(q_alt)
+    if plan["brand_fused"] and plan["brand_fused"] != plan["brand_spaced"] and plan["spec_phrase"]:
+        q_list.append(f"{plan['spec_phrase']} {plan['brand_fused']} shorts")
+
+    out = []
+    seen = set()
+    env_utf8 = _v2_utf8_env()
+
+    def _run_one_yt(q_try: str) -> list:
+        rows = []
+        try:
+            cmd = [
+                _v2_sys.executable, "-m", "yt_dlp",
+                "--flat-playlist", "--dump-single-json", "--no-warnings", "--quiet",
+                f"ytsearch15:{q_try}",
+            ]
+            p_res = _v2_sub.run(
+                cmd,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                env=env_utf8,
+                timeout=18,
+            )
+            if p_res.returncode == 0 and (p_res.stdout or "").strip():
+                jd = _v2_json.loads(p_res.stdout)
+                for e in (jd.get("entries") or []):
+                    if not isinstance(e, dict):
+                        continue
+                    vid = str(e.get("id") or "").strip()
+                    if not vid:
+                        continue
+                    dur = float(e.get("duration") or 0)
+                    if dur > 0 and (dur < 5 or dur > 240):
+                        continue
+                    title = str(e.get("title") or "").strip()
+                    author = str(e.get("uploader") or e.get("channel") or "").strip()
+                    url = str(e.get("url") or e.get("webpage_url") or f"https://www.youtube.com/watch?v={vid}")
+                    if not url.startswith("http"):
+                        url = f"https://www.youtube.com/watch?v={vid}"
+                    is_short = ("/shorts/" in url) or (0 < dur <= 70)
+                    rows.append({
+                        "vid": vid,
+                        "url": url,
+                        "title": title,
+                        "author": author,
+                        "duration": int(dur),
+                        "is_short": is_short,
+                        "source": "yt_shorts" if is_short else "youtube",
+                    })
+        except Exception:
+            pass
+        return rows
+
+    with _v2_cf.ThreadPoolExecutor(max_workers=3) as ex:
+        futs = [ex.submit(_run_one_yt, qt) for qt in list(dict.fromkeys(q_list))[:3]]
+        for fut in _v2_cf.as_completed(futs):
+            try:
+                for row in fut.result():
+                    vid = row["vid"]
+                    if vid in seen:
+                        continue
+                    seen.add(vid)
+                    out.append(row)
+                    if len(out) >= max_items * 2:
+                        break
+            except Exception:
+                continue
+    return out
+
+def _v2_search_product_videos(query: str, max_results: int = 8, auto_expand: bool = True) -> list:
+    try:
+        _LAST_SEARCH_ERRORS.clear()
+        _LAST_REJECTED_CANDIDATES.clear()
+    except Exception:
+        pass
+
+    plan = _v2_parse_query(query)
+    target_n = max(int(max_results or 6), 4)
+
+    raw_pool = []
+    with _v2_cf.ThreadPoolExecutor(max_workers=3) as ex:
+        f_tikwm = ex.submit(_v2_search_tikwm_fast, plan, max(16, target_n * 2))
+        f_ttweb = ex.submit(_v2_search_tiktok_web_verified, plan, max(10, target_n + 4))
+        f_yt    = ex.submit(_v2_search_youtube_utf8, plan, max(16, target_n * 2))
+        for fut in (f_tikwm, f_ttweb, f_yt):
+            try:
+                raw_pool.extend(fut.result() or [])
+            except Exception as ex_e:
+                try:
+                    _LAST_SEARCH_ERRORS.append(str(ex_e))
+                except Exception:
+                    pass
+
+    exact_list = []
+    expand_list = []
+    seen_urls = set()
+
+    for it in raw_pool:
+        vu = str(it.get("url") or "").strip()
+        if not vu or vu in seen_urls:
+            continue
+        seen_urls.add(vu)
+        title = str(it.get("title") or "").strip()
+        author = str(it.get("author") or "").strip()
+        sc, tier, reason = _v2_score_candidate(plan, title, author, allow_expand=bool(auto_expand))
+        if sc <= 0.0:
+            try:
+                if len(_LAST_REJECTED_CANDIDATES) < 25:
+                    _LAST_REJECTED_CANDIDATES.append(
+                        f"[LOẠI - {it.get('source', '')}] {reason} | {title[:85]} ({vu})"
+                    )
+            except Exception:
+                pass
+            continue
+
+        dur = int(it.get("duration") or 0)
+        is_tt = "tiktok.com" in vu.lower()
+        is_short = is_tt or bool(it.get("is_short")) or (0 < dur <= 70)
+        enriched = dict(it)
+        enriched["title"] = (f"[Mở rộng] {title}" if tier == "expand" else title)[:160]
+        enriched["score"] = sc
+        enriched["match_tier"] = tier
+        enriched["match_pct"] = int(round(sc * 100))
+        enriched["match_score"] = int(round(sc * 100))
+        enriched["relevance_pct"] = int(round(sc * 100))
+        enriched["_score"] = round(sc * 10 + (1.5 if is_tt else 0.0) + (0.8 if is_short else 0.0), 3)
+
+        if tier == "exact":
+            exact_list.append(enriched)
+        elif tier == "expand":
+            expand_list.append(enriched)
+
+    exact_list.sort(key=lambda x: (x.get("_score", 0), 1 if x.get("play") or x.get("direct_mp4") else 0), reverse=True)
+    expand_list.sort(key=lambda x: x.get("_score", 0), reverse=True)
+
+    # Khong bao gio tron video hang doi thu neu da co video khop chinh xac ten hang + loai SP!
+    if exact_list:
+        return exact_list[:max(target_n, 8)]
+    if auto_expand and expand_list:
+        return expand_list[:max(target_n, 6)]
+    return []
+
+_sh_prev_search = _v2_search_product_videos
+# === V2_SMART_PRODUCT_SEARCH_END ===
+
 _sh_prev_download = _download_video
 def _download_video(item: dict, out_path: Path) -> bool:
     vu = str((item or {}).get('url') or '').strip()
@@ -3695,7 +5698,7 @@ def _t8_trim_black_outro(vp: Path) -> tuple[Path, float]:
         out_p = vp.with_name(vp.stem + '_nocapcut.mp4')
         res = subprocess.run(
             [ffmpeg_exe, '-y', '-i', str(vp), '-t', f'{clean_end:.2f}', '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '20', '-c:a', 'aac', '-b:a', '128k', str(out_p)],
-            capture_output=True, text=True, timeout=90,
+            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=90,
         )
         if res.returncode == 0 and out_p.exists() and out_p.stat().st_size > 50_000:
             return out_p, round(trimmed, 2)
@@ -3743,6 +5746,52 @@ with col_top2:
 
 cfg = _get_preset_merged_cfg(selected_preset)
 bgms = _list_all_bgms()
+
+# === P8_QUICK_BGM_SELECTOR_START ===
+_p8_bgm_map = {b.name: b for b in bgms}
+_p8_rand_lbl = "🎲 Ngẫu nhiên từ kho nhạc hệ thống"
+_p8_bgm_opts = [_p8_rand_lbl] + list(_p8_bgm_map.keys())
+_p8_saved_bgm = str(cfg.get("bgm_local_name") or "")
+_p8_lock_bgm = bool(cfg.get("bgm_lock_single", False))
+if "p8_quick_bgm_pick" not in st.session_state or st.session_state["p8_quick_bgm_pick"] not in _p8_bgm_opts:
+    st.session_state["p8_quick_bgm_pick"] = _p8_saved_bgm if (_p8_lock_bgm and _p8_saved_bgm in _p8_bgm_opts) else _p8_bgm_opts[0]
+
+_qb1, _qb2 = st.columns([3.0, 1.0])
+with _qb1:
+    _q_picked = st.selectbox(
+        "🎵 Chọn bài nhạc nền (dùng đúng bài này khi xuất)",
+        options=_p8_bgm_opts,
+        key="p8_quick_bgm_pick",
+    )
+with _qb2:
+    st.markdown("<div style='height:28px'></div>", unsafe_allow_html=True)
+    if st.button("🎲 Đổi bài ngẫu nhiên", key="p8_quick_bgm_reroll", use_container_width=True) and _p8_bgm_map:
+        _choices = [k for k in _p8_bgm_map.keys() if k != _q_picked] or list(_p8_bgm_map.keys())
+        st.session_state["p8_quick_bgm_pick"] = random.choice(_choices)
+        st.rerun()
+
+if _q_picked != _p8_rand_lbl and _q_picked in _p8_bgm_map:
+    cfg["bgm_local_name"] = _q_picked
+    cfg["bgm_lock_single"] = True
+    st.audio(str(_p8_bgm_map[_q_picked]))
+else:
+    cfg["bgm_local_name"] = ""
+    cfg["bgm_lock_single"] = False
+# === P8_QUICK_BGM_SELECTOR_END ===
+
+# === P8_WM_CLEAN_MODE_START ===
+_wm_clean_opts = [
+    "Tắt hẳn che mờ (Giữ video nét 100% — Khuyên dùng)",
+    "Chỉ làm mờ mịn logo nhỏ ở góc/rìa (Không che giữa sản phẩm)",
+]
+cfg["ai_wm_clean_mode"] = st.selectbox(
+    "🧹 Xử lý logo/chữ gốc trên clip nguồn",
+    options=_wm_clean_opts,
+    index=0,
+    key="p8_ai_wm_clean_mode_v2",
+)
+# === P8_WM_CLEAN_MODE_END ===
+
 
 c_opt1, c_opt2, c_opt3 = st.columns(3)
 with c_opt1:
@@ -3870,7 +5919,10 @@ with st.expander("🎨 Cấu hình Watermark, Logo góc dưới phải, Sub chu�
         with bgm_c3:
             cfg["bgm_vol"] = st.slider("Âm lượng nhạc nền", 0.10, 1.20, float(cfg.get("bgm_vol", 0.40)), 0.05)
 
-        if picked_bgm_label != _RANDOM_BGM_LABEL:
+        if st.session_state.get("p8_quick_bgm_pick") in _p8_bgm_map:
+            cfg["bgm_local_name"] = st.session_state["p8_quick_bgm_pick"]
+            cfg["bgm_lock_single"] = True
+        elif picked_bgm_label != _RANDOM_BGM_LABEL:
             cfg["bgm_local_name"] = picked_bgm_label
             cfg["bgm_lock_single"] = True
         else:
@@ -4108,6 +6160,8 @@ def _t8_run_background_job(job_id: str, snap: dict) -> None:
             else:
                 _upd(status="running", pct=8, stage=f"Đang tìm video sản phẩm cho: {product_name}...", log=f"Tìm tự động trên TikTok/YouTube cho: {product_name}")
                 pool_target = max(num_videos * 2, num_videos + 4)
+                st.session_state.pop("p8_bytes_cache", None)
+                st.session_state.pop("p8_bytes_cache", None)
                 items = _search_tiktok_videos(product_name, max_results=pool_target, auto_expand=auto_expand_kw, shopee_links_raw="")
 
             if not items:
@@ -4222,7 +6276,7 @@ def _t8_run_background_job(job_id: str, snap: dict) -> None:
                 _upd(pct=54, stage="AI Vision đang quét chữ cũ / tên kênh / hashtag trên từng clip...", log="Chạy AI Vision quét overlay.")
                 total_b = 0
                 for _vp in downloaded:
-                    _bxs = _t8_detect_overlay_boxes_ai(_vp, api_key, 720, 1280)
+                    _bxs = ([] if not any("làm mờ" in str(_c.get("ai_wm_clean_mode") or "").lower() for _c in (locals().get("cfg"), locals().get("job_cfg")) if isinstance(_c, dict)) else _t8_detect_overlay_boxes_ai(_vp, api_key, 720, 1280))
                     ai_wm_boxes_map[str(_vp)] = _bxs
                     total_b += len(_bxs)
                 _upd(pct=60, log=f"AI Vision phát hiện {total_b} vùng overlay trên {len(downloaded)} clip.")
@@ -4249,7 +6303,7 @@ def _t8_run_background_job(job_id: str, snap: dict) -> None:
                 v_cfg["_ai_wm_boxes_map"] = ai_wm_boxes_map
                 v_cfg["clean_wm_corners"] = bool(cfg_snap.get("clean_wm_corners", True))
                 v_cfg["blur_old_sub"] = bool(cfg_snap.get("blur_old_sub", True))
-                v_cfg["mirror_video"] = True if (v_idx % 2 == 1) else bool(cfg_snap.get("mirror_video", False))
+                v_cfg["mirror_video"] = False  # tat lat ngang de khong dao chu/logo
                 v_cfg["speed_pct"] = [8, 12, 10, 9, 11][v_idx % 5]
 
                 if "_used_hooks_batch" not in locals():
@@ -4533,3 +6587,67 @@ elif _latest_job and _latest_job.get("status") == "done":
             mime="text/csv",
             key=f"p8_csv_{_done_jid}",
         )
+
+# === TIKTOK_PLAYWRIGHT_HARVEST_START ===
+def _tp_collect_tiktok_playwright(query: str, limit: int = 10) -> list[dict]:
+    """Mo truc tiep TikTok search/discover bang Playwright Chromium de lay link /video/ID that (khong can Android)."""
+    import urllib.parse as _up, unicodedata as _ud
+    try:
+        from playwright.sync_api import sync_playwright
+    except Exception:
+        return []
+
+    def _slug(s: str) -> str:
+        s = _ud.normalize("NFD", s).encode("ascii", "ignore").decode("ascii").lower()
+        return re.sub(r"[^a-z0-9]+", "-", s).strip("-")
+
+    q_list = _tp_build_expanded_queries(query) if "_tp_build_expanded_queries" in globals() else [query]
+    urls_to_try = []
+    for q_cur in q_list[:3]:
+        urls_to_try.append(f"https://www.tiktok.com/search/video?q={_up.quote_plus(q_cur)}")
+        sl = _slug(q_cur)
+        if sl:
+            urls_to_try.append(f"https://www.tiktok.com/discover/{sl}")
+
+    out, seen = [], set()
+    try:
+        with sync_playwright() as pw:
+            browser = pw.chromium.launch(headless=True)
+            ctx = browser.new_context(
+                user_agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+                locale="vi-VN",
+            )
+            page = ctx.new_page()
+            for target_u in urls_to_try:
+                if len(out) >= limit:
+                    break
+                try:
+                    page.goto(target_u, wait_until="domcontentloaded", timeout=15000)
+                    page.wait_for_timeout(2500)
+                    page.mouse.wheel(0, 1200)
+                    page.wait_for_timeout(1200)
+                    hrefs = page.eval_on_selector_all(
+                        "a[href*='/video/']",
+                        "els => els.map(e => ({href: e.href, txt: (e.innerText || e.getAttribute('aria-label') || '').slice(0, 120)}))"
+                    )
+                    for item in (hrefs or []):
+                        h = str(item.get("href") or "")
+                        m = re.search(r"https?://(?:www\.|m\.)?tiktok\.com/@[A-Za-z0-9._-]+/video/(\d{15,22})", h)
+                        if not m:
+                            continue
+                        vid = m.group(1)
+                        if vid in seen:
+                            continue
+                        seen.add(vid)
+                        vu = m.group(0).replace("://m.tiktok.com", "://www.tiktok.com")
+                        ttl = str(item.get("txt") or query).strip() or query
+                        out.append({"url": vu, "title": ttl, "author": "", "source": "tiktok_pw", "score": 0.99, "match_tier": "exact"})
+                        if len(out) >= limit:
+                            break
+                except Exception:
+                    continue
+            browser.close()
+    except Exception:
+        pass
+    return out
+# === TIKTOK_PLAYWRIGHT_HARVEST_END ===

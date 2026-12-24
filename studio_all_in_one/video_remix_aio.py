@@ -185,7 +185,7 @@ def extract_combined_audio_mp3(video_paths: list[Path], out_mp3: Path, max_sec: 
             seg_wav = tmp / f"a_{idx}.wav"
             res = subprocess.run(
                 [FFMPEG, "-y", "-v", "error", "-i", str(vp), "-vn", "-ar", "16000", "-ac", "1", "-c:a", "pcm_s16le", str(seg_wav)],
-                capture_output=True, text=True,
+                capture_output=True, text=True, encoding="utf-8", errors="replace",
             )
             if res.returncode == 0 and seg_wav.exists() and seg_wav.stat().st_size > 1000:
                 parts.append(seg_wav)
@@ -198,7 +198,7 @@ def extract_combined_audio_mp3(video_paths: list[Path], out_mp3: Path, max_sec: 
             list_txt = tmp / "aud_list.txt"
             list_txt.write_text("\n".join(f"file '{p.resolve().as_posix()}'" for p in parts), encoding="utf-8")
             cmd_out = [FFMPEG, "-y", "-v", "error", "-f", "concat", "-safe", "0", "-i", str(list_txt), "-t", str(max_sec), "-b:a", "48k", str(out_mp3)]
-        r2 = subprocess.run(cmd_out, capture_output=True, text=True)
+        r2 = subprocess.run(cmd_out, capture_output=True, text=True, encoding="utf-8", errors="replace")
         if r2.returncode == 0 and out_mp3.exists() and out_mp3.stat().st_size > 500:
             return out_mp3
     return None
@@ -1461,7 +1461,7 @@ def remix_videos_auto(
                 orig_aud_wav = tmp / "orig_keep.wav"
                 r_keep = subprocess.run(
                     [FFMPEG, "-y", "-v", "error", "-i", str(valid[0]), "-vn", "-t", f"{total_vid_dur:.2f}", "-ar", "24000", "-ac", "1", "-c:a", "pcm_s16le", str(orig_aud_wav)],
-                    capture_output=True, text=True,
+                    capture_output=True, text=True, encoding="utf-8", errors="replace",
                 )
                 if r_keep.returncode == 0 and orig_aud_wav.exists() and orig_aud_wav.stat().st_size > 1000:
                     audio_clip = AudioFileClip(str(orig_aud_wav))
@@ -1655,7 +1655,7 @@ def ai_sort_video_clips_order(video_paths: list[Path], gemini_api_key: str, prod
             try:
                 pr = subprocess.run(
                     ["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "default=noprint_wrappers=1:nokey=1", str(vp)],
-                    capture_output=True, text=True, timeout=8
+                    capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=8
                 )
                 if pr.stdout.strip():
                     dur_sec = max(0.8, float(pr.stdout.strip()))

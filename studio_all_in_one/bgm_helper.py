@@ -71,25 +71,22 @@ def save_bgm_to_library(mp3_bytes: bytes, raw_name: str) -> Path:
 _orig_list_local_bgm_sync = list_local_bgm if "list_local_bgm" in globals() else None
 
 def list_local_bgm() -> list[Path]:
-    seen = set()
-    out: list[Path] = []
-    exts = {".mp3", ".wav", ".m4a", ".ogg"}
-    for folder in (Path("assets/bgm_drops"), Path("studio_all_in_one/bgm"), Path("data/bgm_library"), Path("data/bgm")):
-        if folder.exists():
-            for fp in sorted(folder.iterdir()):
-                if fp.is_file() and fp.suffix.lower() in exts and fp.stat().st_size > 10_000:
-                    key = fp.name.lower()
-                    if key not in seen:
-                        seen.add(key)
-                        out.append(fp)
-    if _orig_list_local_bgm_sync is not None:
-        try:
-            for fp in _orig_list_local_bgm_sync():
-                p = Path(fp)
-                if p.exists() and p.name.lower() not in seen:
-                    seen.add(p.name.lower())
-                    out.append(p)
-        except Exception:
-            pass
-    return out
+    """Chi lay kho nhac chinh trong studio_all_in_one/bgm (va bgm/), KHONG tron assets/bgm_drops neu kho chinh da co bai."""
+    exts = {".mp3", ".wav", ".m4a", ".aac", ".ogg", ".flac"}
+    base_root = Path(__file__).resolve().parent.parent
+    primary_dirs = [base_root / "studio_all_in_one" / "bgm", base_root / "bgm"]
+    found: list[Path] = []
+    seen: set[str] = set()
+    for d in primary_dirs:
+        if d.exists() and d.is_dir():
+            for f in sorted(d.iterdir()):
+                if f.is_file() and f.suffix.lower() in exts and f.name.lower() not in seen:
+                    seen.add(f.name.lower())
+                    found.append(f)
+    if found:
+        return found
+    fb = base_root / "assets" / "bgm_drops"
+    if fb.exists() and fb.is_dir():
+        return [f for f in sorted(fb.iterdir()) if f.is_file() and f.suffix.lower() in exts]
+    return []
 # === UNIFIED_BGM_DROPS_SYNC_END ===

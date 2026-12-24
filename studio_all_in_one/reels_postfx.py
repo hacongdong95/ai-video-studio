@@ -20,7 +20,7 @@ def _probe_duration(ff_exe: str, video_path: Path) -> float:
         if Path(ffprobe).exists():
             r = subprocess.run(
                 [ffprobe, "-v", "error", "-show_entries", "format=duration", "-of", "default=noprint_wrappers=1:nokey=1", str(video_path)],
-                capture_output=True, text=True, timeout=15
+                capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=15
             )
             val = float(r.stdout.strip())
             if val > 0.2:
@@ -186,7 +186,7 @@ def apply_reels_sub_watermark_logo(
         "-movflags", "+faststart",
         str(tmp_out),
     ])
-    res = subprocess.run(cmd, capture_output=True, text=True, timeout=240)
+    res = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=240)
     if res.returncode == 0 and tmp_out.exists() and tmp_out.stat().st_size > 15_000:
         shutil.move(str(tmp_out), str(vp))
     elif tmp_out.exists():

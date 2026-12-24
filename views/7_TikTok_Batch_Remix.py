@@ -76,7 +76,7 @@ def _probe_duration_sec(audio_path: Path) -> float:
             [FFMPEG_BIN, "-i", str(audio_path)],
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
-            text=True,
+            text=True, encoding="utf-8", errors="replace",
             timeout=20,
         )
         m = re.search(r"Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)", r.stderr or "")
@@ -996,3 +996,325 @@ if run_btn:
                     mime="video/mp4",
                     key=f"dl_tt_{idx}",
                 )
+
+# === TAB6_YT_BGM_CLIMAX_START ===
+def _t6_get_ffmpeg() -> str:
+    try:
+        import imageio_ffmpeg
+        return imageio_ffmpeg.get_ffmpeg_exe()
+    except Exception:
+        return "ffmpeg"
+
+
+def _t6_get_ytdlp_cmd() -> list[str]:
+    import shutil, sys
+    exe = shutil.which("yt-dlp")
+    if exe:
+        return [exe]
+    return [sys.executable, "-m", "yt_dlp"]
+
+
+def _t6_sanitize_name(name: str) -> str:
+    import re, unicodedata
+    s = unicodedata.normalize("NFD", str(name or ""))
+    s = "".join(ch for ch in s if unicodedata.category(ch) != "Mn")
+    s = s.replace("đ", "d").replace("Đ", "D")
+    s = re.sub(r"[^A-Za-z0-9_-]+", "_", s).strip("_")
+    return s[:48] or "bgm_drop"
+
+
+def _t6_download_yt_mp3(url: str, dl_dir: Path) -> tuple[Path | None, str]:
+    """Tai audio MP3 chat luong cao tu YouTube bang dung lenh yt-dlp cua nguoi dung."""
+    import subprocess, time
+    dl_dir.mkdir(parents=True, exist_ok=True)
+    before = {f.resolve() for f in dl_dir.glob("*.mp3")}
+    t0 = time.time() - 2.0
+
+    cmd = _t6_get_ytdlp_cmd() + [
+        "--remote-components", "ejs:github",
+        "-x",
+        "--audio-format", "mp3",
+        "--audio-quality", "0",
+        "-P", str(dl_dir),
+        url.strip(),
+    ]
+    res = subprocess.run(
+        cmd,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="ignore",
+        timeout=240,
+    )
+    if res.returncode != 0:
+        err = (res.stderr or res.stdout or "Lỗi yt-dlp").strip()
+        return None, err[-450:]
+
+    # Uu tien file mp3 moi xuat hien trong Downloads
+    after_mp3 = list(dl_dir.glob("*.mp3"))
+    new_files = [f for f in after_mp3 if f.resolve() not in before]
+    if new_files:
+        new_files.sort(key=lambda f: f.stat().st_mtime, reverse=True)
+        return new_files[0], ""
+
+    recent = [f for f in after_mp3 if f.stat().st_mtime >= t0]
+    if recent:
+        recent.sort(key=lambda f: f.stat().st_mtime, reverse=True)
+        return recent[0], ""
+
+    return None, "Không tìm thấy file .mp3 mới tải trong thư mục Downloads."
+
+
+def _t6_find_climax_start(mp3_path: Path, clip_sec: int = 25) -> tuple[float, float]:
+    """Tu dong bat doan cao trao (diep khuc / drop) bang nang luong RMS tung giay."""
+    import array, math, subprocess
+    ff = _t6_get_ffmpeg()
+    sr = 8000
+    cmd = [
+        ff, "-v", "error", "-i", str(mp3_path),
+        "-ac", "1", "-ar", str(sr), "-f", "s16le", "-",
+    ]
+    res = subprocess.run(cmd, capture_output=True, timeout=60)
+    if res.returncode != 0 or not res.stdout:
+        return 0.0, 0.0
+
+    pcm = array.array("h")
+    raw = res.stdout
+    n_bytes = (len(raw) // 2) * 2
+    pcm.frombytes(raw[:n_bytes])
+
+    total_sec = len(pcm) / float(sr)
+    if total_sec <= clip_sec + 2:
+        return 0.0, total_sec
+
+    # Tinh RMS cho tung giay
+    n_sec = int(total_sec)
+    rms_list: list[float] = []
+    for s in range(n_sec):
+        chunk = pcm[s * sr : (s + 1) * sr]
+        if not chunk:
+            rms_list.append(0.0)
+            continue
+        # Lay mau buoc 4 de nhanh hon van giu chinh xac nang luong
+        sub = chunk[::4]
+        mean_sq = sum(x * x for x in sub) / float(len(sub))
+        rms_list.append(math.sqrt(mean_sq))
+
+    # Bo qua intro/outro (neu bai du dai) de bat dung diep khuc / cao trao giua bai
+    skip_head = 10 if total_sec > 75 else (5 if total_sec > 45 else 0)
+    skip_tail = 8 if total_sec > 75 else (4 if total_sec > 45 else 0)
+    max_start = max(skip_head, n_sec - clip_sec - skip_tail)
+
+    best_start = skip_head
+    best_score = -1.0
+    win = max(1, int(clip_sec))
+    for st in range(skip_head, max_start + 1):
+        seg = rms_list[st : st + win]
+        if not seg:
+            continue
+        avg_e = sum(seg) / float(len(seg))
+        peak_e = max(seg)
+        # Ket hop nang luong trung binh cao (diep khuc ben bi) + dinh cao trao
+        score = avg_e * 0.80 + peak_e * 0.20
+        if score > best_score:
+            best_score = score
+            best_start = st
+
+    return float(best_start), total_sec
+
+
+def _t6_cut_climax_mp3(src_mp3: Path, start_sec: float, clip_sec: int, out_mp3: Path) -> tuple[bool, str]:
+    import subprocess
+    ff = _t6_get_ffmpeg()
+    out_mp3.parent.mkdir(parents=True, exist_ok=True)
+    fade_out_st = max(0.5, float(clip_sec) - 1.2)
+    af = f"afade=t=in:st=0:d=0.4,afade=t=out:st={fade_out_st:.2f}:d=1.2,dynaudnorm=f=150:g=15"
+    cmd = [
+        ff, "-y",
+        "-ss", f"{max(0.0, float(start_sec)):.2f}",
+        "-t", f"{int(clip_sec)}",
+        "-i", str(src_mp3),
+        "-vn", "-af", af,
+        "-ar", "44100", "-ac", "2", "-b:a", "192k",
+        str(out_mp3),
+    ]
+    res = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="ignore", timeout=60)
+    if res.returncode == 0 and out_mp3.exists() and out_mp3.stat().st_size > 10000:
+        return True, ""
+    return False, (res.stderr or "Lỗi ffmpeg cắt nhạc")[-300:]
+
+
+def _render_tab6_yt_bgm_climax() -> None:
+    import os
+    from pathlib import Path
+    import streamlit as st
+
+    st.markdown("---")
+    st.subheader("🎵 Thêm Nhạc Nền Từ YouTube → Tự Bắt Đoạn Cao Trào (Kho `assets/bgm_drops/`)")
+    st.caption(
+        "Dán link YouTube (mỗi dòng 1 link) → Tool tải MP3 chất lượng cao vào `%USERPROFILE%\\Downloads` "
+        "bằng `yt-dlp --remote-components ejs:github` → Tự dò đoạn cao trào (điệp khúc) và lưu vào kho nhạc dùng chung cho Tab 7 & Tab 8."
+    )
+
+    c1, c2, c3 = st.columns([2.2, 1.0, 1.0])
+    with c1:
+        urls_raw = st.text_area(
+            "Link YouTube (mỗi dòng 1 bài)",
+            placeholder="https://youtu.be/PF_8aXmi3N4?si=1nx22YJdDseNIFdH",
+            height=110,
+            key="t6_yt_bgm_urls",
+        )
+    with c2:
+        clip_sec = st.slider("Độ dài đoạn cao trào (giây)", 12, 30, 25, 1, key="t6_yt_bgm_sec")
+        prefix = st.text_input("Tiền tố tên file", value="tet_", key="t6_yt_bgm_prefix")
+    with c3:
+        dl_dir_str = str(Path(os.environ.get("USERPROFILE", str(Path.home()))) / "Downloads")
+        st.caption(f"Thư mục tải gốc:\n`{dl_dir_str}`")
+        save_dir = Path("assets/bgm_drops")
+        save_dir.mkdir(parents=True, exist_ok=True)
+        st.caption(f"Kho lưu đoạn cao trào:\n`{save_dir}`")
+
+    if st.button("⬇️ Tải & Tự Bắt Đoạn Cao Trào", type="primary", use_container_width=True, key="t6_yt_bgm_run"):
+        urls = [u.strip() for u in urls_raw.splitlines() if u.strip().startswith(("http://", "https://"))]
+        if not urls:
+            st.warning("Hãy dán ít nhất 1 link YouTube hợp lệ.")
+        else:
+            dl_dir = Path(dl_dir_str)
+            with st.status(f"Đang xử lý {len(urls)} link YouTube...", expanded=True) as box:
+                ok_n = 0
+                for idx, u in enumerate(urls, 1):
+                    st.write(f"[{idx}/{len(urls)}] Đang tải MP3: `{u}`")
+                    mp3_path, err = _t6_download_yt_mp3(u, dl_dir)
+                    if not mp3_path:
+                        st.error(f"❌ Lỗi tải `{u}`: {err}")
+                        continue
+
+                    st.write(f"🔎 Đang dò đoạn cao trào ({clip_sec}s) trong `{mp3_path.name}`...")
+                    st_sec, tot_sec = _t6_find_climax_start(mp3_path, clip_sec=clip_sec)
+                    base_name = _t6_sanitize_name(mp3_path.stem)
+                    out_name = f"{_t6_sanitize_name(prefix)}_{base_name}_drop_{int(clip_sec)}s.mp3" if prefix.strip() else f"{base_name}_drop_{int(clip_sec)}s.mp3"
+                    out_mp3 = save_dir / out_name
+
+                    ok_cut, err_cut = _t6_cut_climax_mp3(mp3_path, st_sec, clip_sec, out_mp3)
+                    if ok_cut:
+                        ok_n += 1
+                        mm, ss = divmod(int(st_sec), 60)
+                        st.success(f"✅ Đã lưu `{out_mp3.name}` (bắt cao trào tại `{mm:02d}:{ss:02d}` / tổng `{int(tot_sec)}s`)")
+                        st.audio(str(out_mp3))
+                        # Luu thong tin file vua tai de cho phep cat chinh tay neu can
+                        st.session_state["t6_last_yt_src"] = str(mp3_path)
+                        st.session_state["t6_last_yt_out"] = str(out_mp3)
+                        st.session_state["t6_last_yt_tot"] = int(max(clip_sec + 1, tot_sec))
+                        st.session_state["t6_last_yt_st"] = int(st_sec)
+                    else:
+                        st.error(f"❌ Lỗi cắt cao trào `{mp3_path.name}`: {err_cut}")
+
+                if ok_n > 0:
+                    box.update(label=f"✅ Hoàn tất! Đã lưu {ok_n}/{len(urls)} đoạn cao trào vào kho nhạc nền.", state="complete")
+                else:
+                    box.update(label="❌ Chưa lưu được bài nào.", state="error")
+
+    # Tuy chon chinh lai giay bat dau neu muon dich doan cao trao cho bai vua tai
+    last_src = st.session_state.get("t6_last_yt_src", "")
+    last_out = st.session_state.get("t6_last_yt_out", "")
+    if last_src and Path(last_src).exists() and last_out:
+        with st.expander("🎛️ Tinh chỉnh lại mốc giây cao trào cho bài vừa tải", expanded=False):
+            tot_v = int(st.session_state.get("t6_last_yt_tot", 180))
+            def_st = min(int(st.session_state.get("t6_last_yt_st", 0)), max(0, tot_v - clip_sec))
+            new_st = st.slider("Giây bắt đầu", 0, max(1, tot_v - clip_sec), def_st, 1, key="t6_yt_manual_st")
+            if st.button("✂️ Cắt lại & ghi đè đoạn cao trào", key="t6_yt_recut"):
+                ok_r, err_r = _t6_cut_climax_mp3(Path(last_src), float(new_st), clip_sec, Path(last_out))
+                if ok_r:
+                    st.success(f"Đã cắt lại tại giây {new_st}s -> `{Path(last_out).name}`")
+                    st.audio(last_out)
+                else:
+                    st.error(err_r)
+
+    # === T6_PICK_FROM_DOWNLOADS_START ===
+    st.markdown("#### 📂 Hoặc chọn file nhạc đã tải sẵn trong `Downloads` để cắt ngay (không cần tải lại)")
+    dl_dir_local = Path(dl_dir_str)
+    dl_exts = (".mp3", ".m4a", ".webm", ".opus", ".wav")
+    dl_files = sorted(
+        [f for f in dl_dir_local.iterdir() if f.is_file() and f.suffix.lower() in dl_exts],
+        key=lambda x: x.stat().st_mtime,
+        reverse=True,
+    ) if dl_dir_local.exists() else []
+    if dl_files:
+        lc1, lc2 = st.columns([2.6, 1.2])
+        with lc1:
+            picked_local = st.selectbox(
+                "Chọn file có sẵn trong Downloads (mới nhất lên đầu)",
+                options=[str(f) for f in dl_files[:50]],
+                format_func=lambda s: f"{Path(s).name} ({Path(s).stat().st_size / 1048576:.1f} MB)",
+                key="t6_dl_local_pick",
+            )
+        with lc2:
+            st.markdown("<div style='height:28px'></div>", unsafe_allow_html=True)
+            do_cut_local = st.button(
+                "✂️ Cắt cao trào từ file này",
+                type="secondary",
+                use_container_width=True,
+                key="t6_dl_local_run",
+            )
+        if do_cut_local and picked_local:
+            src_local = Path(picked_local)
+            with st.status(f"Đang rà soát & cắt cao trào từ `{src_local.name}`...", expanded=True) as box_l:
+                starts_l, tot_l = _t6_find_multi_climax_starts(
+                    src_local,
+                    clip_sec=clip_sec,
+                    chunk_min=float(chunk_min),
+                    max_clips=int(max_clips),
+                )
+                base_l = _t6_sanitize_name(src_local.stem)
+                pfx_l = _t6_sanitize_name(prefix) if prefix.strip() else ""
+                t_mm, t_ss = divmod(int(tot_l), 60)
+                st.info(f"📊 Tổng thời lượng: `{t_mm:02d}:{t_ss:02d}` → Tìm được **{len(starts_l)} đoạn cao trào**.")
+                ok_l = 0
+                for p_idx, st_sec in enumerate(starts_l, 1):
+                    mm, ss = divmod(int(st_sec), 60)
+                    core_l = f"{pfx_l}_{base_l}" if pfx_l else base_l
+                    out_l = save_dir / f"{core_l}_p{p_idx:02d}_{mm:02d}m{ss:02d}s_{int(clip_sec)}s.mp3"
+                    ok_c, err_c = _t6_cut_climax_mp3(src_local, st_sec, clip_sec, out_l)
+                    if ok_c:
+                        ok_l += 1
+                        st.write(f"  ✅ `{out_l.name}` (bắt tại `{mm:02d}:{ss:02d}`)")
+                    else:
+                        st.error(f"  ❌ Lỗi cắt đoạn {p_idx}: {err_c}")
+                if ok_l > 0:
+                    box_l.update(label=f"✅ Xong! Đã lưu {ok_l}/{len(starts_l)} đoạn vào assets/bgm_drops/.", state="complete")
+                else:
+                    box_l.update(label="❌ Không cắt được đoạn nào.", state="error")
+    else:
+        st.caption("Chưa thấy file nhạc (.mp3/.m4a/.webm/.wav) nào trong thư mục Downloads.")
+    # === T6_PICK_FROM_DOWNLOADS_END ===
+
+    # Danh sach kho nhac nen hien co
+    existing = sorted(
+        [f for f in save_dir.iterdir() if f.is_file() and f.suffix.lower() in (".mp3", ".wav", ".m4a")],
+        key=lambda x: x.stat().st_mtime,
+        reverse=True,
+    ) if save_dir.exists() else []
+    with st.expander(f"📂 Kho nhạc nền đã lưu ({len(existing)} bài)", expanded=False):
+        if not existing:
+            st.caption("Chưa có bài nhạc nền nào trong `assets/bgm_drops/`.")
+        for f in existing[:30]:
+            fc1, fc2, fc3 = st.columns([2.2, 2.2, 0.7])
+            with fc1:
+                st.text(f.name)
+            with fc2:
+                st.audio(str(f))
+            with fc3:
+                if st.button("🗑️", key=f"t6_del_{f.name}"):
+                    try:
+                        f.unlink()
+                        st.rerun()
+                    except Exception:
+                        pass
+
+
+try:
+    _render_tab6_yt_bgm_climax()
+except Exception as _t6_bgm_err:
+    import streamlit as _st_err
+    _st_err.warning(f"Lỗi hiển thị mục tải nhạc YouTube: {_t6_bgm_err}")
+# === TAB6_YT_BGM_CLIMAX_END ===

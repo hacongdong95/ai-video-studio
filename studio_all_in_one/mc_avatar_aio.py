@@ -139,7 +139,7 @@ def synth_voice_mp3(
                 "--text=" + cleaned,
                 "--write-media", str(target),
             ]
-            res = subprocess.run(cmd, capture_output=True, text=True, timeout=90)
+            res = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=90)
             if res.returncode == 0 and target.exists() and target.stat().st_size > 0:
                 return target.read_bytes()
         time.sleep(2 * (attempt + 1))
@@ -150,7 +150,7 @@ def _prep_portrait_jpg(src_path: Path, out_jpg: Path, max_side: int = 768) -> No
     ext = src_path.suffix.lower()
     if ext in (".mp4", ".mov", ".mkv", ".avi"):
         cmd = [FFMPEG, "-y", "-v", "error", "-i", str(src_path), "-vframes", "1", "-q:v", "2", str(out_jpg)]
-        res = subprocess.run(cmd, capture_output=True, text=True)
+        res = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
         if res.returncode != 0 or not out_jpg.exists():
             raise RuntimeError("Không trích được ảnh đầu tiên từ video người mẫu.")
         img = Image.open(out_jpg).convert("RGB")
@@ -169,7 +169,7 @@ def _slice_audio_mp3(audio_path: Path, out_mp3: Path, max_duration: Optional[flo
     if max_duration is not None and max_duration > 0:
         cmd += ["-t", f"{max_duration:.2f}"]
     cmd += ["-ar", "44100", "-ac", "1", "-b:a", "128k", str(out_mp3)]
-    res = subprocess.run(cmd, capture_output=True, text=True)
+    res = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
     if res.returncode != 0 or not out_mp3.exists():
         raise RuntimeError(f"FFmpeg xử lý âm thanh lỗi: {res.stderr[-250:]}")
     return min(full_dur, float(max_duration)) if (max_duration is not None and max_duration > 0) else full_dur
