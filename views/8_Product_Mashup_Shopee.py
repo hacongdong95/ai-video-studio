@@ -4797,12 +4797,33 @@ def _search_tiktok_videos(query: str, max_results: int = 8, auto_expand: bool = 
 # === TAB8_STRICT_TIKTOK_MODEL_GATE_START ===
 _t8_prev_search_final = _search_tiktok_videos
 
+_T8_GENERIC_VI_WORDS = {
+    "ve", "sinh", "may", "giat", "xay", "thit", "da", "nang", "hut", "bui", "cam", "tay",
+    "long", "tho", "cao", "cap", "sieu", "mem", "tay", "bon", "cau", "sua", "hat", "den",
+    "led", "trang", "tri", "nha", "cua", "review", "chinh", "hang", "gia", "re", "tot",
+    "bo", "vien", "bot", "nuoc", "lau", "san", "gioang", "cho", "be", "nguoi", "lon",
+    "loai", "moi", "nhat", "ban", "han", "quoc", "noi", "dia", "trung", "coi", "thuy",
+    "tinh", "inox", "mini", "thong", "minh", "khong", "day", "sac", "dien", "tu", "dong",
+    "giuong", "nem", "phao", "hoa", "tang", "canh", "dao", "xoay", "do", "mat", "troi",
+    "chum", "rem", "luong", "trong", "mua", "kem", "qua", "dung", "tich", "cong", "suat",
+    "che", "cach", "huong", "dan", "su", "sach", "thom", "diet", "khuan", "moc", "can",
+    "cuc", "nhanh", "gon", "tien", "loi", "gia", "dinh", "bep", "phong", "ngu", "khach",
+    "bo", "combo", "set", "chai", "goi", "hop", "tui", "binh", "ly", "coc", "noi", "chao",
+    "quang", "cao", "shopee", "tiktok", "video", "short", "shorts", "clip", "unbox",
+}
+
+def _t8_ascii_vi(text: str) -> str:
+    import unicodedata
+    s = unicodedata.normalize("NFD", str(text or ""))
+    s = "".join(ch for ch in s if unicodedata.category(ch) != "Mn")
+    return s.replace("đ", "d").replace("Đ", "D").lower()
+
 def _t8_norm_model_blob(text: str) -> str:
     s = str(text or "").upper()
     return re.sub(r"[^A-Z0-9]+", "", s)
 
 def _t8_extract_model_codes(text: str) -> list[str]:
-    """Tach ma model san pham (VD: SHD5403, SHD-5403, BL601), KHONG bat nham tu tieng Viet + don vi (suat 300W, 1.8L...)."""
+    """Tach ma model san pham (VD: SHD5403, SHD-5403, UE226), KHONG bat nham don vi (300W, 1.8L, 9KG...)."""
     s = str(text or "").upper()
     raw_tokens = re.findall(r"(?<![A-ZÀ-Ỹ0-9])([A-Z]{1,6}[-]?\d{2,6}[A-Z0-9]{0,3})(?![A-Z0-9])", s)
     ignore_re = re.compile(r"^(?:TOP\d+|T\d{1,2}|TH\d{1,2}|Q\d{1,2}|P\d{1,2}|SO\d{1,2}|NO\d{1,2}|V\d{1,2}|NAM\d{4}|MAU\d{2,4}|K\d{2,3}|D\d{2,3})$")
@@ -4817,6 +4838,22 @@ def _t8_extract_model_codes(text: str) -> list[str]:
             seen.add(norm)
             out.append(norm)
     return out
+
+def _t8_extract_brand_tokens(query: str, req_models: list[str]) -> list[str]:
+    """Tach tu khoa thuong hieu/ten rieng (VD: fasclean, sunhouse, yuki, midea, carimum) de khong bi lan hang khac."""
+    m_set = {m.lower() for m in (req_models or [])}
+    toks = re.findall(r"[a-z0-9]+", _t8_ascii_vi(query))
+    brands: list[str] = []
+    for tk in toks:
+        if len(tk) < 3:
+            continue
+        if tk in m_set or tk in _T8_GENERIC_VI_WORDS:
+            continue
+        if re.match(r"^\d+(?:w|v|l|ml|kg|g|gr|cm|mm|m|mah|rpm|hz|k|d)?$", tk):
+            continue
+        if tk not in brands:
+            brands.append(tk)
+    return brands
 
 def _t8_has_exact_model(text: str, model_code: str) -> bool:
     m = re.match(r"^([A-Z]+)(\d+)([A-Z0-9]*)$", str(model_code or "").upper())
@@ -4835,22 +4872,113 @@ def _t8_has_phone_or_contact(text: str) -> bool:
         return True
     return False
 
-def _t8_model_match_rank(title: str, req_models: list[str]) -> int:
+def _t8_model_match_rank(title: str, req_models: list[str], req_brands: list[str] | None = None, query: str = "") -> int:
     """
-      0 = Chuan 100% CHI CO DUY NHAT model yeu cau (khong lan model khac)
-      1 = Co model yeu cau nhung quay gop/so sanh them model khac (VD: SHD5412 & SHD5403)
-     -1 = Sai model hoac khong ro model -> LOAI
+      0 = Chuan 100% dung model (duy nhat) + dung thuong hieu
+      1 = Co dung model/thuong hieu nhung kem so sanh them model khac
+     -1 = Sai model hoac SAI THUONG HIEU (VD: tim Fasclean ma ra Ailla/Oxiclean/LG) -> LOAI
     """
-    if not req_models:
-        return 0
-    if not all(_t8_has_exact_model(title, rm) for rm in req_models):
+    txt = str(title or "").strip()
+    if not txt:
         return -1
-    cand_models = _t8_extract_model_codes(title)
-    other_models = [cm for cm in cand_models if cm not in req_models]
-    return 0 if not other_models else 1
+    txt_asc = _t8_ascii_vi(txt)
+    txt_compact = re.sub(r"[^a-z0-9]+", "", txt_asc)
 
-def _t8_collect_tiktok_smart(query: str, req_models: list[str], limit: int = 12) -> list[dict]:
-    """Quet TikTok 4 kenh (DDGS + Yahoo + Bing Base64 + Discover/Tag) chong nghen, khoa dung 1 model."""
+    if req_models:
+        if not all(_t8_has_exact_model(txt, rm) for rm in req_models):
+            return -1
+        cand_models = _t8_extract_model_codes(txt)
+        other_models = [cm for cm in cand_models if cm not in req_models]
+        return 0 if not other_models else 1
+
+    # Khong co ma model (VD: 'Ve sinh may giat Fasclean') -> BAT BUOC khop ten thuong hieu!
+    brands = list(req_brands or [])
+    if brands:
+        joined_b = "".join(brands)
+        if joined_b in txt_compact:
+            return 0
+        if all(b in txt_asc or b in txt_compact for b in brands):
+            return 0
+        if len(brands) >= 2 and any(len(b) >= 4 and (b in txt_asc or b in txt_compact) for b in brands):
+            return 1
+        return -1
+
+    # Truong hop ten SP hoan toan chung chung khong co ca model lan thuong hieu -> khop >= 55% tu khoa chinh
+    if query:
+        q_toks = [t for t in re.findall(r"[a-z0-9]{2,}", _t8_ascii_vi(query)) if len(t) >= 2]
+        if q_toks:
+            hit = sum(1 for t in q_toks if t in txt_asc)
+            return 0 if (hit / float(len(q_toks))) >= 0.55 else -1
+    return 0
+
+def _t8_probe_video_wh(vp: Path) -> tuple[int, int]:
+    """Do kich thuoc thuc te (width, height) cua file video (co tinh xoay 90/-90 do cua dien thoai)."""
+    if not vp or not Path(vp).exists():
+        return 0, 0
+    ffmpeg_exe = _get_ffmpeg_exe()
+    ffprobe_exe = str(Path(ffmpeg_exe).with_name("ffprobe.exe" if ffmpeg_exe.lower().endswith(".exe") else "ffprobe"))
+    if Path(ffprobe_exe).exists():
+        try:
+            pr = subprocess.run(
+                [
+                    ffprobe_exe, "-v", "error",
+                    "-select_streams", "v:0",
+                    "-show_entries", "stream=width,height:stream_tags=rotate:stream_side_data=rotation",
+                    "-of", "json",
+                    str(vp),
+                ],
+                capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=15,
+            )
+            if pr.returncode == 0 and (pr.stdout or "").strip().startswith("{"):
+                jd = json.loads(pr.stdout)
+                st0 = (jd.get("streams") or [{}])[0]
+                w = int(st0.get("width") or 0)
+                h = int(st0.get("height") or 0)
+                rot = 0
+                tags = st0.get("tags") or {}
+                if tags.get("rotate") is not None:
+                    try:
+                        rot = int(float(tags["rotate"]))
+                    except Exception:
+                        pass
+                for sd in (st0.get("side_data_list") or []):
+                    if isinstance(sd, dict) and sd.get("rotation") is not None:
+                        try:
+                            rot = int(float(sd["rotation"]))
+                        except Exception:
+                            pass
+                if abs(rot) % 180 == 90:
+                    w, h = h, w
+                if w > 0 and h > 0:
+                    return w, h
+        except Exception:
+            pass
+    # Du phong: doc stderr cua ffmpeg -i
+    try:
+        pr2 = subprocess.run(
+            [ffmpeg_exe, "-i", str(vp)],
+            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=12,
+        )
+        err_txt = pr2.stderr or ""
+        m_dim = re.search(r"Video:.*?(\d{3,4})x(\d{3,4})", err_txt)
+        if m_dim:
+            w, h = int(m_dim.group(1)), int(m_dim.group(2))
+            if re.search(r"rotation of\s*-?(?:90|270)|rotate\s*:\s*-?(?:90|270)", err_txt, re.I):
+                w, h = h, w
+            return w, h
+    except Exception:
+        pass
+    return 0, 0
+
+def _t8_is_vertical_9x16_file(vp: Path) -> tuple[bool, int, int]:
+    """Kiem tra file video tai ve co dung khung doc dien thoai (9:16 / portrait: height > width) khong."""
+    w, h = _t8_probe_video_wh(vp)
+    if w <= 0 or h <= 0:
+        return True, w, h
+    return (h > w and (h / float(w)) >= 1.25), w, h
+
+def _t8_collect_tiktok_smart(query: str, req_models: list[str], req_brands: list[str], limit: int = 12) -> list[dict]:
+    """Quet TikTok 5 kenh (DDGS + Yahoo + Bing Web Base64 + Bing Videos + TikTok Tag/Discover) uu tien thuong hieu & model."""
     import base64 as _b64, urllib.parse as _up, requests as _req
     out, seen = [], set()
     q_clean = re.sub(r"\s+", " ", str(query or "")).strip()
@@ -4862,26 +4990,43 @@ def _t8_collect_tiktok_smart(query: str, req_models: list[str], limit: int = 12)
         "Accept-Language": "vi-VN,vi;q=0.9,en;q=0.8",
     }
 
-    words = [w for w in re.split(r"\s+", q_clean) if w]
-    non_model_words = [w for w in words if _t8_norm_model_blob(w) not in req_models]
-    brand_hint = non_model_words[0] if non_model_words else ""
-    short_base = " ".join(non_model_words[:4]).strip()
-
+    m_str = " ".join(req_models).strip()
+    b_str = " ".join(req_brands).strip()
     search_queries: list[str] = []
     if req_models:
-        m_str = " ".join(req_models)
         search_queries.extend([
             f"site:tiktok.com {m_str}",
-            f"site:tiktok.com/@ {brand_hint} {m_str}".strip(),
-            f"site:tiktok.com {brand_hint} {m_str}".strip(),
-            f"tiktok {m_str} {short_base}".strip(),
+            f"site:tiktok.com {b_str} {m_str}".strip(),
+            f"site:tiktok.com/@ {b_str} {m_str}".strip(),
+            f"tiktok {b_str} {m_str} review".strip(),
         ])
-    if short_base:
-        search_queries.append(f"site:tiktok.com/@ {short_base}")
-    search_queries.append(f"site:tiktok.com/@ {q_clean}")
+    elif req_brands:
+        search_queries.extend([
+            f"site:tiktok.com {q_clean}",
+            f"site:tiktok.com {b_str}",
+            f"site:tiktok.com {b_str} review",
+            f"tiktok {q_clean}",
+            f"site:tiktok.com/@ {b_str}",
+        ])
+    else:
+        search_queries.extend([
+            f"site:tiktok.com {q_clean}",
+            f"tiktok {q_clean} review",
+            f"site:tiktok.com/@ {q_clean}",
+        ])
     search_queries = list(dict.fromkeys([q for q in search_queries if q.strip()]))
 
-    def _try_add(vu: str, title_hint: str = "", body_hint: str = "", src_tag: str = "tiktok", from_model_query: bool = False):
+    def _decode_b64_blob(html_t: str) -> str:
+        extra = []
+        for b64_u in re.findall(r"[?&]u=a1([A-Za-z0-9_-]{12,})", html_t or ""):
+            try:
+                pad = "=" * ((4 - len(b64_u) % 4) % 4)
+                extra.append(_b64.urlsafe_b64decode(b64_u + pad).decode("utf-8", errors="ignore"))
+            except Exception:
+                pass
+        return _up.unquote(html_t or "") + "\n" + "\n".join(extra)
+
+    def _try_add(vu: str, title_hint: str = "", body_hint: str = "", src_tag: str = "tiktok", from_targeted_q: bool = False):
         m = re.search(r"https?://(?:www\.|m\.)?tiktok\.com/@([A-Za-z0-9._-]+)/video/(\d{15,22})", str(vu or ""))
         if not m:
             return
@@ -4894,7 +5039,8 @@ def _t8_collect_tiktok_smart(query: str, req_models: list[str], limit: int = 12)
         merged_txt = f"{title_hint} {body_hint}".strip()
         title_show = (title_hint or body_hint or "").strip()
 
-        if (not title_show) or (req_models and _t8_model_match_rank(merged_txt, req_models) < 0):
+        need_oembed = (not title_show) or (_t8_model_match_rank(merged_txt, req_models, req_brands, q_clean) < 0)
+        if need_oembed:
             try:
                 oe = _req.get("https://www.tiktok.com/oembed", params={"url": clean_u}, headers=hdrs, timeout=5)
                 if oe.status_code == 200:
@@ -4908,7 +5054,7 @@ def _t8_collect_tiktok_smart(query: str, req_models: list[str], limit: int = 12)
             except Exception:
                 pass
 
-        if req_models and not merged_txt and from_model_query:
+        if not merged_txt and from_targeted_q and "_fetch_tiktok_meta_ytdlp" in globals():
             try:
                 yt_t, yt_a = _fetch_tiktok_meta_ytdlp(clean_u)
                 if yt_t:
@@ -4921,11 +5067,11 @@ def _t8_collect_tiktok_smart(query: str, req_models: list[str], limit: int = 12)
 
         if _t8_has_phone_or_contact(merged_txt):
             return
-        rk = _t8_model_match_rank(merged_txt, req_models)
-        if req_models and rk < 0:
+        rk = _t8_model_match_rank(merged_txt, req_models, req_brands, q_clean)
+        if rk < 0:
             return
 
-        sc = 1.0 if rk == 0 else 0.90
+        sc = 1.0 if rk == 0 else 0.92
         out.append({
             "url": clean_u,
             "title": (title_show or q_clean)[:160],
@@ -4939,25 +5085,24 @@ def _t8_collect_tiktok_smart(query: str, req_models: list[str], limit: int = 12)
 
     seed_pages: list[str] = []
 
-    # Kenh 1: DDGS
+    # Kenh 1: DDGS (text)
     try:
         try:
             from ddgs import DDGS as _DDGS
         except Exception:
             from duckduckgo_search import DDGS as _DDGS
-        for idx_q, q_dd in enumerate(search_queries[:4]):
+        for idx_q, q_dd in enumerate(search_queries[:5]):
             if len(out) >= limit:
                 break
-            has_m = bool(req_models and any(rm in q_dd.upper() for rm in req_models))
             rows = []
             for reg in ("vn-vi", "wt-wt"):
                 try:
                     with _DDGS() as _ddgs:
-                        rows = list(_ddgs.text(q_dd, region=reg, max_results=18) or [])
+                        rows = list(_ddgs.text(q_dd, region=reg, max_results=20) or [])
                     if rows:
                         break
                 except Exception:
-                    time.sleep(0.5)
+                    time.sleep(0.45)
                     continue
             for row in rows:
                 href = str(row.get("href") or row.get("link") or "")
@@ -4967,7 +5112,7 @@ def _t8_collect_tiktok_smart(query: str, req_models: list[str], limit: int = 12)
                         title_hint=str(row.get("title") or ""),
                         body_hint=str(row.get("body") or row.get("snippet") or ""),
                         src_tag="tiktok",
-                        from_model_query=has_m,
+                        from_targeted_q=True,
                     )
                     if len(out) >= limit:
                         break
@@ -4975,103 +5120,128 @@ def _t8_collect_tiktok_smart(query: str, req_models: list[str], limit: int = 12)
                     su = href.split("?")[0].rstrip("/")
                     if su not in seed_pages:
                         seed_pages.append(su)
-            if idx_q < 3 and len(out) < limit:
-                time.sleep(0.35)
+            if idx_q < 4 and len(out) < limit:
+                time.sleep(0.3)
     except Exception:
         pass
 
-    # Kenh 2: Yahoo Search
+    # Kenh 2: Yahoo Search HTML
     if len(out) < limit:
-        for q_y in search_queries[:3]:
+        for q_y in search_queries[:4]:
             if len(out) >= limit:
                 break
-            has_m = bool(req_models and any(rm in q_y.upper() for rm in req_models))
             try:
-                ry = _req.get(
-                    f"https://search.yahoo.com/search?p={_up.quote_plus(q_y)}&n=20",
-                    headers=hdrs,
-                    timeout=9,
-                )
+                ry = _req.get(f"https://search.yahoo.com/search?p={_up.quote_plus(q_y)}&n=25", headers=hdrs, timeout=9)
                 if ry.status_code == 200 and ry.text:
                     dec_y = _up.unquote(ry.text)
                     for m in re.finditer(r"https?://(?:www\.|m\.)?tiktok\.com/@[A-Za-z0-9._-]+/video/\d{15,22}", dec_y):
-                        _try_add(m.group(0), src_tag="tiktok", from_model_query=has_m)
+                        _try_add(m.group(0), src_tag="tiktok", from_targeted_q=True)
                         if len(out) >= limit:
                             break
+                    for sm in re.finditer(r"https?://(?:www\.|m\.)?tiktok\.com/(?:discover|tag)/[A-Za-z0-9._%-]+", dec_y):
+                        su = sm.group(0).split("?")[0].rstrip("/")
+                        if su not in seed_pages:
+                            seed_pages.append(su)
             except Exception:
                 pass
 
-    # Kenh 3: Bing Base64
+    # Kenh 3: Bing Web (giai ma Base64 u=a1...)
     if len(out) < limit:
-        for q_b in search_queries[:3]:
+        for q_b in search_queries[:4]:
             if len(out) >= limit:
                 break
-            has_m = bool(req_models and any(rm in q_b.upper() for rm in req_models))
             try:
-                rb = _req.get(
-                    f"https://www.bing.com/search?q={_up.quote_plus(q_b)}&count=25&mkt=vi-VN",
-                    headers=hdrs,
-                    timeout=8,
-                )
+                rb = _req.get(f"https://www.bing.com/search?q={_up.quote_plus(q_b)}&count=25&mkt=vi-VN", headers=hdrs, timeout=8)
                 if rb.status_code == 200 and rb.text:
-                    extra = []
-                    for b64_u in re.findall(r"[?&]u=a1([A-Za-z0-9_-]{12,})", rb.text):
-                        try:
-                            pad = "=" * ((4 - len(b64_u) % 4) % 4)
-                            extra.append(_b64.urlsafe_b64decode(b64_u + pad).decode("utf-8", errors="ignore"))
-                        except Exception:
-                            pass
-                    blob = _up.unquote(rb.text) + "\n" + "\n".join(extra)
+                    blob = _decode_b64_blob(rb.text)
                     for m in re.finditer(r"https?://(?:www\.|m\.)?tiktok\.com/@[A-Za-z0-9._-]+/video/\d{15,22}", blob):
-                        _try_add(m.group(0), src_tag="tiktok", from_model_query=has_m)
+                        _try_add(m.group(0), src_tag="tiktok", from_targeted_q=True)
+                        if len(out) >= limit:
+                            break
+                    for sm in re.finditer(r"https?://(?:www\.|m\.)?tiktok\.com/(?:discover|tag)/[A-Za-z0-9._%-]+", blob):
+                        su = sm.group(0).split("?")[0].rstrip("/")
+                        if su not in seed_pages:
+                            seed_pages.append(su)
+            except Exception:
+                pass
+
+    # Kenh 4: Bing Videos (rat nhay voi link TikTok video)
+    if len(out) < limit:
+        bv_qs = [f"tiktok {b_str or m_str or q_clean}", f"site:tiktok.com {q_clean}"]
+        for q_bv in list(dict.fromkeys(bv_qs)):
+            if len(out) >= limit:
+                break
+            try:
+                rbv = _req.get(f"https://www.bing.com/videos/search?q={_up.quote_plus(q_bv)}&mkt=vi-VN", headers=hdrs, timeout=8)
+                if rbv.status_code == 200 and rbv.text:
+                    blob_v = _decode_b64_blob(rbv.text)
+                    for m in re.finditer(r"https?://(?:www\.|m\.)?tiktok\.com/@[A-Za-z0-9._-]+/video/\d{15,22}", blob_v):
+                        _try_add(m.group(0), src_tag="tiktok", from_targeted_q=True)
                         if len(out) >= limit:
                             break
             except Exception:
                 pass
 
-    # Kenh 4: TikTok /tag/ & /discover/
+    # Kenh 5: Boc trang TikTok /tag/ & /discover/ theo model hoac thuong hieu
     if len(out) < limit:
-        if req_models:
-            for rm in req_models:
-                for gen_u in (f"https://www.tiktok.com/tag/{rm.lower()}", f"https://www.tiktok.com/discover/{rm.lower()}"):
-                    if gen_u not in seed_pages:
-                        seed_pages.append(gen_u)
-        for sp_u in seed_pages[:4]:
+        slug_q = re.sub(r"[^a-z0-9]+", "-", _t8_ascii_vi(q_clean)).strip("-")
+        for tk_seed in (req_models + req_brands):
+            t_low = tk_seed.lower()
+            for gen_u in (f"https://www.tiktok.com/tag/{t_low}", f"https://www.tiktok.com/discover/{t_low}"):
+                if gen_u not in seed_pages:
+                    seed_pages.append(gen_u)
+        if slug_q:
+            du = f"https://www.tiktok.com/discover/{slug_q}"
+            if du not in seed_pages:
+                seed_pages.append(du)
+        for sp_u in seed_pages[:5]:
             if len(out) >= limit:
                 break
             try:
                 rs = _req.get(sp_u, headers=hdrs, timeout=8)
-                if rs.status_code == 200 and rs.text and "_extract_videos_from_tiktok_html" in globals():
-                    for v_it in _extract_videos_from_tiktok_html(rs.text):
-                        _try_add(str(v_it.get("url") or ""), title_hint=str(v_it.get("title") or ""), src_tag="tiktok", from_model_query=True)
-                        if len(out) >= limit:
-                            break
+                if rs.status_code == 200 and rs.text:
+                    if "_extract_videos_from_tiktok_html" in globals():
+                        for v_it in _extract_videos_from_tiktok_html(rs.text):
+                            _try_add(str(v_it.get("url") or ""), title_hint=str(v_it.get("title") or ""), src_tag="tiktok", from_targeted_q=True)
+                            if len(out) >= limit:
+                                break
+                    else:
+                        for m in re.finditer(r"https?://(?:www\.|m\.)?tiktok\.com/@[A-Za-z0-9._-]+/video/\d{15,22}", rs.text):
+                            _try_add(m.group(0), src_tag="tiktok", from_targeted_q=True)
+                            if len(out) >= limit:
+                                break
             except Exception:
                 pass
 
     pure = [x for x in out if x.get("_model_rank", 0) == 0]
-    if req_models and len(pure) >= 3:
+    if (req_models or req_brands) and len(pure) >= 3:
         out = pure
     out.sort(key=lambda x: (x.get("_model_rank", 1), -float(x.get("score") or 0.9)))
     return out
 
 
-def _t8_collect_youtube_exact_model(query: str, req_models: list[str], limit: int = 10) -> tuple[list[dict], list[dict]]:
-    vert_out, horiz_out, seen_ids = [], [], set()
+def _t8_collect_youtube_shorts_strict(query: str, req_models: list[str], req_brands: list[str], limit: int = 12) -> list[dict]:
+    """Chi lay YouTube Shorts doc 9:16 dung DUNG model & thuong hieu (CAM YouTube ngang 16:9)."""
+    vert_out, seen_ids = [], set()
     q_clean = re.sub(r"\s+", " ", str(query or "")).strip()
-    words = [w for w in re.split(r"\s+", q_clean) if w]
-    non_model = [w for w in words if _t8_norm_model_blob(w) not in req_models]
-    brand = non_model[0] if non_model else ""
+    m_str = " ".join(req_models).strip()
+    b_str = " ".join(req_brands).strip()
 
-    yt_queries = [f"{' '.join(req_models)} shorts", f"{brand} {' '.join(req_models)} review".strip(), q_clean] if req_models else [f"{q_clean} shorts", q_clean]
+    yt_queries: list[str] = []
+    if req_models:
+        yt_queries.extend([f"{m_str} #shorts", f"{b_str} {m_str} shorts".strip(), f"{q_clean} shorts"])
+    elif req_brands:
+        yt_queries.extend([f"{q_clean} #shorts", f"{b_str} #shorts", f"{b_str} review shorts"])
+    else:
+        yt_queries.extend([f"{q_clean} #shorts", f"{q_clean} shorts"])
     yt_queries = list(dict.fromkeys([q for q in yt_queries if q.strip()]))
 
     for yq in yt_queries:
-        if len(vert_out) >= limit and len(horiz_out) >= limit:
+        if len(vert_out) >= limit:
             break
         try:
             proc = subprocess.run(
-                [sys.executable, "-m", "yt_dlp", "--flat-playlist", "--dump-single-json", "--no-warnings", f"ytsearch18:{yq}"],
+                [sys.executable, "-m", "yt_dlp", "--flat-playlist", "--dump-single-json", "--no-warnings", f"ytsearch20:{yq}"],
                 capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=35,
             )
             if proc.returncode != 0 or not (proc.stdout or "").strip():
@@ -5086,51 +5256,55 @@ def _t8_collect_youtube_exact_model(query: str, req_models: list[str], limit: in
                 title = str(ent.get("title") or "").strip()
                 desc = str(ent.get("description") or "").strip()
                 dur = float(ent.get("duration") or 0.0)
-                if dur and (dur < 8.0 or dur > 420.0):
+                if dur and (dur < 8.0 or dur > 65.0):
+                    continue
+                raw_u = str(ent.get("url") or ent.get("webpage_url") or "").strip()
+                # Bat buoc phai la Shorts (URL chua /shorts/ hoac thoi luong <= 62s)
+                is_short = ("/shorts/" in raw_u.lower()) or (8.0 <= dur <= 62.0)
+                if not is_short:
                     continue
                 if _t8_has_phone_or_contact(f"{title} {desc}"):
                     continue
-                rk = _t8_model_match_rank(f"{title} {desc}", req_models)
-                if req_models and rk < 0:
+                rk = _t8_model_match_rank(f"{title} {desc}", req_models, req_brands, q_clean)
+                if rk < 0:
                     continue
                 seen_ids.add(vid_id)
-                raw_u = str(ent.get("url") or ent.get("webpage_url") or "").strip()
-                is_short = ("/shorts/" in raw_u.lower()) or (8.0 <= dur <= 62.0)
-                final_u = f"https://www.youtube.com/shorts/{vid_id}" if is_short else f"https://www.youtube.com/watch?v={vid_id}"
-                sc = 1.0 if rk == 0 else 0.90
-                row_d = {
+                final_u = f"https://www.youtube.com/shorts/{vid_id}"
+                sc = 1.0 if rk == 0 else 0.92
+                vert_out.append({
                     "url": final_u,
                     "title": title[:160],
                     "author": str(ent.get("uploader") or ent.get("channel") or ""),
-                    "source": "yt_shorts" if is_short else "youtube",
+                    "source": "yt_shorts",
                     "score": sc,
                     "pct": int(round(sc * 100)),
                     "match_tier": "exact",
                     "_model_rank": rk,
-                }
-                (vert_out if is_short else horiz_out).append(row_d)
+                })
         except Exception:
             continue
 
     vert_out.sort(key=lambda x: (x.get("_model_rank", 1), -float(x.get("score") or 0.9)))
-    horiz_out.sort(key=lambda x: (x.get("_model_rank", 1), -float(x.get("score") or 0.9)))
-    return vert_out, horiz_out
+    return vert_out
 
 
-def _search_tiktok_videos(query: str, max_results: int = 8, auto_expand: bool = True, shopee_links_raw: str = "") -> list[dict]:
+def _search_tiktok_videos(query: str, max_results: int = 10, auto_expand: bool = True, shopee_links_raw: str = "") -> list[dict]:
     """
-    LUAT CUNG:
-    1) Khoa dung 1 MODEL duy nhat (loai bo clip so sanh 2 model nhu SHD5412 & SHD5403 khi da co >=5 clip chuan).
-    2) Uu tien 100% TIKTOK 9:16: neu TikTok du >=5 video chuan -> CHI DUNG TIKTOK (0% YouTube).
-    3) Neu TikTok <5 video -> bu them YT Shorts 9:16 dung 1 model truoc, sau cung moi bu YouTube ngang dung 1 model.
+    LUAT CUNG (UU TIEN TIKTOK #1 + GAN CUNG 9:16 + DUNG THUONG HIEU & MODEL):
+    1) Khoa dung THUONG HIEU (VD: Fasclean) & MA MODEL (VD: SHD5403) — loai sach clip hang khac.
+    2) Quet 5 kenh TIKTOK truoc: du >= 5 clip TikTok -> CHI DUNG 100% TIKTOK (0% YouTube).
+    3) Neu TikTok < 5 clip -> chi bu them nguon DOC 9:16 (Shopee Video / Reels / YouTube Shorts) dung thuong hieu & model.
+       KHONG tu dong keo YouTube ngang 16:9 vao.
     """
-    target_n = max(6, int(max_results or 8))
-    min_need = 5
+    target_n = max(8, int(max_results or 10))
+    min_tiktok_only = 5
     req_models = _t8_extract_model_codes(query)
+    req_brands = _t8_extract_brand_tokens(query, req_models)
     has_manual_sh = bool(str(shopee_links_raw or "").strip())
 
-    tt_items = _t8_collect_tiktok_smart(query, req_models=req_models, limit=max(target_n, 12))
-    if len(tt_items) >= min_need and not has_manual_sh:
+    # Buoc 1: Quet 5 kenh TikTok truoc
+    tt_items = _t8_collect_tiktok_smart(query, req_models=req_models, req_brands=req_brands, limit=max(target_n, 14))
+    if len(tt_items) >= min_tiktok_only and not has_manual_sh:
         return tt_items[:target_n]
 
     merged = list(tt_items)
@@ -5140,55 +5314,52 @@ def _search_tiktok_videos(query: str, max_results: int = 8, auto_expand: bool = 
         m = re.search(r"(?:v=|/shorts/|/video/|/reel/)([A-Za-z0-9_-]{6,24})", u)
         seen_ids.add(m.group(1) if m else u)
 
-    extra_vert, extra_horiz = [], []
+    extra_vert: list[dict] = []
 
-    def _add_extra(it_list: list[dict]):
+    def _add_vert_only(it_list: list[dict]):
         for it in it_list:
             u = str(it.get("url") or "").strip()
             if not u:
+                continue
+            ul = u.lower()
+            srcl = str(it.get("source") or "").lower()
+            # GAN CUNG 9:16 — chi nhan TikTok / Shopee / Reels / Douyin / YouTube Shorts
+            is_916 = any(t in ul for t in ("tiktok.com", "/shorts/", "shopee", "shp.ee", "reel", "douyin")) or any(t in srcl for t in ("tiktok", "short", "shopee", "reel", "douyin"))
+            if not is_916:
                 continue
             m = re.search(r"(?:v=|/shorts/|/video/|/reel/)([A-Za-z0-9_-]{6,24})", u)
             k = m.group(1) if m else u
             if k in seen_ids:
                 continue
             title = str(it.get("title") or "")
-            rk = _t8_model_match_rank(title, req_models)
-            if req_models and rk < 0:
+            if _t8_has_phone_or_contact(title):
+                continue
+            rk = _t8_model_match_rank(title, req_models, req_brands, query)
+            if rk < 0:
                 continue
             seen_ids.add(k)
             it_cp = dict(it)
             it_cp["_model_rank"] = rk
             if "pct" not in it_cp:
                 it_cp["pct"] = int(round(float(it_cp.get("score") or 0.95) * 100))
-            ul = u.lower()
-            srcl = str(it.get("source") or "").lower()
-            is_916 = any(t in ul for t in ("tiktok.com", "/shorts/", "shopee", "shp.ee", "reel", "douyin")) or any(t in srcl for t in ("tiktok", "short", "shopee", "reel", "douyin"))
-            (extra_vert if is_916 else extra_horiz).append(it_cp)
+            extra_vert.append(it_cp)
 
-    yt_v, yt_h = _t8_collect_youtube_exact_model(query, req_models=req_models, limit=max(target_n, 10))
-    _add_extra(yt_v)
-    _add_extra(yt_h)
+    # Buoc 2: Bo sung CHI YouTube Shorts 9:16 dung thuong hieu & model
+    yt_shorts = _t8_collect_youtube_shorts_strict(query, req_models=req_models, req_brands=req_brands, limit=max(target_n, 12))
+    _add_vert_only(yt_shorts)
 
-    if has_manual_sh or (len(merged) + len(extra_vert) + len(extra_horiz) < target_n):
+    # Buoc 3: Goi nguon cu neu co link Shopee dan tay hoac van thieu nguon doc 9:16
+    if has_manual_sh or (len(merged) + len(extra_vert) < target_n):
         try:
             fb_raw = list(_t8_prev_search_final(query, max_results=target_n, auto_expand=auto_expand, shopee_links_raw=shopee_links_raw) or [])
         except TypeError:
             fb_raw = list(_t8_prev_search_final(query, max_results=target_n, auto_expand=auto_expand) or [])
-        _add_extra(fb_raw)
+        _add_vert_only(fb_raw)
 
-    all_vert = list(merged) + extra_vert
-    all_horiz = list(extra_horiz)
-    pure_vert = [x for x in all_vert if x.get("_model_rank", 0) == 0]
-    pure_horiz = [x for x in all_horiz if x.get("_model_rank", 0) == 0]
-
-    if req_models and len(pure_vert) >= min_need:
-        final_pool = pure_vert
-    elif req_models and (len(pure_vert) + len(pure_horiz)) >= min_need:
-        final_pool = pure_vert + pure_horiz[:max(0, target_n - len(pure_vert))]
-    else:
-        final_pool = all_vert
-        if len(final_pool) < max(min_need, target_n):
-            final_pool += all_horiz[:max(0, max(min_need, target_n) - len(final_pool))]
+    final_pool = list(merged) + extra_vert
+    pure_pool = [x for x in final_pool if x.get("_model_rank", 0) == 0]
+    if (req_models or req_brands) and len(pure_pool) >= min_tiktok_only:
+        final_pool = pure_pool
 
     def _sort_key(it):
         u = str(it.get("url") or "").lower()
@@ -5197,10 +5368,8 @@ def _search_tiktok_videos(query: str, max_results: int = 8, auto_expand: bool = 
             plat = 0
         elif any(t in u for t in ("shopee", "shp.ee", "reel", "douyin")) or any(t in srcl for t in ("shopee", "reel", "douyin")):
             plat = 1
-        elif "/shorts/" in u or "short" in srcl:
-            plat = 2
         else:
-            plat = 3
+            plat = 2
         return (plat, int(it.get("_model_rank", 1)), -float(it.get("score") or 0.8))
 
     final_pool.sort(key=_sort_key)
@@ -6308,6 +6477,16 @@ def _t8_run_background_job(job_id: str, snap: dict) -> None:
                 )
                 dest = work_dir / f"src_{len(downloaded)+1:02d}.mp4"
                 if _download_video(it, dest):
+                    # === P8_STRICT_9X16_DOWNLOAD_CHECK_START ===
+                    _ok_916, _vw, _vh = _t8_is_vertical_9x16_file(dest)
+                    if not _ok_916:
+                        try:
+                            dest.unlink(missing_ok=True)
+                        except Exception:
+                            pass
+                        _upd(log=f"⏭️ Bỏ nguồn #{idx} vì video ngang ({_vw}x{_vh}) — chỉ nhận khung dọc 9:16.")
+                        continue
+                    # === P8_STRICT_9X16_DOWNLOAD_CHECK_END ===
                     downloaded.append(dest)
                     used_items.append(it)
                     if it.get("title"):
