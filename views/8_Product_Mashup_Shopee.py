@@ -3270,7 +3270,7 @@ def _t8_pro_editor_plan_scenes(
                             v_sheet_ids = [c["id"] for c in sheet_cands if c["vid_idx"] == v_idx]
                             if v_sheet_ids:
                                 rej_cnt = sum(1 for cid in v_sheet_ids if cid in banned_ids)
-                                if rej_cnt / float(len(v_sheet_ids)) >= 0.55:
+                                if rej_cnt / float(len(v_sheet_ids)) >= 0.40:
                                     dirty_v_indices.add(v_idx)
 
                         used_ids = set()
@@ -3306,10 +3306,18 @@ def _t8_pro_editor_plan_scenes(
             if c["vid_idx"] in used_ts_by_vid:
                 used_ts_by_vid[c["vid_idx"]].append(c["ts"])
 
+        banned_ts_by_vid: dict[int, list[float]] = {idx: [] for (idx, _, _) in usable_videos}
+        for _bid in banned_ids:
+            _bc_obj = candidates_by_id.get(_bid)
+            if _bc_obj is not None:
+                banned_ts_by_vid.setdefault(_bc_obj["vid_idx"], []).append(float(_bc_obj["ts"]))
+
         def _pick_best_unused(v_idx: int, min_gap: float = 1.6) -> dict | None:
             pool_v = sorted(candidates_by_vid.get(v_idx, []), key=lambda x: -x["score"])
             for cand in pool_v:
                 if cand["id"] in used_ids or cand["id"] in banned_ids:
+                    continue
+                if any(abs(cand["ts"] - bt) < 2.5 for bt in banned_ts_by_vid.get(v_idx, [])):
                     continue
                 if all(abs(cand["ts"] - ut) >= min_gap for ut in used_ts_by_vid.get(v_idx, [])):
                     return cand
@@ -3415,7 +3423,12 @@ def _plan_ai_highlight_cuts(*args, **kwargs):
     v_paths = ba.get("video_paths") or (args[0] if len(args) > 0 else [])
     prod = str(ba.get("product_name") or (args[1] if len(args) > 1 else ""))
     t_dur = float(ba.get("target_duration") or ba.get("duration") or (args[2] if len(args) > 2 and isinstance(args[2], (int, float)) else 28.0))
-    api_k = str(ba.get("api_key") or ba.get("gemini_api_key") or "")
+    api_k = str(ba.get("api_key") or ba.get("gemini_api_key") or "").strip()
+    if not api_k and "_get_gemini_key" in globals():
+        try:
+            api_k = str(_get_gemini_key("") or "").strip()
+        except Exception:
+            pass
     try:
         plan, note = _t8_pro_editor_plan_scenes(
             video_paths=list(v_paths or []),
@@ -5883,7 +5896,7 @@ cfg["ai_wm_clean_mode"] = st.selectbox(
 
 c_opt1, c_opt2, c_opt3 = st.columns(3)
 with c_opt1:
-    num_videos = st.slider("Số video TikTok cần tìm & cắt ghép", 2, 6, 4)
+    num_videos = st.slider("Số video ngoài (TikTok/YouTube) cần tìm & cắt ghép", 3, 10, 5)
 with c_opt2:
     target_duration = st.slider("Thời lượng video đầu ra (giây)", 15, 45, 25)
 with c_opt3:
@@ -6247,7 +6260,7 @@ def _t8_run_background_job(job_id: str, snap: dict) -> None:
                     _LAST_DOWNLOAD_ERRORS.extend(sh_errs)
             else:
                 _upd(status="running", pct=8, stage=f"Đang tìm video sản phẩm cho: {product_name}...", log=f"Tìm tự động trên TikTok/YouTube cho: {product_name}")
-                pool_target = max(num_videos * 2, num_videos + 4)
+                pool_target = max(num_videos * 2 + 2, 12)
                 st.session_state.pop("p8_bytes_cache", None)
                 st.session_state.pop("p8_bytes_cache", None)
                 items = _search_tiktok_videos(product_name, max_results=pool_target, auto_expand=auto_expand_kw, shopee_links_raw="")
@@ -6344,6 +6357,31 @@ def _t8_run_background_job(job_id: str, snap: dict) -> None:
                     _upd(log=f'Đã tự cắt bỏ {_tr_sec:.1f}s outro đen/CapCut cuối clip {_vp_tr.name}')
                 _trimmed_list.append(_vp_new)
             downloaded = _trimmed_list
+            # === P8_INJECT_UNBOX_WORKER_START ===
+            _ubx_paths_raw = [str(x) for x in (snap.get("user_unbox_paths") or []) if str(x).strip()]
+            _ubx_ready: list[Path] = []
+            for _u_i, _u_str in enumerate(_ubx_paths_raw, 1):
+                try:
+                    _u_src = Path(_u_str)
+                    if not _u_src.exists() or _u_src.stat().st_size < 10_000:
+                        continue
+                    _u_ext = _u_src.suffix.lower() if _u_src.suffix.lower() in (".mp4", ".mov", ".mkv", ".webm") else ".mp4"
+                    _u_dst = work_dir / f"user_unbox_{_u_i:02d}{_u_ext}"
+                    import shutil as _sh_ubx
+                    _sh_ubx.copy2(_u_src, _u_dst)
+                    try:
+                        _u_src.unlink(missing_ok=True)
+                    except Exception:
+                        pass
+                    if _get_duration(_u_dst) >= 1.5:
+                        _ubx_ready.append(_u_dst)
+                except Exception:
+                    pass
+            if _ubx_ready:
+                _ext_cnt = len(downloaded)
+                downloaded = _ubx_ready + downloaded
+                _upd(log=f"📦 Đã nạp {len(_ubx_ready)} video tự quay Unbox trộn cùng {_ext_cnt} video nguồn ngoài (tổng {len(downloaded)} video).")
+            # === P8_INJECT_UNBOX_WORKER_END ===
             if not downloaded:
                 _upd(status="error", pct=100, stage="Tất cả clip đều là ảnh tĩnh.", extra={"error_msg": "Các nguồn tải về đều bị đứng hình/ảnh tĩnh."})
                 return
@@ -6357,6 +6395,8 @@ def _t8_run_background_job(job_id: str, snap: dict) -> None:
                 work_dir=work_dir,
                 use_ai_vision=bool(cfg_snap.get("ai_highlight_cut", True)),
             )
+            if cut_note:
+                _upd(log=cut_note)
             _upd(pct=50, log=f"Kế hoạch cắt gốc: {cut_note}")
 
             ai_wm_boxes_map = {}
@@ -6494,6 +6534,17 @@ def _t8_get_video_bytes(path_str: str, job_id: str) -> bytes | None:
         cache[ck] = p.read_bytes()
     return cache[ck]
 
+# === P8_USER_UNBOX_UPLOAD_START ===
+user_unbox_files = st.file_uploader(
+    "📦 Video tự quay Unbox / trên tay sản phẩm (Tùy chọn — có hoặc không đều chạy)",
+    type=["mp4", "mov", "mkv", "webm"],
+    accept_multiple_files=True,
+    key="p8_user_unbox_files",
+    help="Ném 1 hoặc nhiều video bạn tự quay unbox vào đây. AI sẽ tự cắt 2–4 cảnh thật sắc nét nhất trộn vào, và VẪN tìm tải đủ số video ngoài (mặc định ≥ 5 video TikTok/YouTube) để xào nấu chung.",
+)
+if user_unbox_files:
+    st.caption(f"✅ Đã chọn {len(user_unbox_files)} video tự quay Unbox — sẽ cắt 2–4 cảnh thật trộn đều cùng {int(num_videos)} video ngoài.")
+# === P8_USER_UNBOX_UPLOAD_END ===
 if st.button("🚀 Chạy ngầm: tải Shopee sạch / tìm video, lắp ghép & xuất biến thể", type="primary", use_container_width=True):
     if not product_name.strip():
         st.warning("Hãy nhập tên sản phẩm trước khi chạy.")
@@ -6518,9 +6569,28 @@ if st.button("🚀 Chạy ngầm: tải Shopee sạch / tìm video, lắp ghép 
         "error_msg": "",
     }
     _t8_bg.write_job(new_jid, init_data, set_latest=True)
+    # === P8_SAVE_UNBOX_SNAP_START ===
+    _saved_unbox_paths: list[str] = []
+    if user_unbox_files:
+        _ubx_stage_dir = Path(tempfile.gettempdir()) / "t8_unbox_uploads"
+        _ubx_stage_dir.mkdir(parents=True, exist_ok=True)
+        _ubx_ts = time.strftime("%Y%m%d_%H%M%S")
+        for _ui_i, _uf in enumerate(user_unbox_files, 1):
+            try:
+                _u_ext = Path(str(getattr(_uf, "name", "") or "unbox.mp4")).suffix.lower()
+                if _u_ext not in (".mp4", ".mov", ".mkv", ".webm"):
+                    _u_ext = ".mp4"
+                _u_dst = _ubx_stage_dir / f"user_unbox_{_ubx_ts}_{_ui_i:02d}{_u_ext}"
+                _u_dst.write_bytes(_uf.getvalue())
+                if _u_dst.exists() and _u_dst.stat().st_size > 10_000:
+                    _saved_unbox_paths.append(str(_u_dst))
+            except Exception:
+                pass
+    # === P8_SAVE_UNBOX_SNAP_END ===
     snap_payload = {
         "product_name": product_name.strip(),
         "shopee_links_raw": str(st.session_state.get("tab8_shopee_links_raw", "") or "").strip(),
+        "user_unbox_paths": _saved_unbox_paths,
         "num_videos": int(num_videos),
         "target_duration": int(target_duration),
         "num_variants": int(num_variants),
