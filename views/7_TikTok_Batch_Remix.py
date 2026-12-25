@@ -309,6 +309,24 @@ def _list_drop_bgms() -> list[Path]:
     return sorted([p for p in DROP_BGM_DIR.glob("*.mp3") if p.stat().st_size > 10_000])
 
 
+# === T6_UNIFIED_BGM_SYNC_START ===
+from studio_all_in_one.unified_bgm_manager import list_all_unified_bgms as _t6_list_all_unified_bgms
+_t6_orig__list_drop_bgms = _list_drop_bgms
+def _list_drop_bgms(*args, **kwargs):
+    _uni = _t6_list_all_unified_bgms()
+    try:
+        _samp = _t6_orig__list_drop_bgms(*args, **kwargs)
+        if isinstance(_samp, dict):
+            _d = {p.name: p for p in _uni}
+            return _d
+        if isinstance(_samp, (list, tuple)) and _samp and isinstance(_samp[0], str):
+            return [str(p) for p in _uni]
+    except Exception:
+        pass
+    return _uni
+# === T6_UNIFIED_BGM_SYNC_END ===
+
+
 # ================= HELPERS: TÁCH & BIẾN ĐỔI SUB AI =================
 def _rewrite_sub_with_gemini(src_mp4: Path, fallback_title: str, api_key: str) -> str:
     """Tách audio gốc từ video → gọi Gemini chép & viết lại sub mới khác bản gốc (giống Auto Shopee Video)."""
@@ -1317,4 +1335,9 @@ try:
 except Exception as _t6_bgm_err:
     import streamlit as _st_err
     _st_err.warning(f"Lỗi hiển thị mục tải nhạc YouTube: {_t6_bgm_err}")
+
+# === T6_GLOBAL_BGM_MANAGER_UI_START ===
+from studio_all_in_one.unified_bgm_manager import render_global_bgm_manager_ui as _t6_render_bgm_mgr
+_t6_render_bgm_mgr(key_prefix="t6_bgm_mgr", expanded=True)
+# === T6_GLOBAL_BGM_MANAGER_UI_END ===
 # === TAB6_YT_BGM_CLIMAX_END ===

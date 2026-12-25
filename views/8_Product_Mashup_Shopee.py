@@ -362,6 +362,13 @@ def _list_all_bgms() -> list[Path]:
     return found
 
 
+# === T7_UNIFIED_BGM_SYNC_START ===
+from studio_all_in_one.unified_bgm_manager import list_all_unified_bgms as _t7_list_all_unified_bgms
+def _list_all_bgms(*args, **kwargs):
+    return _t7_list_all_unified_bgms()
+# === T7_UNIFIED_BGM_SYNC_END ===
+
+
 # ========================== TÌM & LỌC VIDEO TIKTOK CHUẨN SẢN PHẨM (TỰ XOAY VÒNG TỪ KHÓA) ==========================
 
 _GENERIC_CATEGORY_WORDS = {
