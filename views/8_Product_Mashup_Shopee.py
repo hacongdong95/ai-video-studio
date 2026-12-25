@@ -1515,12 +1515,66 @@ def _wrap_text_lines(draw: ImageDraw.ImageDraw, text: str, font, max_w: int, str
     return lines[:2]
 
 
-def _render_sub_overlay_image(text: str, cfg: dict[str, Any], out_size: tuple[int, int] = (720, 1280)) -> Image.Image:
+def _render_sub_overlay_image(text: str, cfg: dict[str, Any], out_size: tuple[int, int] = (1080, 1920)) -> Image.Image:
     W, H = out_size
     scale = W / 720.0
     canvas = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-    if not text.strip():
+    if not str(text or "").strip():
         return canvas
+
+    draw = ImageDraw.Draw(canvas)
+    txt = str(text).strip()
+    if cfg.get("sub_upper"):
+        txt = txt.upper()
+    font_sz = max(18, int(round(float(cfg.get("sub_font_size", 32)) * scale)))
+    stroke_w = max(0, int(round(float(cfg.get("sub_stroke_w", 2)) * scale)))
+    font = _load_vietnamese_font(font_sz, bold=bool(cfg.get("sub_bold", True)))
+
+    margin_x = int(round(28 * scale))
+    pad_x = int(round(22 * scale))
+    pad_y = int(round(14 * scale))
+    max_w = min(W - 2 * (margin_x + pad_x), int(W * (max(48.0, min(90.0, float(cfg.get("sub_max_w", 84)))) / 100.0)))
+    lines = _wrap_text_lines(draw, txt, font, max_w, stroke_w)
+    if not lines:
+        return canvas
+
+    line_bboxes = [draw.textbbox((0, 0), ln, font=font, stroke_width=stroke_w) for ln in lines]
+    line_ws = [max(1, b[2] - b[0]) for b in line_bboxes]
+    line_hs = [max(font_sz, b[3] - b[1]) for b in line_bboxes]
+    line_gap = int(round(font_sz * 0.28))
+    total_h = sum(line_hs) + line_gap * (len(lines) - 1)
+    block_w = min(W - 2 * (margin_x + pad_x), max(line_ws))
+
+    # Giu chuan toa do Y tu tren xuong theo preset (mac dinh 76% chuan TikTok/Shopee, khong cham day)
+    y_pct = max(12.0, min(90.0, float(cfg.get("sub_y_pct", 76))))
+    box_h = total_h + pad_y * 2
+    box_w = min(W - 2 * margin_x, block_w + pad_x * 2)
+    bx0 = (W - box_w) // 2
+    by0 = int(round(H * (y_pct / 100.0))) - box_h // 2
+    by0 = max(int(H * 0.08), min(H - box_h - int(round(24 * scale)), by0))
+    top_y = by0 + pad_y
+
+    if cfg.get("sub_bg_on", True):
+        bg_op = max(0, min(255, int(round(float(cfg.get("sub_bg_op", 12)) * 2.55))))
+        bg_rgba = _hex_to_rgba(str(cfg.get("sub_bg_color", "#0000ff")), bg_op)
+        radius = int(round(float(cfg.get("sub_bg_radius", 16)) * scale))
+        draw.rounded_rectangle([bx0, by0, bx0 + box_w, by0 + box_h], radius=radius, fill=bg_rgba)
+
+    text_rgba = _hex_to_rgba(str(cfg.get("sub_text_color", "#FFF59B")), 255)
+    stroke_rgba = _hex_to_rgba(str(cfg.get("sub_stroke_color", "#000000")), 255)
+    cur_y = top_y
+    for ln, lw, lh, bb in zip(lines, line_ws, line_hs, line_bboxes):
+        x = (W - lw) // 2 - bb[0]
+        # Can giua dong chu vao dung tam chieu cao lh (tranh chu tieng Viet co dau bi lech tren/duoi)
+        real_h = bb[3] - bb[1]
+        y = cur_y + (lh - real_h) // 2 - bb[1]
+        if cfg.get("sub_shadow", True):
+            sh_off = max(2, int(round(3 * scale)))
+            draw.text((x + sh_off, y + sh_off), ln, font=font, fill=(0, 0, 0, 165))
+        draw.text((x, y), ln, font=font, fill=text_rgba, stroke_width=stroke_w, stroke_fill=stroke_rgba)
+        cur_y += lh + line_gap
+
+    return canvas
 
     draw = ImageDraw.Draw(canvas)
     txt = text.upper() if cfg.get("sub_upper") else text
@@ -2998,7 +3052,6 @@ def _t8_is_user_unbox_video(vp: Path) -> bool:
 
 
 def _t8_score_frame_pil(img_path: Path) -> float:
-    """Cham diem do sac net, anh sang va mau sac cua khung hinh (loai khung den/trang/mo)."""
     from PIL import Image, ImageFilter, ImageStat
     try:
         with Image.open(img_path) as im:
@@ -3019,7 +3072,6 @@ def _t8_score_frame_pil(img_path: Path) -> float:
 
 
 def _t8_interleave_no_adjacent_same_video(cuts: list[dict]) -> list[dict]:
-    """Sap xep dan xen de KHONG BAO GIO noi 2 canh lien tiep tu cung 1 video (neu co >= 2 video)."""
     if len(cuts) <= 2:
         return cuts
     act_order = {"hook": 0, "detail": 1, "demo": 2, "result": 3}
@@ -3048,7 +3100,6 @@ def _t8_fit_cut_durations(
     dur_map: dict[int, float],
     target_duration: float,
 ) -> list[tuple[Path, float, float, str]]:
-    """Can nhip cat chuyen nghiep (Hook nhanh ~1.9s, Demo ~2.2s, Chot ~2.5s) khop tong thoi luong."""
     if not cuts:
         return []
     n = len(cuts)
@@ -3088,11 +3139,11 @@ def _t8_pro_editor_plan_scenes(
     api_key: str = "",
 ) -> tuple[list[tuple[Path, float, float, str]], str]:
     """
-    AI Editor chuyen nghiep chuan Shopee Video 9:16:
-    - Cam tuyet doi khung hinh/video dinh SDT (09xx/08xx...), Zalo, link web, QR, hop chu de lon, split-screen
-    - Blacklist thang tay dirty_videos / rejected_ids de buoc bu canh KHONG BAO GIO keo nguoc clip ban vao
-    - Neu co video tu quay Unbox (user_unbox_*): bat buoc cat 2-4 canh sac net tron deu voi >= 5 video ngoai
-    - Dam bao >= 10 canh (toi uu 10..14 canh), dan xen goc may khong trung video lien ke
+    AI Editor chuyen nghiep 9:16:
+    - Cam TUYET DOI (dirty_videos): SDT (09xx/08xx/03xx...), Zalo, Hotline, QR, split-screen, sai san pham.
+    - KHONG loai nham clip TikTok binh thuong chi co dong chu caption nho.
+    - Neu co video Unbox tu quay: CHI cat 2..4 canh tu Unbox, BAT BUOC >= 70% (8..10+ canh) tu cac video ngoai!
+    - Luon giu du it nhat 3..5 video ngoai tham gia (tru khi 100% bi dinh SDT that su).
     """
     import base64 as _b64_ed
     from PIL import Image, ImageDraw
@@ -3104,10 +3155,14 @@ def _t8_pro_editor_plan_scenes(
     dur_map: dict[int, float] = {}
     usable_videos: list[tuple[int, Path, float]] = []
     unbox_v_indices: set[int] = set()
+    ext_v_indices: set[int] = set()
     for idx, vp in enumerate(valid_vps):
         d = float(_get_duration(vp) or 0.0)
-        if _t8_is_user_unbox_video(vp):
+        is_u = _t8_is_user_unbox_video(vp)
+        if is_u:
             unbox_v_indices.add(idx)
+        else:
+            ext_v_indices.add(idx)
         if d >= 1.6:
             dur_map[idx] = d
             usable_videos.append((idx, vp, d))
@@ -3118,8 +3173,8 @@ def _t8_pro_editor_plan_scenes(
 
     n_vids = len(usable_videos)
     eff_target_dur = max(18.0, float(target_duration or 26.0))
-    target_scenes = max(10, min(15, max(n_vids * 2, int(round(eff_target_dur / 2.25)))))
-    slots_per_vid = max(4, min(6, int(round(max(14, target_scenes + 6) / max(1, n_vids))) + 2))
+    target_scenes = max(12, min(15, max(n_vids * 2, int(round(eff_target_dur / 2.2)))))
+    slots_per_vid = max(4, min(6, int(round(max(16, target_scenes + 6) / max(1, n_vids))) + 2))
 
     ffmpeg_exe = _get_ffmpeg_exe()
     tmp_dir = Path(tempfile.mkdtemp(prefix="t8_proed_"))
@@ -3127,7 +3182,6 @@ def _t8_pro_editor_plan_scenes(
     candidates_by_vid: dict[int, list[dict]] = {idx: [] for (idx, _, _) in usable_videos}
 
     try:
-        # 1) Trich xuat khung hinh dai dien deu khap moi video (do net cao hon de soi ro SDT/chu de)
         for v_idx, vp, v_dur in usable_videos:
             t_min = min(0.45, v_dur * 0.08)
             t_max = max(t_min + 0.5, v_dur - max(0.85, v_dur * 0.08))
@@ -3159,7 +3213,7 @@ def _t8_pro_editor_plan_scenes(
                     "vp": vp,
                     "ts": ts,
                     "img": jpg_p if jpg_p.exists() else None,
-                    "score": v_score + (6.0 if is_ubx else 0.0),
+                    "score": v_score,
                     "act": "detail" if (is_ubx and def_act == "demo") else def_act,
                     "is_unbox": is_ubx,
                     "reason": f"{'Unbox thật' if is_ubx else 'Cảnh'} #{s_i + 1} (V{v_idx + 1} @{ts:.1f}s)",
@@ -3167,9 +3221,8 @@ def _t8_pro_editor_plan_scenes(
                 candidates_by_id[cid] = cand
                 candidates_by_vid[v_idx].append(cand)
 
-        # 2) Xay dung Contact Sheet do net cao (240x426/o) de Gemini Vision soi SDT, chu de, split-screen
         ai_selected: list[dict] = []
-        dirty_v_indices: set[int] = set()
+        hard_dirty_v_indices: set[int] = set()
         banned_ids: set[str] = set()
         valid_imgs = [c for c in candidates_by_id.values() if c.get("img") is not None]
 
@@ -3178,7 +3231,7 @@ def _t8_pro_editor_plan_scenes(
                 tile_w, tile_h = 240, 426
                 cols = min(6, max(4, n_vids))
                 sheet_cands = []
-                max_per_v_sheet = max(3, min(5, 24 // max(1, n_vids)))
+                max_per_v_sheet = max(3, min(4, 24 // max(1, n_vids)))
                 for v_idx, _, _ in usable_videos:
                     vc = sorted(candidates_by_vid[v_idx], key=lambda x: -x["score"])[:max_per_v_sheet]
                     vc.sort(key=lambda x: x["ts"])
@@ -3205,38 +3258,34 @@ def _t8_pro_editor_plan_scenes(
                 sheet_b64 = _b64_ed.b64encode(sheet_path.read_bytes()).decode("ascii")
 
                 all_v_labels = ", ".join(f"V{idx + 1}" for (idx, _, _) in usable_videos)
+                ext_lbls = ", ".join(f"V{idx + 1}" for (idx, _, _) in usable_videos if idx not in unbox_v_indices)
                 unbox_note = ""
                 if unbox_v_indices:
                     ubx_lbls = ", ".join(f"V{i + 1}" for i in sorted(unbox_v_indices))
                     unbox_note = (
-                        f"USER'S OWN UNBOXING VIDEO(S): {ubx_lbls} (marked with *). "
-                        f"MUST include 2 to 4 crisp, authentic scenes from {ubx_lbls} mixed seamlessly with clean scenes from the other external videos.\n"
+                        f"USER UNBOXING VIDEO(S): {ubx_lbls} (marked with *). "
+                        f"Pick ONLY 2 to 4 best scenes from {ubx_lbls} — the REMAINING {target_scenes - 3}+ scenes MUST come from external videos ({ext_lbls})!\n"
                     )
 
                 ed_prompt = (
-                    f"You are a strict senior Shopee Video & TikTok e-commerce video editor editing a 9:16 commercial review for: '{product_name}'.\n"
-                    f"Inspect this high-res storyboard grid with tiles from {n_vids} source videos ({all_v_labels}).\n"
+                    f"You are a senior Shopee Video & TikTok 9:16 commercial editor creating a multi-angle mashup for: '{product_name}'.\n"
+                    f"Storyboard tiles from {n_vids} videos ({all_v_labels}).\n"
                     f"{unbox_note}"
-                    f"TASK 1 — STRICT SHOPEE POLICY & CLEANLINESS AUDIT (ZERO TOLERANCE):\n"
-                    f"- Flag in 'rejected_ids' ANY tile showing:\n"
-                    f"  * ANY phone number / hotline / digits overlay (e.g. 0983.840.956, 09xx, 08xx, 03xx, Zalo, Facebook, website URL, QR code).\n"
-                    f"  * Large burned-in text boxes, white caption banners, price stickers, shop logos/watermarks floating across the frame.\n"
-                    f"  * Split-screen / dual-screen / picture-in-picture / collage layouts or black sidebars.\n"
-                    f"  * Blurry/dark/blank frames, or unrelated scenes/wrong product model.\n"
-                    f"- Flag in 'dirty_videos' (e.g. ['V2']) ANY external video where MOST tiles contain a phone number watermark, heavy shop banner, split-screen, or a DIFFERENT product model.\n"
-                    f"  (Do NOT mark user's own unboxing video as dirty unless it is completely blank/unusable.)\n"
-                    f"TASK 2 — SELECT EXACTLY {target_scenes} CLEANEST, SHARPEST SCENES:\n"
-                    f"1) NEVER pick any tile from 'dirty_videos' or 'rejected_ids'.\n"
-                    f"2) Spread picks across ALL remaining CLEAN videos so every clean angle is used.\n"
+                    f"TASK 1 — STRICT PHONE/CONTACT & SPLIT-SCREEN AUDIT (DO NOT OVER-REJECT NORMAL TIKTOK VIDEOS):\n"
+                    f"- Put in 'phone_or_split_videos' (e.g. ['V3']) ONLY external videos that clearly display:\n"
+                    f"  * A VISIBLE PHONE NUMBER / HOTLINE (8-11 digits like 0983.840.956, 09xx, 08xx, 03xx), Zalo contact, QR code, or website URL.\n"
+                    f"  * Split-screen / dual-frame collage layout.\n"
+                    f"  * Completely WRONG product unrelated to '{product_name}'.\n"
+                    f"- IMPORTANT: Normal TikTok videos with small creator text/subtitles or normal product labels are ACCEPTABLE — do NOT put them in 'phone_or_split_videos'! Just prefer cleaner tiles.\n"
+                    f"- Put in 'rejected_ids' specific individual tiles that have a phone number, giant white text box blocking >35% of screen, split-screen, or dark/blurry frame.\n"
+                    f"TASK 2 — SELECT EXACTLY {target_scenes} BEST SCENES:\n"
+                    f"1) NEVER pick from 'phone_or_split_videos' or 'rejected_ids'.\n"
+                    f"2) MUST mix scenes from ALL clean external videos ({ext_lbls}) so the mashup has rich angles.\n"
                     f"3) NEVER put two consecutive cuts from the same video prefix (alternate V1, V2, V3...).\n"
-                    f"4) Follow a compelling 4-act commercial story:\n"
-                    f"   - 'hook' (first 2 cuts): most eye-catching real product action.\n"
-                    f"   - 'detail' (cuts 3-5): crisp close-ups / real unboxing showing design, material, parts.\n"
-                    f"   - 'demo' (cuts 6-{max(8, target_scenes - 2)}): authentic real-world usage demonstrating real benefits.\n"
-                    f"   - 'result' (last 2 cuts): satisfying finished result / clean hero shot.\n"
+                    f"4) Follow 4-act commercial flow: 'hook' (2 cuts) -> 'detail' (3 cuts) -> 'demo' (5+ cuts) -> 'result' (2 cuts).\n"
                     f"Return ONLY valid JSON: "
-                    f"{{\"dirty_videos\": [\"V2\"], \"rejected_ids\": [\"V2_1\", \"V3_4\"], "
-                    f"\"cuts\": [{{\"id\": \"V1_2\", \"act\": \"hook\", \"reason\": \"short Vietnamese reason\"}}, ...]}}"
+                    f"{{\"phone_or_split_videos\": [], \"rejected_ids\": [], "
+                    f"\"cuts\": [{{\"id\": \"V2_1\", \"act\": \"hook\", \"reason\": \"short Vietnamese reason\"}}, ...]}}"
                 )
                 raw = _call_gemini_parts(
                     [
@@ -3250,12 +3299,12 @@ def _t8_pro_editor_plan_scenes(
                     m_js = re.search(r"\{.*\}", raw, re.S)
                     if m_js:
                         jd = json.loads(m_js.group(0))
-                        for dv in (jd.get("dirty_videos") or []):
+                        for dv in (jd.get("phone_or_split_videos") or jd.get("dirty_videos") or []):
                             m_dv = re.search(r"V(\d+)", str(dv).upper())
                             if m_dv:
                                 dv_idx = int(m_dv.group(1)) - 1
                                 if dv_idx not in unbox_v_indices:
-                                    dirty_v_indices.add(dv_idx)
+                                    hard_dirty_v_indices.add(dv_idx)
                         for rid in (jd.get("rejected_ids") or []):
                             rid_u = str(rid).strip().upper().rstrip("*")
                             if rid_u in candidates_by_id:
@@ -3263,22 +3312,22 @@ def _t8_pro_editor_plan_scenes(
                                 if not c_rej.get("is_unbox"):
                                     banned_ids.add(rid_u)
 
-                        # Neu 1 video ngoai co >= 60% so o bi reject -> loai han ca video do (tranh cat vao doan co SDT)
+                        # Chi loai ca video neu >= 75% so khung bi reject (tranh loai nham clip chi dinh 1-2 khung)
                         for v_idx, _, _ in usable_videos:
-                            if v_idx in unbox_v_indices or v_idx in dirty_v_indices:
+                            if v_idx in unbox_v_indices or v_idx in hard_dirty_v_indices:
                                 continue
                             v_sheet_ids = [c["id"] for c in sheet_cands if c["vid_idx"] == v_idx]
-                            if v_sheet_ids:
+                            if len(v_sheet_ids) >= 3:
                                 rej_cnt = sum(1 for cid in v_sheet_ids if cid in banned_ids)
-                                if rej_cnt / float(len(v_sheet_ids)) >= 0.40:
-                                    dirty_v_indices.add(v_idx)
+                                if rej_cnt / float(len(v_sheet_ids)) >= 0.75:
+                                    hard_dirty_v_indices.add(v_idx)
 
                         used_ids = set()
                         for row in (jd.get("cuts") or []):
                             cid = str(row.get("id") or "").strip().upper().rstrip("*")
                             if cid in candidates_by_id and cid not in used_ids and cid not in banned_ids:
                                 base_c = dict(candidates_by_id[cid])
-                                if base_c["vid_idx"] in dirty_v_indices:
+                                if base_c["vid_idx"] in hard_dirty_v_indices:
                                     continue
                                 act_v = str(row.get("act") or base_c["act"]).strip().lower()
                                 if act_v not in ("hook", "detail", "demo", "result"):
@@ -3292,14 +3341,41 @@ def _t8_pro_editor_plan_scenes(
             except Exception:
                 ai_selected = []
 
-        # 3) Xay dung danh sach video SACH (loai bo dirty_v_indices tru khi 100% deu ban)
-        clean_usable_videos = [row for row in usable_videos if row[0] not in dirty_v_indices]
+        # 3) BAO DAM LUON CO VIDEO NGOAI THAM GIA (KHONG BAO GIO CHI LAY MOI VIDEO UNBOX!)
+        ext_usable = [row for row in usable_videos if row[0] not in unbox_v_indices]
+        clean_ext = [row for row in ext_usable if row[0] not in hard_dirty_v_indices]
+        if ext_usable and not clean_ext:
+            # Neu AI Vision loai sach 100% video ngoai -> giu lai toi da 3 video ngoai it o bi reject nhat de van mashup
+            def _rej_ratio(row_v):
+                v_i = row_v[0]
+                cs = candidates_by_vid.get(v_i, [])
+                if not cs:
+                    return 1.0
+                return sum(1 for c in cs if c["id"] in banned_ids) / float(len(cs))
+            rescued = sorted(ext_usable, key=_rej_ratio)[:min(3, len(ext_usable))]
+            for r_row in rescued:
+                hard_dirty_v_indices.discard(r_row[0])
+            clean_ext = rescued
+
+        unbox_usable = [row for row in usable_videos if row[0] in unbox_v_indices]
+        clean_usable_videos = list(clean_ext) + list(unbox_usable)
         if not clean_usable_videos:
             clean_usable_videos = list(usable_videos)
-            dirty_v_indices.clear()
-            banned_ids.clear()
 
-        chosen: list[dict] = [c for c in ai_selected if c["vid_idx"] not in dirty_v_indices and c["id"] not in banned_ids]
+        # Gioi han cung so canh Unbox: toi da 3-4 canh khi co video ngoai, con lai >= 70% tu video ngoai!
+        max_unbox_total = 3 if clean_ext else target_scenes
+
+        chosen: list[dict] = []
+        unbox_kept = 0
+        for c in ai_selected:
+            if c["vid_idx"] in hard_dirty_v_indices or c["id"] in banned_ids:
+                continue
+            if c["vid_idx"] in unbox_v_indices:
+                if unbox_kept >= max_unbox_total:
+                    continue
+                unbox_kept += 1
+            chosen.append(c)
+
         used_ids = {c["id"] for c in chosen}
         used_ts_by_vid: dict[int, list[float]] = {idx: [] for (idx, _, _) in clean_usable_videos}
         for c in chosen:
@@ -3312,58 +3388,66 @@ def _t8_pro_editor_plan_scenes(
             if _bc_obj is not None:
                 banned_ts_by_vid.setdefault(_bc_obj["vid_idx"], []).append(float(_bc_obj["ts"]))
 
-        def _pick_best_unused(v_idx: int, min_gap: float = 1.6) -> dict | None:
+        def _pick_best_unused(v_idx: int, min_gap: float = 1.6, allow_soft_banned: bool = False) -> dict | None:
             pool_v = sorted(candidates_by_vid.get(v_idx, []), key=lambda x: -x["score"])
             for cand in pool_v:
-                if cand["id"] in used_ids or cand["id"] in banned_ids:
+                if cand["id"] in used_ids:
                     continue
-                if any(abs(cand["ts"] - bt) < 2.5 for bt in banned_ts_by_vid.get(v_idx, [])):
-                    continue
+                if not allow_soft_banned:
+                    if cand["id"] in banned_ids:
+                        continue
+                    if any(abs(cand["ts"] - bt) < 2.2 for bt in banned_ts_by_vid.get(v_idx, [])):
+                        continue
                 if all(abs(cand["ts"] - ut) >= min_gap for ut in used_ts_by_vid.get(v_idx, [])):
                     return cand
             return None
 
-        # 3a) Neu co video tu quay Unbox: dam bao lay 2..4 canh (khong qua nhieu de van nhieu canh tu 5+ video ngoai)
-        for u_idx in sorted(unbox_v_indices):
-            if u_idx not in used_ts_by_vid:
-                continue
-            cur_u = sum(1 for c in chosen if c["vid_idx"] == u_idx)
-            while cur_u < 3:
+        # 3a) Lay 2..3 canh tu video Unbox (neu co)
+        if unbox_usable:
+            u_target = min(max_unbox_total, 3)
+            u_cur = sum(1 for c in chosen if c["vid_idx"] in unbox_v_indices)
+            u_rr = 0
+            while u_cur < u_target and u_rr < 20:
+                u_idx = unbox_usable[u_rr % len(unbox_usable)][0]
+                u_rr += 1
                 bc = _pick_best_unused(u_idx, min_gap=1.6) or _pick_best_unused(u_idx, min_gap=0.8)
                 if bc is None:
                     break
                 chosen.append(dict(bc))
                 used_ids.add(bc["id"])
                 used_ts_by_vid[u_idx].append(bc["ts"])
-                cur_u += 1
+                u_cur += 1
 
-        # 3b) Dam bao moi video SACH deu gop canh (tuyet doi KHONG keo lai video dinh SDT/ban)
-        n_clean = len(clean_usable_videos)
-        min_quota_per_vid = max(2, target_scenes // max(1, n_clean))
-        for _round in range(min_quota_per_vid):
-            for v_idx, _, _ in clean_usable_videos:
-                if v_idx in unbox_v_indices:
-                    # Gioi han video Unbox toi da 4 canh de nhuong dat cho 5+ video ngoai
-                    if sum(1 for c in chosen if c["vid_idx"] == v_idx) >= 4:
-                        continue
-                cnt_v = sum(1 for c in chosen if c["vid_idx"] == v_idx)
-                if cnt_v < min_quota_per_vid:
-                    best_c = _pick_best_unused(v_idx, min_gap=1.6) or _pick_best_unused(v_idx, min_gap=0.8)
-                    if best_c is not None:
-                        chosen.append(dict(best_c))
-                        used_ids.add(best_c["id"])
-                        used_ts_by_vid[v_idx].append(best_c["ts"])
+        # 3b) Bat buoc moi video NGOAI sach deu gop it nhat 2 canh
+        if clean_ext:
+            ext_need_each = max(2, (target_scenes - min(max_unbox_total, len(unbox_usable) * 3)) // max(1, len(clean_ext)))
+            for _round in range(ext_need_each):
+                for v_idx, _, _ in clean_ext:
+                    cnt_v = sum(1 for c in chosen if c["vid_idx"] == v_idx)
+                    if cnt_v < ext_need_each:
+                        best_c = (
+                            _pick_best_unused(v_idx, min_gap=1.6, allow_soft_banned=False)
+                            or _pick_best_unused(v_idx, min_gap=0.9, allow_soft_banned=False)
+                            or _pick_best_unused(v_idx, min_gap=1.2, allow_soft_banned=True)
+                        )
+                        if best_c is not None:
+                            chosen.append(dict(best_c))
+                            used_ids.add(best_c["id"])
+                            used_ts_by_vid[v_idx].append(best_c["ts"])
 
-        # 3c) Bu them theo vong tron qua cac video SACH cho du target_scenes (>= 10 canh)
+        # 3c) Bu them tu cac video NGOAI sach cho du target_scenes (>= 12 canh)
+        fill_pool = clean_ext if clean_ext else clean_usable_videos
         rr_i = 0
         guard = 0
         while len(chosen) < target_scenes and guard < 60:
             guard += 1
-            v_idx, vp, v_dur = clean_usable_videos[rr_i % n_clean]
+            v_idx, vp, v_dur = fill_pool[rr_i % len(fill_pool)]
             rr_i += 1
-            if v_idx in unbox_v_indices and n_clean >= 2 and sum(1 for c in chosen if c["vid_idx"] == v_idx) >= 4:
-                continue
-            best_c = _pick_best_unused(v_idx, min_gap=1.5) or _pick_best_unused(v_idx, min_gap=0.7)
+            best_c = (
+                _pick_best_unused(v_idx, min_gap=1.5, allow_soft_banned=False)
+                or _pick_best_unused(v_idx, min_gap=0.8, allow_soft_banned=False)
+                or _pick_best_unused(v_idx, min_gap=1.0, allow_soft_banned=True)
+            )
             if best_c is not None:
                 chosen.append(dict(best_c))
                 used_ids.add(best_c["id"])
@@ -3378,13 +3462,14 @@ def _t8_pro_editor_plan_scenes(
                     "ts": step_ts,
                     "score": 1.0,
                     "act": act_fb,
-                    "reason": f"[{act_fb.upper()}] Góc máy sạch V{v_idx + 1} (@{step_ts:.1f}s)",
+                    "reason": f"[{act_fb.upper()}] Góc máy V{v_idx + 1} (@{step_ts:.1f}s)",
                 }
                 chosen.append(syn_c)
                 used_ts_by_vid[v_idx].append(step_ts)
 
         if len(chosen) > target_scenes:
             kept: list[dict] = []
+            # Giu truoc 1 canh cho moi video (uu tien du tat ca video ngoai + unbox)
             for v_idx, _, _ in clean_usable_videos:
                 for c in chosen:
                     if c["vid_idx"] == v_idx and c not in kept:
@@ -3393,17 +3478,21 @@ def _t8_pro_editor_plan_scenes(
             for c in chosen:
                 if len(kept) >= target_scenes:
                     break
+                if c["vid_idx"] in unbox_v_indices and sum(1 for x in kept if x["vid_idx"] in unbox_v_indices) >= max_unbox_total:
+                    continue
                 if c not in kept:
                     kept.append(c)
             chosen = kept
 
         ordered = _t8_interleave_no_adjacent_same_video(chosen)
         final_plan = _t8_fit_cut_durations(ordered, dur_map, eff_target_dur)
-        used_vid_cnt = len({c["vid_idx"] for c in ordered})
+        used_ext_cnt = len({c["vid_idx"] for c in ordered if c["vid_idx"] not in unbox_v_indices})
+        ubx_cut_cnt = sum(1 for c in ordered if c["vid_idx"] in unbox_v_indices)
+        ext_cut_cnt = len(ordered) - ubx_cut_cnt
         mode_lbl = "AI Vision Editor" if ai_selected else "Auto Smart Editor"
-        dirty_msg = f" | 🚫 Đã loại {len(dirty_v_indices)} clip dính SĐT/chữ đè" if dirty_v_indices else ""
-        unbox_msg = f" | 📦 Kèm cảnh Unbox thật" if unbox_v_indices else ""
-        note = f"🎬 {mode_lbl}: dựng {len(final_plan)} cảnh sạch từ {used_vid_cnt}/{n_clean} video sạch{unbox_msg}{dirty_msg}"
+        dirty_msg = f" | 🚫 Loại {len(hard_dirty_v_indices)} clip SĐT/split" if hard_dirty_v_indices else ""
+        ubx_msg = f" | 📦 Unbox: {ubx_cut_cnt} cảnh + Nguồn ngoài: {ext_cut_cnt} cảnh ({used_ext_cnt}/{len(clean_ext)} video)" if unbox_v_indices else f" | {used_ext_cnt}/{len(clean_ext)} video nguồn"
+        note = f"🎬 {mode_lbl}: dựng {len(final_plan)} cảnh đan xen{ubx_msg}{dirty_msg}"
         return final_plan, note
     finally:
         try:
@@ -3788,7 +3877,8 @@ def _build_mashup_video(
     # CHẶNG A: Dựng hình (Logo + Watermark + Sub khớp mốc giây TTS)
     inputs_v: list[str] = ["-i", str(merged_raw)]
     v_filters: list[str] = []
-    last_v = "[0:v]"
+    v_filters.append(f"[0:v]scale={out_w}:{out_h}:force_original_aspect_ratio=increase:flags=lanczos,crop={out_w}:{out_h},setsar=1[vbase_norm]")
+    last_v = "[vbase_norm]"
     next_idx = 1
 
 
@@ -5383,6 +5473,38 @@ def _t8_collect_youtube_shorts_strict(query: str, req_models: list[str], req_bra
     return vert_out
 
 
+
+def _t8_diversify_by_author(items: list[dict], max_per_author_first_pass: int = 1) -> list[dict]:
+    """Xoay vong danh sach de moi kenh (author) chi xuat hien toi da 1 lan o top dau, tranh 1 kenh chiem het 5/5 clip."""
+    if len(items) <= 2:
+        return list(items)
+    buckets: dict[str, list[dict]] = {}
+    order_keys: list[str] = []
+    for idx_i, it in enumerate(items):
+        au = str(it.get("author") or "").strip().lower().lstrip("@")
+        if not au:
+            m_au = re.search(r"tiktok\.com/@([A-Za-z0-9._-]+)", str(it.get("url") or ""))
+            au = m_au.group(1).lower() if m_au else f"anon_{idx_i}"
+        if au not in buckets:
+            buckets[au] = []
+            order_keys.append(au)
+        buckets[au].append(it)
+    out: list[dict] = []
+    # Vong 1..N: lay luot tung kenh khac nhau truoc
+    round_i = 0
+    while True:
+        added_any = False
+        for k in order_keys:
+            b = buckets[k]
+            if round_i < len(b):
+                out.append(b[round_i])
+                added_any = True
+        if not added_any:
+            break
+        round_i += 1
+    return out
+
+
 def _search_tiktok_videos(query: str, max_results: int = 10, auto_expand: bool = True, shopee_links_raw: str = "") -> list[dict]:
     """
     LUAT CUNG (100% VIET NAM + UU TIEN TIKTOK #1 + GAN CUNG 9:16 + DUNG THUONG HIEU & MODEL):
@@ -5399,7 +5521,7 @@ def _search_tiktok_videos(query: str, max_results: int = 10, auto_expand: bool =
 
     tt_items = _t8_collect_tiktok_smart(query, req_models=req_models, req_brands=req_brands, limit=max(target_n, 14))
     if len(tt_items) >= min_tiktok_only and not has_manual_sh:
-        return tt_items[:target_n]
+        return _t8_diversify_by_author(tt_items)[:target_n]
 
     merged = list(tt_items)
     seen_ids = set()
@@ -5465,7 +5587,7 @@ def _search_tiktok_videos(query: str, max_results: int = 10, auto_expand: bool =
         return (plat, int(it.get("_model_rank", 1)), -float(it.get("score") or 0.8))
 
     final_pool.sort(key=_sort_key)
-    return final_pool[:target_n]
+    return _t8_diversify_by_author(final_pool)[:target_n]
 # === TAB8_STRICT_TIKTOK_MODEL_GATE_END ===
 
 # === V2_SMART_PRODUCT_SEARCH_START ===
