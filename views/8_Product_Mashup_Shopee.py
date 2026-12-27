@@ -3807,7 +3807,7 @@ def _build_mashup_video(
                     return base + [
                         "-map", "0:v:0", "-map", "0:a:0?",
                         "-vf", vf,
-                        "-c:v", "libx264", "-preset", "fast", "-crf", "15",
+                        "-c:v", "libx264", "-threads", "1", "-x264-params", "rc-lookahead=5:threads=1", "-preset", "fast", "-crf", "15",
                         "-c:a", "aac", "-ar", "44100", "-ac", "2", "-b:a", "192k",
                         str(seg_out),
                     ]
@@ -3815,7 +3815,7 @@ def _build_mashup_video(
                     "-f", "lavfi", "-t", f"{actual_len:.2f}", "-i", "anullsrc=r=44100:cl=stereo",
                     "-map", "0:v:0", "-map", "1:a:0",
                     "-vf", vf,
-                    "-c:v", "libx264", "-preset", "fast", "-crf", "15",
+                    "-c:v", "libx264", "-threads", "1", "-x264-params", "rc-lookahead=5:threads=1", "-preset", "fast", "-crf", "15",
                     "-c:a", "aac", "-ar", "44100", "-ac", "2", "-b:a", "192k",
                     "-shortest",
                     str(seg_out),
@@ -3823,7 +3823,7 @@ def _build_mashup_video(
             return base + [
                 "-map", "0:v:0", "-an",
                 "-vf", vf,
-                "-c:v", "libx264", "-preset", "veryfast", "-crf", "15",
+                "-c:v", "libx264", "-threads", "1", "-x264-params", "rc-lookahead=5:threads=1", "-preset", "veryfast", "-crf", "15",
                 str(seg_out),
             ]
 
@@ -3891,7 +3891,7 @@ def _build_mashup_video(
 
     # === TAB8_CLEAN_WM_AND_OLD_SUB_START ===
     if cfg.get('mirror_video', False):
-        v_filters.append(f'{last_v}[vmir]')
+        v_filters.append(f'{last_v}null[vmir]')
         last_v = '[vmir]'
     if cfg.get('clean_wm_corners', False):
         cw = max(16, (int(out_w * 0.96) // 2) * 2)
@@ -4033,28 +4033,58 @@ def _build_mashup_video(
                     effective_cues.append((acc_t, t1, ch))
                     acc_t = t1
 
-        for c_idx, (t0, t1, ch) in enumerate(effective_cues):
-            sub_im = _render_sub_overlay_image(ch, cfg, (out_w, out_h))
-            sp = work_dir / f"sub_{c_idx:02d}.png"
-            sub_im.save(sp, "PNG")
-            inputs_v += ["-framerate", "1", "-loop", "1", "-i", str(sp)]
-            out_lbl = f"[vs{c_idx}]"
-            v_filters.append(
-                f"{last_v}[{next_idx}:v]overlay=0:0:eof_action=repeat:enable='between(t,{max(0.0, t0):.2f},{max(t0+0.1, t1):.2f})':format=auto{out_lbl}"
+        if effective_cues:
+            # Gop toan bo anh Sub PNG vao 1 luong concat duy nhat (-threads 1) -> tranh tran RAM thread_get_buffer() o 1080x1920
+            blank_sp = work_dir / "sub_blank.png"
+            Image.new("RGBA", (out_w, out_h), (0, 0, 0, 0)).save(blank_sp, "PNG", compress_level=1)
+            clean_cues = sorted(
+                [(max(0.0, float(t0)), max(0.08, float(t1)), str(ch)) for (t0, t1, ch) in effective_cues if str(ch).strip()],
+                key=lambda x: x[0],
             )
-            last_v = out_lbl
+            concat_lines: list[str] = []
+            cur_t = 0.0
+            last_png_name = blank_sp.name
+            for c_idx, (t0, t1, ch) in enumerate(clean_cues):
+                t0_c = max(cur_t, t0)
+                if t0_c - cur_t > 0.025:
+                    concat_lines.append(f"file '{blank_sp.name}'")
+                    concat_lines.append(f"duration {t0_c - cur_t:.3f}")
+                    last_png_name = blank_sp.name
+                    cur_t = t0_c
+                t1_c = max(cur_t + 0.08, t1)
+                if c_idx + 1 < len(clean_cues):
+                    nxt_t0 = max(cur_t + 0.08, clean_cues[c_idx + 1][0])
+                    if t1_c > nxt_t0:
+                        t1_c = nxt_t0
+                sub_im = _render_sub_overlay_image(ch, cfg, (out_w, out_h))
+                sp = work_dir / f"sub_{c_idx:03d}.png"
+                sub_im.save(sp, "PNG", compress_level=1)
+                concat_lines.append(f"file '{sp.name}'")
+                concat_lines.append(f"duration {max(0.08, t1_c - cur_t):.3f}")
+                last_png_name = sp.name
+                cur_t = t1_c
+            tail_gap = max(0.50, float(total_dur) - cur_t + 0.80)
+            concat_lines.append(f"file '{blank_sp.name}'")
+            concat_lines.append(f"duration {tail_gap:.3f}")
+            concat_lines.append(f"file '{blank_sp.name}'")
+            sub_concat_txt = work_dir / "sub_timeline.txt"
+            sub_concat_txt.write_text("\n".join(concat_lines) + "\n", encoding="utf-8")
+            inputs_v += ["-threads", "1", "-f", "concat", "-safe", "0", "-i", str(sub_concat_txt)]
+            v_filters.append(f"[{next_idx}:v]setpts=PTS-STARTPTS[vsub_seq]")
+            v_filters.append(f"{last_v}[vsub_seq]overlay=0:0:eof_action=pass:format=auto[vsub_all]")
+            last_v = "[vsub_all]"
             next_idx += 1
 
     video_only = work_dir / "video_only.mp4"
     cmd_v = [ffmpeg, "-y"] + inputs_v
     if v_filters:
-        cmd_v += ["-filter_complex", ";".join(v_filters), "-map", last_v]
+        cmd_v += ["-filter_complex_threads", "1", "-filter_complex", ";".join(v_filters), "-map", last_v]
     else:
         cmd_v += ["-map", "0:v:0"]
     cmd_v += [
         "-an",
         "-t", f"{total_dur:.2f}",
-        "-c:v", "libx264", "-preset", "medium", "-crf", "16", "-maxrate", "12M", "-bufsize", "20M", "-profile:v", "high", "-level", "4.2", "-pix_fmt", "yuv420p", "-movflags", "+faststart",
+        "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-threads", "1", "-x264-params", "rc-lookahead=5:threads=1", "-maxrate", "8M", "-bufsize", "10M", "-profile:v", "high", "-level", "4.2", "-pix_fmt", "yuv420p", "-movflags", "+faststart",
         str(video_only),
     ]
     p_v = subprocess.run(cmd_v, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=240)
