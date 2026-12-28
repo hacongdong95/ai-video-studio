@@ -1083,62 +1083,360 @@ def _t6_download_yt_mp3(url: str, dl_dir: Path) -> tuple[Path | None, str]:
     return None, "Không tìm thấy file .mp3 mới tải trong thư mục Downloads."
 
 
-def _t6_find_climax_start(mp3_path: Path, clip_sec: int = 25) -> tuple[float, float]:
-    """Tu dong bat doan cao trao (diep khuc / drop) bang nang luong RMS tung giay."""
-    import array, math, subprocess
-    ff = _t6_get_ffmpeg()
-    sr = 8000
-    cmd = [
-        ff, "-v", "error", "-i", str(mp3_path),
-        "-ac", "1", "-ar", str(sr), "-f", "s16le", "-",
-    ]
-    res = subprocess.run(cmd, capture_output=True, timeout=60)
-    if res.returncode != 0 or not res.stdout:
-        return 0.0, 0.0
+def _t6_gemini_refine_chorus_offset(
+    audio_path: Path,
+    win_start: float,
+    win_dur: float,
+    clip_sec: int,
+    api_key: str,
+    ffmpeg_bin: str,
+) -> tuple[float | None, str, bool]:
+    """Gui doan mau audio nhe (48kbps) cho Gemini AI nghe va can dung giay vao diep khuc / drop."""
+    import base64
+    import json
+    import re as _re_g
+    import subprocess
+    import tempfile
+    import requests
 
-    pcm = array.array("h")
-    raw = res.stdout
-    n_bytes = (len(raw) // 2) * 2
-    pcm.frombytes(raw[:n_bytes])
+    max_off = max(0.5, float(win_dur) - float(clip_sec))
+    if not api_key or max_off < 1.0:
+        return None, "", False
 
-    total_sec = len(pcm) / float(sr)
-    if total_sec <= clip_sec + 2:
-        return 0.0, total_sec
+    with tempfile.TemporaryDirectory() as _td:
+        snip = Path(_td) / "snip.mp3"
+        pr = subprocess.run(
+            [
+                ffmpeg_bin, "-y", "-v", "error", "-threads", "1",
+                "-ss", f"{max(0.0, win_start):.2f}",
+                "-t", f"{win_dur:.2f}",
+                "-i", str(audio_path),
+                "-vn", "-ac", "1", "-ar", "16000", "-b:a", "48k",
+                str(snip),
+            ],
+            capture_output=True, text=True, timeout=25,
+        )
+        if pr.returncode != 0 or not snip.exists() or snip.stat().st_size < 4000:
+            return None, "", False
+        b64_audio = base64.b64encode(snip.read_bytes()).decode("ascii")
 
-    # Tinh RMS cho tung giay
-    n_sec = int(total_sec)
-    rms_list: list[float] = []
-    for s in range(n_sec):
-        chunk = pcm[s * sr : (s + 1) * sr]
-        if not chunk:
-            rms_list.append(0.0)
+    prompt = (
+        f"Bạn là biên tập viên âm nhạc chuyên cắt nhạc nền TikTok/Reels.\n"
+        f"Đoạn audio đính kèm dài {win_dur:.1f} giây (trích từ giây {win_start:.1f} của file gốc).\n"
+        f"NHIỆM VỤ: Nghe kỹ lời hát, giai điệu và nhịp trống để tìm CHÍNH XÁC mốc giây `offset_sec` "
+        f"(tính từ đầu đoạn audio đính kèm, nằm trong khoảng 0.0 đến {max_off:.1f}) là điểm BẮT ĐẦU "
+        f"của ĐOẠN ĐIỆP KHÚC CHÍNH (Chorus) hoặc NHỊP DROP CAO TRÀO hay nhất để cắt clip dài {int(clip_sec)} giây.\n\n"
+        f"QUY TẮC CẮT BẮT BUỘC:\n"
+        f"1. Bắt đầu ĐÚNG chữ đầu tiên của câu hát điệp khúc hoặc ĐÚNG nhịp trống đầu tiên khi drop bung ra (lùi nhẹ 0.15s để không cụt âm đầu).\n"
+        f"2. TUYỆT ĐỐI KHÔNG cắt giữa câu hát, KHÔNG chọn nhạc dạo chậm (intro/verse), KHÔNG chọn đoạn build-up chưa bung nhịp, KHÔNG chọn tiếng MC/DJ đọc tag.\n"
+        f"3. Trong suốt {int(clip_sec)} giây tính từ `offset_sec`, giai điệu phải giữ trọn điệp khúc sôi động, không tụt hẳn hoặc chuyển sang bài khác giữa chừng.\n\n"
+        f"Trả về duy nhất 1 JSON hợp lệ:\n"
+        f'{{"offset_sec": 12.5, "lyric_hook": "3-6 từ đầu câu điệp khúc hoặc Beat Drop", "reason": "Vào đúng câu điệp khúc chính"}}'
+    )
+
+    payload = {
+        "contents": [
+            {
+                "parts": [
+                    {"inline_data": {"mime_type": "audio/mp3", "data": b64_audio}},
+                    {"text": prompt},
+                ]
+            }
+        ],
+        "generationConfig": {
+            "temperature": 0.1,
+            "maxOutputTokens": 512,
+            "responseMimeType": "application/json",
+        },
+    }
+
+    for model in ("gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-flash-latest"):
+        try:
+            url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={api_key}"
+            resp = requests.post(url, json=payload, timeout=25)
+            if resp.status_code == 429:
+                return None, "Gemini 429 (chuyển sang DSP)", True
+            if resp.status_code != 200:
+                continue
+            jd = resp.json()
+            cands = jd.get("candidates") or []
+            if not cands:
+                continue
+            parts = (cands[0].get("content") or {}).get("parts") or []
+            txt = "".join(str(pt.get("text") or "") for pt in parts).strip()
+            m_js = _re_g.search(r"\{[\s\S]*\}", txt)
+            if not m_js:
+                continue
+            obj = json.loads(m_js.group(0))
+            off = float(obj.get("offset_sec", -1))
+            hook = str(obj.get("lyric_hook") or "").strip()[:45]
+            reason = str(obj.get("reason") or "Điệp khúc chính").strip()[:70]
+            lbl = f'"{hook}" — {reason}' if hook else reason
+            if 0.0 <= off <= max_off:
+                return round(off, 2), f"🤖 Gemini ({model}): {lbl}", False
+        except Exception:
             continue
-        # Lay mau buoc 4 de nhanh hon van giu chinh xac nang luong
-        sub = chunk[::4]
-        mean_sq = sum(x * x for x in sub) / float(len(sub))
-        rms_list.append(math.sqrt(mean_sq))
+    return None, "", False
 
-    # Bo qua intro/outro (neu bai du dai) de bat dung diep khuc / cao trao giua bai
-    skip_head = 10 if total_sec > 75 else (5 if total_sec > 45 else 0)
-    skip_tail = 8 if total_sec > 75 else (4 if total_sec > 45 else 0)
-    max_start = max(skip_head, n_sec - clip_sec - skip_tail)
 
-    best_start = skip_head
-    best_score = -1.0
-    win = max(1, int(clip_sec))
-    for st in range(skip_head, max_start + 1):
-        seg = rms_list[st : st + win]
-        if not seg:
+def _t6_find_multi_climax_starts(
+    audio_path: Path,
+    clip_sec: int = 30,
+    chunk_min: float = 2.5,
+    max_clips: int = 20,
+    use_gemini: bool = True,
+) -> tuple[list[float], float]:
+    """Tach nhieu doan diep khuc / cao trao tu bai le hoac mashup/nonstop:
+    - Lop 1: Streaming DSP da dai tan chuan hoa cuc bo theo tung bai/vung (RAM < 20MB, -threads 1).
+    - Lop 2: Gemini AI Audio Chorus Prompt nghe doan mau va can dung giay vao cau diep khuc.
+    """
+    import os
+    import shutil
+    import subprocess
+    import numpy as np
+
+    audio_path = Path(audio_path)
+    clip_sec = max(10, min(60, int(clip_sec)))
+    max_clips = max(1, min(60, int(max_clips)))
+    chunk_sec = max(float(clip_sec) + 20.0, float(chunk_min) * 60.0)
+
+    ff_bin = globals().get("FFMPEG_BIN") or shutil.which("ffmpeg")
+    if not ff_bin:
+        try:
+            import imageio_ffmpeg
+            ff_bin = imageio_ffmpeg.get_ffmpeg_exe()
+        except Exception:
+            ff_bin = "ffmpeg"
+
+    sr = 16000
+    hop = 4000   # 0.25s / khung
+    win = 8000   # FFT 0.50s
+    hann = np.hanning(win).astype(np.float32)
+    freqs = np.fft.rfftfreq(win, d=1.0 / sr)
+    m_bass = (freqs >= 45.0) & (freqs <= 160.0)
+    m_vocal = (freqs >= 300.0) & (freqs <= 2800.0)
+    m_bright = (freqs >= 2800.0) & (freqs <= 6500.0)
+
+    v_list: list[np.ndarray] = []
+    b_list: list[np.ndarray] = []
+    h_list: list[np.ndarray] = []
+    r_list: list[np.ndarray] = []
+    total_samples = 0
+
+    proc = subprocess.Popen(
+        [
+            ff_bin, "-v", "error", "-threads", "1",
+            "-i", str(audio_path),
+            "-vn", "-ac", "1", "-ar", str(sr), "-f", "s16le", "-",
+        ],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
+    )
+    tail = np.empty(0, dtype=np.float32)
+    block_bytes = sr * 60 * 2
+    try:
+        assert proc.stdout is not None
+        while True:
+            raw = proc.stdout.read(block_bytes)
+            if not raw:
+                break
+            n_even = len(raw) - (len(raw) % 2)
+            if n_even <= 0:
+                continue
+            chunk_arr = np.frombuffer(raw[:n_even], dtype=np.int16).astype(np.float32) / 32768.0
+            total_samples += len(chunk_arr)
+            buf = np.concatenate([tail, chunk_arr]) if tail.size else chunk_arr
+            if buf.size < win:
+                tail = buf
+                continue
+            n_f = (buf.size - win) // hop + 1
+            idx = np.arange(win)[None, :] + (np.arange(n_f) * hop)[:, None]
+            frames = buf[idx]
+            rms_b = np.sqrt(np.mean(frames * frames, axis=1) + 1e-12)
+            spec = np.abs(np.fft.rfft(frames * hann[None, :], axis=1))
+            v_list.append(np.mean(spec[:, m_vocal], axis=1))
+            b_list.append(np.mean(spec[:, m_bass], axis=1))
+            h_list.append(np.mean(spec[:, m_bright], axis=1))
+            r_list.append(rms_b)
+            tail = buf[n_f * hop :]
+    finally:
+        try:
+            proc.stdout.close()
+        except Exception:
+            pass
+        proc.wait(timeout=15)
+
+    tot_dur = float(total_samples) / float(sr)
+    if tot_dur <= 0.5 or not r_list:
+        return [0.0], max(float(clip_sec), tot_dur)
+    if tot_dur <= clip_sec + 4.0:
+        return [0.0], round(tot_dur, 2)
+
+    vocal_e = np.concatenate(v_list)
+    bass_e = np.concatenate(b_list)
+    bright_e = np.concatenate(h_list)
+    rms_e = np.concatenate(r_list)
+    n_frames = len(rms_e)
+    fps = 4.0
+    w_clip = max(4, int(round(clip_sec * fps)))
+    if n_frames <= w_clip + 2:
+        return [0.0], round(tot_dur, 2)
+
+    def _pnorm(arr: np.ndarray) -> np.ndarray:
+        lo = float(np.percentile(arr, 10))
+        hi = float(np.percentile(arr, 95))
+        if hi - lo < 1e-9:
+            return np.zeros_like(arr, dtype=np.float32)
+        return np.clip((arr - lo) / (hi - lo), 0.0, 1.25).astype(np.float32)
+
+    def _ma(arr: np.ndarray, w: int) -> np.ndarray:
+        w = max(1, min(w, len(arr)))
+        cs = np.concatenate([[0.0], np.cumsum(arr, dtype=np.float64)])
+        out = np.zeros(len(arr), dtype=np.float32)
+        out[: len(arr) - w + 1] = ((cs[w:] - cs[:-w]) / float(w)).astype(np.float32)
+        return out
+
+    if tot_dur <= max(180.0, chunk_sec * 1.15):
+        n_zones = 1
+    else:
+        n_zones = max(2, min(max_clips, int(round(tot_dur / chunk_sec))))
+
+    zone_len = tot_dur / float(n_zones)
+    min_gap_sec = max(float(clip_sec) + 8.0, min(55.0, zone_len * 0.45))
+    max_valid_start = max(0.0, tot_dur - float(clip_sec) - 0.5)
+    global_lead_skip = 8.0 if tot_dur > 75.0 else 0.0
+    global_rms_ref = float(np.percentile(rms_e, 70)) + 1e-9
+
+    candidates: list[float] = []
+    for z in range(n_zones):
+        z_s = z * zone_len
+        z_e = min(tot_dur, (z + 1) * zone_len)
+        pad = 15.0 if n_zones > 1 else 0.0
+        a_s = max(0.0, z_s - pad)
+        a_e = min(tot_dur, z_e + pad)
+        fi_s = max(0, int(a_s * fps))
+        fi_e = min(n_frames, int(a_e * fps))
+        if fi_e - fi_s <= w_clip + 4:
             continue
-        avg_e = sum(seg) / float(len(seg))
-        peak_e = max(seg)
-        # Ket hop nang luong trung binh cao (diep khuc ben bi) + dinh cao trao
-        score = avg_e * 0.80 + peak_e * 0.20
-        if score > best_score:
-            best_score = score
-            best_start = st
 
-    return float(best_start), total_sec
+        if float(np.percentile(rms_e[fi_s:fi_e], 90)) < global_rms_ref * 0.12:
+            continue
+
+        sub_v = _pnorm(vocal_e[fi_s:fi_e])
+        sub_b = _pnorm(bass_e[fi_s:fi_e])
+        sub_h = _pnorm(bright_e[fi_s:fi_e])
+        sub_r = _pnorm(rms_e[fi_s:fi_e])
+
+        e_loc = 0.42 * sub_v + 0.30 * sub_b + 0.18 * sub_r + 0.10 * sub_h
+        half_w = max(2, w_clip // 2)
+        h1 = _ma(e_loc, half_w)
+        h2_raw = _ma(e_loc, w_clip - half_w)
+        h2 = np.zeros_like(h1)
+        if len(e_loc) > half_w:
+            h2[:-half_w] = h2_raw[half_w:]
+        sustain = 0.5 * (h1 + h2) - 0.35 * np.abs(h1 - h2)
+        clip_mean = _ma(e_loc, w_clip)
+
+        w_next = min(24, w_clip)
+        w_prev = 16
+        nxt_avg = _ma(e_loc, w_next)
+        prv_raw = _ma(e_loc, w_prev)
+        prv_avg = np.zeros_like(nxt_avg)
+        if len(e_loc) > w_prev:
+            prv_avg[w_prev:] = prv_raw[:-w_prev]
+        drop_jump = np.maximum(0.0, nxt_avg - prv_avg)
+        vocal_entry = _ma(sub_v, min(24, w_clip))
+
+        score = 0.42 * sustain + 0.28 * drop_jump + 0.20 * vocal_entry + 0.10 * clip_mean
+
+        lo_t = max(z_s, global_lead_skip if z == 0 else z_s)
+        hi_t = min(max_valid_start, z_e - (float(clip_sec) * 0.35 if z < n_zones - 1 else 0.0))
+        if hi_t <= lo_t:
+            hi_t = min(max_valid_start, z_e)
+        loc_lo = max(0, int((lo_t - a_s) * fps))
+        loc_hi = min(len(score) - w_clip, int((hi_t - a_s) * fps) + 1)
+        if loc_hi <= loc_lo:
+            continue
+
+        sub_sc = score[loc_lo:loc_hi].copy()
+        for prev_t in candidates:
+            for k_i in range(len(sub_sc)):
+                cand_t = a_s + (loc_lo + k_i) / fps
+                if abs(cand_t - prev_t) < min_gap_sec:
+                    sub_sc[k_i] = -9.0
+
+        best_k = int(np.argmax(sub_sc))
+        if float(sub_sc[best_k]) <= -1.0:
+            continue
+        best_loc = loc_lo + best_k
+
+        on_lo = max(loc_lo, best_loc - 8)
+        on_hi = min(loc_hi, best_loc + 9)
+        onset_jump = drop_jump[on_lo:on_hi] + 0.45 * vocal_entry[on_lo:on_hi]
+        best_on = on_lo + int(np.argmax(onset_jump)) if on_hi > on_lo else best_loc
+        st_sec = max(0.0, min(max_valid_start, a_s + best_on / fps - 0.15))
+        candidates.append(round(st_sec, 2))
+
+    if not candidates:
+        candidates = [round(min(max_valid_start, 20.0 if tot_dur > 60 else 0.0), 2)]
+
+    candidates.sort()
+
+    api_key = ""
+    if use_gemini:
+        _get_k = globals().get("_get_gemini_key")
+        if callable(_get_k):
+            try:
+                api_key = str(_get_k() or "").strip()
+            except Exception:
+                api_key = ""
+        if not api_key:
+            try:
+                from studio_all_in_one.admin_config import get_secret
+                api_key = str(get_secret("GEMINI_API_KEY") or "").strip()
+            except Exception:
+                api_key = ""
+        if not api_key:
+            api_key = (os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY") or "").strip()
+
+    refined: list[float] = []
+    notes: dict[int, str] = {}
+    gemini_active = bool(api_key)
+    max_gemini_calls = 15
+
+    for idx_c, cand_t in enumerate(candidates):
+        final_t = cand_t
+        note = "🎛️ DSP Điệp khúc + Drop"
+        if gemini_active and idx_c < max_gemini_calls:
+            w_s = max(0.0, cand_t - 18.0)
+            w_e = min(tot_dur, cand_t + float(clip_sec) + 18.0)
+            w_d = w_e - w_s
+            if w_d >= float(clip_sec) + 4.0:
+                off_g, rsn_g, hit_429 = _t6_gemini_refine_chorus_offset(
+                    audio_path, w_s, w_d, clip_sec, api_key, ff_bin
+                )
+                if hit_429:
+                    gemini_active = False
+                elif off_g is not None:
+                    cand_g = round(max(0.0, min(max_valid_start, w_s + off_g)), 2)
+                    if not refined or abs(cand_g - refined[-1]) >= float(clip_sec) * 0.7:
+                        final_t = cand_g
+                        note = rsn_g
+        refined.append(final_t)
+        notes[idx_c + 1] = note
+
+    try:
+        import streamlit as _st_n
+        _st_n.session_state["_t6_last_chorus_notes"] = notes
+    except Exception:
+        pass
+
+    return refined[:max_clips], round(tot_dur, 2)
+
+
+def _t6_find_climax_start(audio_path: Path, clip_sec: int = 30) -> tuple[float, float]:
+    starts, tot_sec = _t6_find_multi_climax_starts(audio_path, clip_sec=clip_sec, chunk_min=5.0, max_clips=1)
+    return (starts[0] if starts else 0.0), tot_sec
 
 
 def _t6_cut_climax_mp3(src_mp3: Path, start_sec: float, clip_sec: int, out_mp3: Path) -> tuple[bool, str]:
@@ -1207,28 +1505,45 @@ def _render_tab6_yt_bgm_climax() -> None:
                         st.error(f"❌ Lỗi tải `{u}`: {err}")
                         continue
 
-                    st.write(f"🔎 Đang dò đoạn cao trào ({clip_sec}s) trong `{mp3_path.name}`...")
-                    st_sec, tot_sec = _t6_find_climax_start(mp3_path, clip_sec=clip_sec)
+                    _c_min_yt = float(locals().get("chunk_min", globals().get("chunk_min", 2.0)))
+                    _m_clips_yt = int(locals().get("max_clips", globals().get("max_clips", 20)))
+                    st.write(f"🔎 Đang dò toàn bộ đoạn điệp khúc / cao trào ({clip_sec}s) trong `{mp3_path.name}`...")
+                    starts_yt, tot_sec = _t6_find_multi_climax_starts(
+                        mp3_path,
+                        clip_sec=clip_sec,
+                        chunk_min=_c_min_yt,
+                        max_clips=_m_clips_yt,
+                    )
+                    chorus_notes = st.session_state.get("_t6_last_chorus_notes") or {}
                     base_name = _t6_sanitize_name(mp3_path.stem)
-                    out_name = f"{_t6_sanitize_name(prefix)}_{base_name}_drop_{int(clip_sec)}s.mp3" if prefix.strip() else f"{base_name}_drop_{int(clip_sec)}s.mp3"
-                    out_mp3 = save_dir / out_name
-
-                    ok_cut, err_cut = _t6_cut_climax_mp3(mp3_path, st_sec, clip_sec, out_mp3)
-                    if ok_cut:
-                        ok_n += 1
+                    pfx_yt = _t6_sanitize_name(prefix) if prefix.strip() else ""
+                    t_mm, t_ss = divmod(int(tot_sec), 60)
+                    st.info(f"📊 `{mp3_path.name}` (tổng `{t_mm:02d}:{t_ss:02d}`) → Tách được **{len(starts_yt)} đoạn điệp khúc / cao trào**.")
+                    for p_idx, st_sec in enumerate(starts_yt, 1):
                         mm, ss = divmod(int(st_sec), 60)
-                        st.success(f"✅ Đã lưu `{out_mp3.name}` (bắt cao trào tại `{mm:02d}:{ss:02d}` / tổng `{int(tot_sec)}s`)")
-                        st.audio(str(out_mp3))
-                        # Luu thong tin file vua tai de cho phep cat chinh tay neu can
-                        st.session_state["t6_last_yt_src"] = str(mp3_path)
-                        st.session_state["t6_last_yt_out"] = str(out_mp3)
-                        st.session_state["t6_last_yt_tot"] = int(max(clip_sec + 1, tot_sec))
-                        st.session_state["t6_last_yt_st"] = int(st_sec)
-                    else:
-                        st.error(f"❌ Lỗi cắt cao trào `{mp3_path.name}`: {err_cut}")
+                        core_yt = f"{pfx_yt}_{base_name}" if pfx_yt else base_name
+                        if len(starts_yt) == 1:
+                            out_name = f"{core_yt}_drop_{int(clip_sec)}s.mp3"
+                        else:
+                            out_name = f"{core_yt}_p{p_idx:02d}_{mm:02d}m{ss:02d}s_{int(clip_sec)}s.mp3"
+                        out_mp3 = save_dir / out_name
+                        ok_cut, err_cut = _t6_cut_climax_mp3(mp3_path, st_sec, clip_sec, out_mp3)
+                        if ok_cut:
+                            ok_n += 1
+                            _note_i = chorus_notes.get(p_idx, "")
+                            _note_sfx = f" | {_note_i}" if _note_i else ""
+                            st.success(f"✅ [#{p_idx}] Đã lưu `{out_mp3.name}` (tại `{mm:02d}:{ss:02d}`{_note_sfx})")
+                            if p_idx <= 5:
+                                st.audio(str(out_mp3))
+                            st.session_state["t6_last_yt_src"] = str(mp3_path)
+                            st.session_state["t6_last_yt_out"] = str(out_mp3)
+                            st.session_state["t6_last_yt_tot"] = int(max(clip_sec + 1, tot_sec))
+                            st.session_state["t6_last_yt_st"] = int(st_sec)
+                        else:
+                            st.error(f"❌ Lỗi cắt đoạn #{p_idx} của `{mp3_path.name}`: {err_cut}")
 
                 if ok_n > 0:
-                    box.update(label=f"✅ Hoàn tất! Đã lưu {ok_n}/{len(urls)} đoạn cao trào vào kho nhạc nền.", state="complete")
+                    box.update(label=f"✅ Hoàn tất! Đã tách và lưu {ok_n} đoạn điệp khúc/cao trào từ {len(urls)} link YouTube vào kho nhạc nền.", state="complete")
                 else:
                     box.update(label="❌ Chưa lưu được bài nào.", state="error")
 
