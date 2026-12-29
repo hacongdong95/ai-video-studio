@@ -6268,6 +6268,21 @@ _SV3_VI_HINT_RE = _sv3_re.compile(
 )
 
 
+
+_SV3_REPAIR_BROKEN_RE = _sv3_re.compile(
+    r"\b(?:bat\s+benh|bi\s+hong|hu\s+hong|liet\s+phim|khong\s+nhan\s+ban\s+phim|"
+    r"sua\s+(?:ban\s+phim|phim|chua|loi|may)|thay\s+ban\s+phim|khac\s+phuc\s+loi|"
+    r"loi\s+khong\s+go\s+duoc|boc\s+phot|lua\s+dao|dung\s+mua|that\s+vong)\b",
+    _sv3_re.I,
+)
+_SV3_DEVICE_SPEC_AD_RE = _sv3_re.compile(
+    r"\b(?:processor|intel\s+core|core\s+i[3579]|snapdragon|turbo\s+speed|copilot\+?\s*pc|"
+    r"ram\s*\d+\s*gb|ssd\s*\d+\s*(?:gb|tb)|\d+th\s+gen(?:eration)?|\d+\s*\$|\$\s*\d{3,})\b",
+    _sv3_re.I,
+)
+_SV3_ACCESSORY_CONCEPTS = {"keyboard", "phone_case", "stylus", "charger"}
+
+
 def _sv3_ascii(text: str) -> str:
     s = str(text or "").replace("đ", "d").replace("Đ", "D")
     s = _sv3_ud.normalize("NFD", s)
@@ -6641,10 +6656,19 @@ def _sv3_verify_text(plan: dict, real_title: str, extra_desc: str = "") -> tuple
         return False, 0.0, "chua_sdt_contact"
     if _SV3_FOREIGN_SCRIPT_RE.search(raw) or _SV3_FOREIGN_SEA_RE.search(hay_norm):
         return False, 0.0, "ngon_ngu_ngoai"
+    if _SV3_REPAIR_BROKEN_RE.search(hay_norm):
+        return False, 0.0, "noi_dung_sua_chua_hong"
     if "_V2_NEGATIVE_PATTERNS" in globals():
         for pat in _V2_NEGATIVE_PATTERNS:
             if _sv3_re.search(pat, hay_norm):
                 return False, 0.0, "noi_dung_tieu_cuc_loi"
+    # Ep tieng Viet khi tu khoa nguoi dung la tieng Viet (loai sach clip ban may tieng Anh)
+    if _SV3_VN_DIAC_RE.search(plan.get("q_clean", "").lower()) and not _SV3_VI_HINT_RE.search(raw):
+        return False, 0.0, "khong_phai_tieng_viet"
+    # Khi tim phu kien (ban phim / op / but / sac): chan clip ban nguyen laptop/tablet liet ke cau hinh
+    if plan.get("concept_name") in _SV3_ACCESSORY_CONCEPTS:
+        if _SV3_DEVICE_SPEC_AD_RE.search(hay_norm):
+            return False, 0.0, "ban_nguyen_may_khong_phai_phu_kien"
 
     if plan.get("block_mech_kb"):
         if _SV3_MECH_KB_ACCENT_RE.search(raw_low) or _SV3_MECH_KB_ASCII_RE.search(hay_norm):
@@ -6652,8 +6676,13 @@ def _sv3_verify_text(plan: dict, real_title: str, extra_desc: str = "") -> tuple
 
     syns = plan.get("concept_syns") or ()
     if syns:
+        body_no_hash = _sv3_re.sub(r"#\S+", " ", raw).strip()
+        body_norm = _sv3_ascii(body_no_hash)
+        body_compact = _sv3_re.sub(r"[^a-z0-9]", "", body_norm)
+        check_norm = body_norm if (plan.get("concept_name") in _SV3_ACCESSORY_CONCEPTS and len(body_compact) >= 8) else hay_norm
+        check_compact = body_compact if (plan.get("concept_name") in _SV3_ACCESSORY_CONCEPTS and len(body_compact) >= 8) else hay_compact
         hit_concept = any(
-            (_sv3_re.search(rf"\b{_sv3_re.escape(sn)}\b", hay_norm) or _sv3_re.sub(r"\s+", "", sn) in hay_compact)
+            (_sv3_re.search(rf"\b{_sv3_re.escape(sn)}\b", check_norm) or _sv3_re.sub(r"\s+", "", sn) in check_compact)
             for sn in syns
         )
         if not hit_concept:
