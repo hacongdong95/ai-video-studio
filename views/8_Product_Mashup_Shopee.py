@@ -7603,6 +7603,7 @@ with st.form("t7_product_mashup_form", clear_on_submit=False, border=False, ente
             _choices = [k for k in _p8_bgm_map.keys() if k != _q_picked] or list(_p8_bgm_map.keys())
             _new_pick_bgm = random.choice(_choices)
             st.session_state["_p8_pending_bgm_pick"] = _new_pick_bgm
+            st.session_state["_p8_pending_uncheck_shuffle"] = True
             st.session_state["p8_rand_bgm_name"] = _new_pick_bgm
             st.rerun()
             st.rerun()
@@ -7851,7 +7852,9 @@ with st.form("t7_product_mashup_form", clear_on_submit=False, border=False, ente
                 mode_txt = "Cố định theo chọn tay" if cfg.get("bgm_local_name") else "Ngẫu nhiên từ kho nhạc"
                 st.markdown(f"**🎵 Nhạc nền ({len(bgms)} bài — {mode_txt})**")
                 st.caption(f"Đang chọn: `{chosen_bgm_path.name}` | Âm lượng: `{cfg.get('bgm_vol', 0.40):.2f}`")
-                if not cfg.get("bgm_local_name"):
+                if st.session_state.pop("_p8_pending_uncheck_shuffle", False):
+                    st.session_state["p8_auto_shuffle_run"] = False
+                if True:
                     auto_shuffle_each_run = st.checkbox(
                         "🔀 Tự bốc bài ngẫu nhiên mới mỗi lần bấm Xuất",
                         value=False,
@@ -7864,11 +7867,12 @@ with st.form("t7_product_mashup_form", clear_on_submit=False, border=False, ente
                     st.warning(f"Không phát thử được bài này ({_e_aud}). Bấm đổi bài khác!")
             with bc3:
                 st.write("")
-                if st.form_submit_button("🎲 Đổi bài ngẫu nhiên khác", use_container_width=True, disabled=bool(cfg.get("bgm_local_name")), key="p8_bgm_shuffle_btn_1"):
+                if st.form_submit_button("🎲 Đổi bài ngẫu nhiên khác", use_container_width=True, disabled=False, key="p8_bgm_shuffle_btn_1"):
                     pool_other = [b.name for b in bgms if b.name != chosen_bgm_path.name] or [chosen_bgm_path.name]
                     _new_rand_bgm = random.choice(pool_other)
                     st.session_state["p8_rand_bgm_name"] = _new_rand_bgm
                     st.session_state["_p8_pending_bgm_pick"] = _new_rand_bgm
+                    st.session_state["_p8_pending_uncheck_shuffle"] = True
                     st.rerun()
                     st.rerun()
     else:
@@ -8210,7 +8214,7 @@ with st.form("t7_product_mashup_form", clear_on_submit=False, border=False, ente
                             eff_dur = max(float(target_duration), voice_dur + 0.45)
 
                     v_cut_plan = _t8_build_variant_cut_plan(downloaded, base_cut_plan, eff_dur, v_idx)
-                    if (num_variants == 1 or bool((snap.get("cfg") or {}).get("bgm_lock_single")) or v_idx == 0) and chosen_bgm:
+                    if (not bool(snap.get("auto_shuffle_each_run"))) and (num_variants == 1 or v_idx == 0) and chosen_bgm:
                         v_bgm = chosen_bgm
                     else:
                         _other_bgms = [b for b in bgm_pool if not chosen_bgm or b.name != chosen_bgm.name] or bgm_pool
@@ -8355,6 +8359,7 @@ if _t7_form_submitted:
         "cfg": dict(cfg),
         "bgms": [str(x) for x in (bgms or [])],
         "chosen_bgm_path": str(chosen_bgm_path) if chosen_bgm_path else "",
+        "auto_shuffle_each_run": bool(auto_shuffle_each_run),
         "active_logo_bytes": active_logo_bytes,
     }
     _t8_bg.mark_active(new_jid)
