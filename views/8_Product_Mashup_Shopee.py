@@ -6452,6 +6452,21 @@ def _sv3_extract_hyphen_models(q_norm: str) -> tuple[set[str], list[str]]:
     return prefixes, models
 
 
+def _sv3_model_match_strict(mv: str, hay_norm: str, hay_compact: str) -> bool:
+    ml = str(mv or "").strip().lower()
+    if not ml:
+        return False
+    pre = r"(?:^|[^0-9])" if ml[0].isdigit() else r"(?:^|[^a-z0-9])"
+    suf = r"(?:[^0-9]|$)" if ml[-1].isdigit() else r"(?:[^a-z0-9]|$)"
+    if _sv3_re.search(pre + _sv3_re.escape(ml) + suf, hay_norm):
+        return True
+    c_pre = r"(?:^|[^0-9])" if ml[0].isdigit() else ""
+    c_suf = r"(?:[^0-9]|$)" if ml[-1].isdigit() else ""
+    if len(ml) >= 4 and _sv3_re.search(c_pre + _sv3_re.escape(ml) + c_suf, hay_compact):
+        return True
+    return False
+
+
 def _sv3_model_variants(md: str) -> list[str]:
     out = [md]
     core = _SV3_MODEL_SUFFIX_RE.sub("", md)
@@ -6483,7 +6498,7 @@ def _sv3_extract_model_codes(tokens: list[str], target_tokens: list[str]) -> lis
 
 def _sv3_build_plan(query: str, use_gemini: bool = True) -> dict:
     q_clean = _sv3_re.sub(r"\s+", " ", _sv3_split_camel(query)).strip()
-    cache_k = f"v43|{int(bool(use_gemini))}|{q_clean.lower()}"
+    cache_k = f"v44|{int(bool(use_gemini))}|{q_clean.lower()}"
     with _SV3_LOCK:
         if cache_k in _SV3_PLAN_CACHE:
             return dict(_SV3_PLAN_CACHE[cache_k])
@@ -6763,6 +6778,67 @@ def _sv3_build_plan(query: str, use_gemini: bool = True) -> dict:
         if sl and len(sl) >= 6 and sl not in discover_slugs:
             discover_slugs.append(sl)
 
+    # KHOA CUNG MODEL TRONG MOI TRUY VAN: neu san pham co ma model (vd RC-5DR1UVN), KHONG BAO GIO tim tach rieng ten hang!
+    if model_tokens:
+        orig_model_strs: list[str] = []
+        for ow in orig_words:
+            ow_clean = ow.strip("()[]{}.,;:")
+            ow_comp = _sv3_re.sub(r"[^a-z0-9]", "", _sv3_ascii(ow_clean))
+            if any(ow_comp == md or (len(md) >= 5 and md in ow_comp) for md in model_tokens):
+                ow_disp = _sv3_re.sub(r"\([^)]*\)$", "", ow_clean).strip()
+                if ow_disp and ow_disp.lower() not in [x.lower() for x in orig_model_strs]:
+                    orig_model_strs.append(ow_disp)
+        if not orig_model_strs:
+            orig_model_strs = list(model_tokens)
+
+        brand_disp = " ".join(req_brands).strip()
+        locked_tt: list[str] = []
+        locked_yt: list[str] = []
+        for om in orig_model_strs[:2]:
+            om_no_sfx = _SV3_MODEL_SUFFIX_RE.sub("", om.lower())
+            om_short = om[:len(om_no_sfx)] if (om_no_sfx != om.lower() and len(om_no_sfx) >= 5 and any(c.isdigit() for c in om_no_sfx)) else ""
+            pair_full = f"{brand_disp} {om}".strip() if brand_disp else om
+            pair_short = f"{brand_disp} {om_short}".strip() if (om_short and brand_disp) else om_short
+            for cand in (
+                f"{prod_label} {pair_full}".strip(),
+                pair_full,
+                f"review {pair_full}".strip(),
+                f"{prod_label} {pair_short}".strip() if pair_short else "",
+                pair_short,
+            ):
+                cand = _sv3_re.sub(r"\s+", " ", cand).strip()
+                if cand and len(cand) >= 4 and cand.lower() not in [x.lower() for x in locked_tt]:
+                    locked_tt.append(cand)
+            for ycand in (
+                f"{pair_full} shorts".strip(),
+                f"{prod_label} {pair_full} shorts".strip(),
+                f"review {pair_full}".strip(),
+                f"{pair_short} shorts".strip() if pair_short else "",
+            ):
+                ycand = _sv3_re.sub(r"\s+", " ", ycand).strip()
+                if ycand and len(ycand) >= 5 and ycand.lower() not in [x.lower() for x in locked_yt]:
+                    locked_yt.append(ycand)
+
+        def _q_has_all_models(q_str: str) -> bool:
+            qn = _sv3_ascii(q_str)
+            qc = _sv3_re.sub(r"[^a-z0-9]", "", qn)
+            return all(any(_sv3_model_match_strict(mv, qn, qc) for mv in _sv3_model_variants(md)) for md in model_tokens)
+
+        for q_old in tt_queries:
+            if _q_has_all_models(q_old) and q_old.lower() not in [x.lower() for x in locked_tt]:
+                locked_tt.append(q_old)
+        for y_old in yt_queries:
+            if _q_has_all_models(y_old) and y_old.lower() not in [x.lower() for x in locked_yt]:
+                locked_yt.append(y_old)
+
+        tt_queries = locked_tt[:5]
+        yt_queries = locked_yt[:4]
+        discover_slugs = [
+            _sv3_re.sub(r"[^a-z0-9]+", "-", _sv3_ascii(x)).strip("-")
+            for x in locked_tt[:2]
+            if len(_sv3_re.sub(r"[^a-z0-9]+", "-", _sv3_ascii(x)).strip("-")) >= 6
+        ]
+
     plan = {
         "q_clean": q_clean,
         "q_norm": q_norm,
@@ -6852,7 +6928,7 @@ def _sv3_verify_text(plan: dict, real_title: str, extra_desc: str = "") -> tuple
                     return False, 0.0, f"sai_doi_may({md})"
             else:
                 md_vars = _sv3_model_variants(md)
-                if not any(_sv3_tok_in_text(mv, hay_words, hay_compact, hay_norm, allow_compact=True) for mv in md_vars):
+                if not any(_sv3_model_match_strict(mv, hay_norm, hay_compact) for mv in md_vars):
                     return False, 0.0, f"sai_model({md})"
 
     if req_variants:
@@ -7520,53 +7596,6 @@ def _sv3_search_product_videos(query: str, max_results: int = 10, auto_expand: b
         if k and k not in seen:
             seen.add(k)
             dedup.append(it)
-
-    if len(dedup) < 4 and plan.get("req_models") and plan.get("req_brands") and plan.get("concept_syns"):
-        plan_t2 = dict(plan)
-        plan_t2["req_models"] = []
-        base_ent = " ".join((plan.get("req_brands") or []) + (plan.get("req_variants") or [])).strip()
-        p_lbl = str(plan.get("prod_label") or "").strip()
-        q_t2_base = f"{p_lbl} {base_ent}".strip() or base_ent
-        plan_t2["short_entity"] = base_ent
-        plan_t2["tt_queries"] = list(dict.fromkeys([
-            q_t2_base,
-            f"review {q_t2_base}".strip(),
-            f"unbox {q_t2_base}".strip(),
-        ]))
-        plan_t2["yt_queries"] = list(dict.fromkeys([
-            f"{q_t2_base} shorts".strip(),
-            f"review {q_t2_base} shorts".strip(),
-            f"{q_t2_base}".strip(),
-        ]))
-        plan_t2["discover_slugs"] = [_sv3_re.sub(r"[^a-z0-9]+", "-", _sv3_ascii(q_t2_base)).strip("-")]
-
-        t2_tt, t2_yt = [], []
-        with _sv3_cf.ThreadPoolExecutor(max_workers=2) as ex2:
-            f2_tt = ex2.submit(_sv3_search_tiktok_strict, plan_t2, max(target_n, 10))
-            f2_yt = ex2.submit(_sv3_search_youtube_shorts_vertical, plan_t2, max(8, target_n))
-            try:
-                t2_tt = f2_tt.result() or []
-            except Exception:
-                t2_tt = []
-            try:
-                t2_yt = f2_yt.result() or []
-            except Exception:
-                t2_yt = []
-
-        t2_merged = list(t2_tt) + list(t2_yt)
-        t2_merged.sort(key=lambda x: (-float(x.get("score") or 0.0), 0 if "tiktok" in str(x.get("url") or "").lower() else 1))
-        for it2 in t2_merged:
-            u2 = str(it2.get("url") or "")
-            m2 = _sv3_re.search(r"(?:v=|/shorts/|/video/|/reel/)([A-Za-z0-9_-]{6,24})", u2)
-            k2 = m2.group(1) if m2 else u2
-            if k2 and k2 not in seen:
-                seen.add(k2)
-                it2 = dict(it2)
-                it2["score"] = round(max(0.70, float(it2.get("score") or 0.78) - 0.10), 3)
-                it2["match_tier"] = "same_brand_product"
-                dedup.append(it2)
-                if len(dedup) >= target_n:
-                    break
 
     if "_t8_diversify_by_author" in globals() and len(dedup) > 2:
         dedup = _t8_diversify_by_author(dedup)
