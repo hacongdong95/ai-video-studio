@@ -6273,7 +6273,7 @@ _SV3_CONCEPT_GROUPS: list[tuple[str, tuple[str, ...], tuple[str, ...]]] = [
     ("iron", ("ban ui", "ban la"), ("ban ui", "ban la")),
     ("washer", ("may giat",), ("may giat",)),
     ("fan", ("quat dien", "quat tich dien", "quat mini", "quat dung", "quat cam tay", "quat"), ("quat", "fan")),
-    ("rc_car", ("xe dieu khien", "oto dieu khien", "sieu xe dieu khien", "rc"), ("dieu khien", "rc")),
+    ("rc_car", ("xe dieu khien", "oto dieu khien", "sieu xe dieu khien", "xe rc", "rc car"), ("dieu khien", "xe rc", "rc car")),
     ("jacket", ("ao khoac", "ao gio", "jacket"), ("ao khoac", "ao gio", "jacket")),
     ("tea", ("tra dinh lang", "tra tam sen", "tra thao moc", "tra tui loc", "tra ngu ngon", "tra hoa", "tra"),
      ("tra", "dinh lang", "tam sen", "tim sen", "thao moc", "tui loc")),
@@ -6507,16 +6507,18 @@ def _sv3_build_plan(query: str, use_gemini: bool = True) -> dict:
     if not any((t not in _SV3_GENERIC_WORDS and not orig_has_diac.get(t, False) and t not in _SV3_VARIANT_MODIFIERS) for t in tail_entities):
         tail_entities = []
 
+    _head_for_concept = _SV3_HYPHEN_MODEL_RE.sub(r"\1\2", head_norm)
+    _q_for_concept = _SV3_HYPHEN_MODEL_RE.sub(r"\1\2", q_norm)
     concept_name = ""
     concept_syns: list[str] = []
     for c_name, triggers, syns in _SV3_CONCEPT_GROUPS:
-        if any(_sv3_re.search(rf"\b{_sv3_re.escape(tr)}\b", head_norm) for tr in triggers):
+        if any(_sv3_re.search(rf"\b{_sv3_re.escape(tr)}\b", _head_for_concept) for tr in triggers):
             concept_name = c_name
             concept_syns = list(syns)
             break
     if not concept_name:
         for c_name, triggers, syns in _SV3_CONCEPT_GROUPS:
-            if any(_sv3_re.search(rf"\b{_sv3_re.escape(tr)}\b", q_norm) for tr in triggers):
+            if any(_sv3_re.search(rf"\b{_sv3_re.escape(tr)}\b", _q_for_concept) for tr in triggers):
                 concept_name = c_name
                 concept_syns = list(syns)
                 break
@@ -6669,6 +6671,11 @@ def _sv3_build_plan(query: str, use_gemini: bool = True) -> dict:
         ][:3]).strip() or " ".join([t for t in head_tokens if t not in req_brands and t not in model_tokens][:3])
 
     tt_candidates: list[str] = []
+    if len(q_clean.split()) <= 5:
+        tt_candidates.append(q_clean)
+        _q_no_sfx = _sv3_re.sub(r"(?i)(vn|wt|bk|blk|wh|ivy)$", "", q_clean).strip()
+        if _q_no_sfx and _q_no_sfx != q_clean and len(_q_no_sfx) >= 6:
+            tt_candidates.append(_q_no_sfx)
     if short_entity_str:
         tt_candidates.append(f"{prod_label} {short_entity_str}".strip())
         if concept_name == "keyboard" and "surface" in req_brands:
@@ -6691,6 +6698,9 @@ def _sv3_build_plan(query: str, use_gemini: bool = True) -> dict:
             tt_queries.append(qc)
 
     yt_candidates: list[str] = []
+    if len(q_clean.split()) <= 5:
+        yt_candidates.append(f"{q_clean} shorts")
+        yt_candidates.append(f"review {q_clean}")
     if short_entity_str:
         yt_candidates.append(f"{prod_label} {short_entity_str} shorts".strip())
         if concept_name == "keyboard":
@@ -7475,7 +7485,7 @@ def _sv3_search_product_videos(query: str, max_results: int = 10, auto_expand: b
             seen.add(k)
             dedup.append(it)
 
-    if len(dedup) < 4 and plan.get("req_models") and (plan.get("req_brands") or plan.get("concept_syns")):
+    if len(dedup) < 4 and plan.get("req_models") and plan.get("req_brands") and plan.get("concept_syns"):
         plan_t2 = dict(plan)
         plan_t2["req_models"] = []
         base_ent = " ".join((plan.get("req_brands") or []) + (plan.get("req_variants") or [])).strip()
