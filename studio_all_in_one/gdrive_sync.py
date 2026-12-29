@@ -2410,6 +2410,7 @@ from pathlib import Path as _Mc6Path
 
 _MC6_VN_TZ = _mc6_tz(_mc6_td(hours=7))
 _MC6_ROOT = _Mc6Path(__file__).resolve().parent.parent
+_MC6_LIVE_META: dict = {}
 _MC6_VN_DIAC_RE = _mc6_re.compile(
     r"[ăâđêôơưàáảãạằắẳẵặầấẩẫậèéẻẽẹềếểễệìíỉĩịòóỏõọồốổỗộờớởỡợùúủũụừứửữựỳýỷỹỵ]",
     _mc6_re.I,
@@ -2480,6 +2481,10 @@ def _mc6_collect_video_context(vp: _Mc6Path) -> dict:
                 ctx[k] = v
         if isinstance(jd.get("sub_lines"), list) and not ctx["sub_lines"]:
             ctx["sub_lines"] = [str(x).strip() for x in jd["sub_lines"] if str(x).strip()]
+
+    # 0. Uu tien doc truc tiep tu RAM (_MC6_LIVE_META do Tab 7 truyen ngay truoc khi day Drive)
+    if isinstance(_MC6_LIVE_META, dict) and _MC6_LIVE_META:
+        _merge_dict(_MC6_LIVE_META)
 
     # 1. Doc sidecar cung ten + file meta co dinh cua Tab 7 tai ROOT/outputs/product_mashup/
     sidecars = [
@@ -2578,7 +2583,7 @@ def _mc6_build_hashtags(product_name: str, shopee_title: str = "") -> str:
     elif words:
         _add(words[0])
     for w in words:
-        if len(w) >= 4 and w not in {"may", "lam", "sua", "hat", "ban", "phim", "noi", "chien", "quat", "mini", "cam", "tay", "chuc", "nang"}:
+        if len(w) >= 5 and w not in {"may", "lam", "sua", "hat", "ban", "phim", "noi", "chien", "quat", "mini", "cam", "tay", "chuc", "nang", "thanh", "duong", "khong", "chinh"}:
             _add(w)
             break
 

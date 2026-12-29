@@ -8278,6 +8278,56 @@ with st.form("t7_product_mashup_form", clear_on_submit=False, border=False, ente
                         _upd(warn=f"Biến thể {v_num} lỗi FFmpeg: {build_info}")
                         continue
 
+                    # === _T7_FORCE_META_SYNC_V62_ ===
+                    try:
+                        import json as _m62_json
+                        _loc62 = locals()
+                        def _find_sd62(obj, depth=0):
+                            if depth > 2: return None
+                            if isinstance(obj, dict):
+                                if obj.get('shopee_title') or obj.get('shopee_caption') or obj.get('sub_text'):
+                                    return obj
+                                for _vv in obj.values():
+                                    _r = _find_sd62(_vv, depth + 1)
+                                    if _r: return _r
+                            return None
+                        _sd62 = None
+                        for _kn62 in ('sd', 'script_data', 'vsd', '_vsd', 'meta', 'script_dict'):
+                            if _kn62 in _loc62:
+                                _sd62 = _find_sd62(_loc62[_kn62])
+                                if _sd62: break
+                        if not _sd62:
+                            for _kv62 in list(_loc62.values()):
+                                _sd62 = _find_sd62(_kv62)
+                                if _sd62: break
+                        _sd62 = _sd62 or {}
+                        _pn62 = str(_loc62.get('prod_name') or _loc62.get('product_name') or (_loc62.get('snap') or {}).get('product_name') or _sd62.get('product_name') or '').strip()
+                        _meta62 = {
+                            'product_name': _pn62,
+                            'shopee_title': str(_sd62.get('shopee_title') or '').strip(),
+                            'shopee_caption': str(_sd62.get('shopee_caption') or '').strip(),
+                            'sub_lines': list(_sd62.get('sub_lines') or []),
+                            'sub_text': str(_sd62.get('sub_text') or '').strip(),
+                        }
+                        if not _meta62['sub_text'] and _meta62['sub_lines']:
+                            _meta62['sub_text'] = ' '.join(str(x).strip() for x in _meta62['sub_lines'] if str(x).strip())
+                        try:
+                            from studio_all_in_one import gdrive_sync as _gds62
+                            _gds62._MC6_LIVE_META = dict(_meta62)
+                        except Exception:
+                            pass
+                        _mdir62 = Path(__file__).resolve().parent.parent / 'outputs' / 'product_mashup'
+                        _mdir62.mkdir(parents=True, exist_ok=True)
+                        _mjs62 = _m62_json.dumps(_meta62, ensure_ascii=False, indent=2)
+                        (_mdir62 / '_last_tab7_meta.json').write_text(_mjs62, encoding='utf-8')
+                        for _val62 in list(_loc62.values()):
+                            if isinstance(_val62, (str, Path)) and str(_val62).lower().endswith('.mp4'):
+                                try:
+                                    Path(str(_val62)).with_suffix('.meta.json').write_text(_mjs62, encoding='utf-8')
+                                except Exception:
+                                    pass
+                    except Exception:
+                        pass
                     _upd(pct=min(96, p_base + int(24 / num_variants)), stage=f"Biến thể {v_num}/{num_variants}: đang đẩy lên Google Drive...", log=f"Xuất xong {out_filename}, bắt đầu đẩy Drive.")
                     drive_res = _upload_mashup_to_gdrive(out_mp4, f"{product_name} V{v_num}", script_data)
                     variant_results.append({
