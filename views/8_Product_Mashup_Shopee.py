@@ -7560,731 +7560,735 @@ if "p8_active_preset" not in st.session_state or st.session_state["p8_active_pre
     st.session_state["p8_active_preset"] = default_preset_name
 
 col_top1, col_top2 = st.columns([2, 1])
-with col_top1:
-    product_name = st.text_input(
-        "Tên sản phẩm cần làm video",
-        placeholder="VD: Sữa hạt lợi sữa Cari Mum, Nồi chiên không dầu Lock&Lock...",
-    )
-with col_top2:
-    selected_preset = st.selectbox(
-        "Preset cấu hình dùng chung (Auto Shopee / Remix AI)",
-        options=preset_names,
-        index=preset_names.index(st.session_state["p8_active_preset"]),
-        key="p8_preset_select",
-    )
-    st.session_state["p8_active_preset"] = selected_preset
+# === T7_NO_RELOAD_FORM_START ===
+with st.form("t7_product_mashup_form", clear_on_submit=False, border=False):
+    with col_top1:
+        product_name = st.text_input(
+            "Tên sản phẩm cần làm video",
+            placeholder="VD: Sữa hạt lợi sữa Cari Mum, Nồi chiên không dầu Lock&Lock...",
+        )
+    with col_top2:
+        selected_preset = st.selectbox(
+            "Preset cấu hình dùng chung (Auto Shopee / Remix AI)",
+            options=preset_names,
+            index=preset_names.index(st.session_state["p8_active_preset"]),
+            key="p8_preset_select",
+        )
+        st.session_state["p8_active_preset"] = selected_preset
 
-cfg = _get_preset_merged_cfg(selected_preset)
-bgms = _list_all_bgms()
+    cfg = _get_preset_merged_cfg(selected_preset)
+    bgms = _list_all_bgms()
 
-# === P8_QUICK_BGM_SELECTOR_START ===
-_p8_bgm_map = {b.name: b for b in bgms}
-_p8_rand_lbl = "🎲 Ngẫu nhiên từ kho nhạc hệ thống"
-_p8_bgm_opts = [_p8_rand_lbl] + list(_p8_bgm_map.keys())
-_p8_saved_bgm = str(cfg.get("bgm_local_name") or "")
-_p8_lock_bgm = bool(cfg.get("bgm_lock_single", False))
-if "p8_quick_bgm_pick" not in st.session_state or st.session_state["p8_quick_bgm_pick"] not in _p8_bgm_opts:
-    st.session_state["p8_quick_bgm_pick"] = _p8_saved_bgm if (_p8_lock_bgm and _p8_saved_bgm in _p8_bgm_opts) else _p8_bgm_opts[0]
+    # === P8_QUICK_BGM_SELECTOR_START ===
+    _p8_bgm_map = {b.name: b for b in bgms}
+    _p8_rand_lbl = "🎲 Ngẫu nhiên từ kho nhạc hệ thống"
+    _p8_bgm_opts = [_p8_rand_lbl] + list(_p8_bgm_map.keys())
+    _p8_saved_bgm = str(cfg.get("bgm_local_name") or "")
+    _p8_lock_bgm = bool(cfg.get("bgm_lock_single", False))
+    if "p8_quick_bgm_pick" not in st.session_state or st.session_state["p8_quick_bgm_pick"] not in _p8_bgm_opts:
+        st.session_state["p8_quick_bgm_pick"] = _p8_saved_bgm if (_p8_lock_bgm and _p8_saved_bgm in _p8_bgm_opts) else _p8_bgm_opts[0]
 
-_qb1, _qb2 = st.columns([3.0, 1.0])
-with _qb1:
-    _q_picked = st.selectbox(
-        "🎵 Chọn bài nhạc nền (dùng đúng bài này khi xuất)",
-        options=_p8_bgm_opts,
-        key="p8_quick_bgm_pick",
-    )
-with _qb2:
-    st.markdown("<div style='height:28px'></div>", unsafe_allow_html=True)
-    if st.button("🎲 Đổi bài ngẫu nhiên", key="p8_quick_bgm_reroll", use_container_width=True) and _p8_bgm_map:
-        _choices = [k for k in _p8_bgm_map.keys() if k != _q_picked] or list(_p8_bgm_map.keys())
-        st.session_state["p8_quick_bgm_pick"] = random.choice(_choices)
-        st.rerun()
+    _qb1, _qb2 = st.columns([3.0, 1.0])
+    with _qb1:
+        _q_picked = st.selectbox(
+            "🎵 Chọn bài nhạc nền (dùng đúng bài này khi xuất)",
+            options=_p8_bgm_opts,
+            key="p8_quick_bgm_pick",
+        )
+    with _qb2:
+        st.markdown("<div style='height:28px'></div>", unsafe_allow_html=True)
+        if st.form_submit_button("🎲 Đổi bài ngẫu nhiên", key="p8_quick_bgm_reroll", use_container_width=True) and _p8_bgm_map:
+            _choices = [k for k in _p8_bgm_map.keys() if k != _q_picked] or list(_p8_bgm_map.keys())
+            st.session_state["p8_quick_bgm_pick"] = random.choice(_choices)
+            st.rerun()
 
-if _q_picked != _p8_rand_lbl and _q_picked in _p8_bgm_map:
-    cfg["bgm_local_name"] = _q_picked
-    cfg["bgm_lock_single"] = True
-    st.audio(str(_p8_bgm_map[_q_picked]))
-else:
-    cfg["bgm_local_name"] = ""
-    cfg["bgm_lock_single"] = False
-# === P8_QUICK_BGM_SELECTOR_END ===
-
-# === P8_WM_CLEAN_MODE_START ===
-_wm_clean_opts = [
-    "Tắt hẳn che mờ (Giữ video nét 100% — Khuyên dùng)",
-    "Chỉ làm mờ mịn logo nhỏ ở góc/rìa (Không che giữa sản phẩm)",
-]
-cfg["ai_wm_clean_mode"] = st.selectbox(
-    "🧹 Xử lý logo/chữ gốc trên clip nguồn",
-    options=_wm_clean_opts,
-    index=0,
-    key="p8_ai_wm_clean_mode_v2",
-)
-# === P8_WM_CLEAN_MODE_END ===
-
-
-c_opt1, c_opt2, c_opt3 = st.columns(3)
-with c_opt1:
-    num_videos = st.slider("Số video ngoài (TikTok/YouTube) cần tìm & cắt ghép", 3, 10, 5)
-with c_opt2:
-    target_duration = st.slider("Thời lượng video đầu ra (giây)", 15, 45, 25)
-with c_opt3:
-    gemini_key_input = st.text_input("Gemini API Key (để trống tự lấy từ cấu hình)", type="password")
-
-num_variants = st.slider(
-    'S\u1ed1 bi\u1ebfn th\u1ec3 video c\u1ea7n xu\u1ea5t (kh\u00e1c nhau <50% tr\u00f9ng l\u1eb7p: \u0111\u1ea3o c\u1ea3nh, l\u1eadt ngang, \u0111\u1ed5i hook & nh\u1ea1c)',
-    1, 5, 3, key='p8_num_variants'
-)
-
-# Panel chỉnh Watermark + Logo + Sub + BGM đồng bộ & có nút Lưu Preset
-with st.expander("🎨 Cấu hình Watermark, Logo góc dưới phải, Sub chuẩn TikTok & Âm thanh nền (tự chỉnh & Lưu)", expanded=False):
-    col_cfg, col_prev = st.columns([1.8, 1.0])
-    with col_cfg:
-        st.markdown("**1. Logo thương hiệu (mặc định góc phải dưới cùng)**")
-        lg_c1, lg_c2, lg_c3 = st.columns(3)
-        pos_options = ["bottom_right", "bottom_left", "top_right", "top_left"]
-        pos_labels = {
-            "bottom_right": "Góc dưới phải (Chuẩn)",
-            "bottom_left": "Góc dưới trái",
-            "top_right": "Góc trên phải",
-            "top_left": "Góc trên trái", "custom": " Tùy chỉnh X/Y"
-        }
-        pos = "bottom_right"  # Khoa cung goc phai duoi
-        cur_pos = "bottom_right"  # Khoa cung goc phai duoi
-        if cur_pos not in pos_options:
-            cur_pos = "bottom_right"
-        with lg_c1:
-            cfg["wm_logo_pos"] = st.selectbox(
-                "Vị trí Logo",
-                pos_options,
-                index=pos_options.index(cur_pos),
-                format_func=lambda x: pos_labels[x],
-            )
-            # Thanh truot X / Y hien luon de keo cho chuan tren khung xem truoc
-            _preset_xy = {"top_left": (4, 4), "top_right": (96, 4), "bottom_left": (4, 92), "bottom_right": (82, 84)}
-            _def_x, _def_y = _preset_xy.get(str(cfg.get("wm_logo_pos") or "bottom_right"), (int(cfg.get("wm_logo_x", 82)), int(cfg.get("wm_logo_y", 84))))
-            cfg["wm_logo_use_xy"] = st.checkbox("Khóa vị trí Logo theo thanh X / Y bên dưới", value=bool(cfg.get("wm_logo_use_xy", cfg["wm_logo_pos"] == "custom")), key="p8_logo_use_xy")
-            _lpc1, _lpc2 = st.columns(2)
-            cfg["wm_logo_x"] = _lpc1.slider("Logo X (%)", 0, 100, int(cfg.get("wm_logo_x", _def_x)), key="p8_logo_x")
-            cfg["wm_logo_y"] = _lpc2.slider("Logo Y (%)", 0, 100, int(cfg.get("wm_logo_y", _def_y)), key="p8_logo_y")
-            if cfg["wm_logo_use_xy"]:
-                cfg["wm_logo_pos"] = "custom"
-        with lg_c2:
-            cfg["wm_logo_w"] = st.slider("Cỡ Logo (% chiều rộng)", 8, 30, int(cfg.get("wm_logo_w", 15)), key="p8_wm_logo_w_l3593")
-        with lg_c3:
-            cfg["wm_logo_opacity"] = st.slider("Độ mờ Logo (%)", 10, 100, int(cfg.get("wm_logo_opacity", 75)))
-
-        up_logo = st.file_uploader("Đổi Logo PNG khác (để trống sẽ tự dùng Logo mặc định của hệ thống)", type=["png", "jpg", "jpeg"])
-        up_logo_bytes = up_logo.getvalue() if up_logo is not None else None
-        active_logo_bytes, logo_source_label = _resolve_logo_bytes(cfg, up_logo_bytes)
-        st.caption(f"Logo đang nạp: **{logo_source_label}**")
-
-        st.markdown("**2. Watermark chữ chạy**")
-        wm_c1, wm_c2, wm_c3, wm_c4 = st.columns(4)
-        with wm_c1:
-            cfg["wm_text"] = st.text_input("Nội dung Watermark", value=str(cfg.get("wm_text", "GiaDinhSuDo")))
-        with wm_c2:
-            cfg["wm_color"] = st.color_picker("Màu chữ WM", value=str(cfg.get("wm_color", "#ff0000")))
-        with wm_c3:
-            cfg["wm_font_sz"] = st.number_input("Cỡ chữ WM", 14, 60, int(cfg.get("wm_font_sz", 26)))
-        with wm_c4:
-            cfg["wm_opacity"] = st.slider("Độ mờ WM (%)", 10, 100, int(cfg.get("wm_opacity", 35)))
-
-        wm_modes = ["Chạy xung quanh viền", "Chạy random mượt", "Cố định"]
-        cur_wm_mode = str(cfg.get("wm_mode") or wm_modes[0])
-        if cur_wm_mode not in wm_modes:
-            cur_wm_mode = wm_modes[0]
-        wm_c5, wm_c6 = st.columns(2)
-        with wm_c5:
-            # === TAB8_UI_CLEANUP_OPTS_START ===
-            c_cl1, c_cl2, c_cl3 = st.columns(3)
-            cfg['clean_wm_corners'] = c_cl1.checkbox('X\u00f3a / m\u1edd Watermark & ID g\u1ed1c (c\u1eaft vi\u1ec1n 6% + m\u1edd 2 g\u00f3c)', value=bool(cfg.get('clean_wm_corners', True)), key='p8_clean_wm')
-            cfg['blur_old_sub'] = c_cl2.checkbox('L\u00e0m m\u1edd ph\u1ee5 \u0111\u1ec1 c\u0169 \u1edf \u0111\u00e1y video (ki\u1ec3u Tab 7)', value=bool(cfg.get('blur_old_sub', True)), key='p8_blur_old_sub')
-            cfg['mirror_video'] = c_cl3.checkbox('L\u1eadt ngang khung h\u00ecnh (ch\u1ed1ng tr\u00f9ng l\u1eb7p)', value=bool(cfg.get('mirror_video', False)), key='p8_mirror_vid')
-            # === TAB8_UI_CLEANUP_OPTS_END ===
-            cfg["wm_mode"] = st.selectbox("Kiểu chạy Watermark", wm_modes, index=wm_modes.index(cur_wm_mode))
-        with wm_c6:
-            cfg["wm_margin"] = st.number_input("Lề Logo (px)", 8, 80, int(cfg.get("wm_margin", 24)))
-
-        st.markdown("**3. Phụ đề (Sub chuẩn form & vị trí TikTok)**")
-        sub_c1, sub_c2, sub_c3, sub_c4 = st.columns(4)
-        with sub_c1:
-            cfg["burn_sub"] = st.checkbox("Chèn Sub vào video", value=bool(cfg.get("burn_sub", True)))
-        with sub_c2:
-            cfg["sub_y_pct"] = st.slider("Vị trí dọc Sub (% từ trên)", 55, 92, int(cfg.get("sub_y_pct", 86)))
-        with sub_c3:
-            cfg["sub_font_size"] = st.slider("Cỡ chữ Sub", 20, 56, int(cfg.get("sub_font_size", 32)))
-        with sub_c4:
-            cfg["words_per_chunk"] = st.slider("Số từ mỗi cụm", 3, 9, int(cfg.get("words_per_chunk", 5)))
-
-        sub_c5, sub_c6, sub_c7, sub_c8 = st.columns(4)
-        with sub_c5:
-            cfg["sub_text_color"] = st.color_picker("Màu chữ Sub", value=str(cfg.get("sub_text_color", "#FFF59B")))
-        with sub_c6:
-            cfg["sub_stroke_color"] = st.color_picker("Màu viền Sub", value=str(cfg.get("sub_stroke_color", "#000000")))
-        with sub_c7:
-            cfg["sub_bg_on"] = st.checkbox("Bật khung nền Sub", value=bool(cfg.get("sub_bg_on", True)))
-        with sub_c8:
-            cfg["sub_bg_color"] = st.color_picker("Màu nền Sub", value=str(cfg.get("sub_bg_color", "#0000ff")))
-
-        sub_c9, sub_c10 = st.columns(2)
-        with sub_c9:
-            cfg["sub_bg_op"] = st.slider("Độ mờ nền Sub (%)", 0, 90, int(cfg.get("sub_bg_op", 12)))
-        with sub_c10:
-            cfg["sub_stroke_w"] = st.slider("Độ dày viền chữ", 0, 6, int(cfg.get("sub_stroke_w", 2)))
-
-        st.markdown("**4. Âm thanh nền (BGM)**")
-        _RANDOM_BGM_LABEL = "🎲 Ngẫu nhiên từ kho nhạc hệ thống"
-        bgm_names = [_RANDOM_BGM_LABEL] + [b.name for b in bgms]
-        saved_bgm = str(cfg.get("bgm_local_name") or "")
-        lock_single = bool(cfg.get("bgm_lock_single", False))
-        bgm_idx = bgm_names.index(saved_bgm) if (lock_single and saved_bgm in bgm_names) else 0
-        bgm_c1, bgm_c2, bgm_c3 = st.columns(3)
-        with bgm_c1:
-            picked_bgm_label = st.selectbox("Chế độ chọn nhạc nền", bgm_names, index=bgm_idx)
-        with bgm_c2:
-            mix_modes = ["Chỉ nhạc nền (Tắt tiếng gốc cho sạch)", "Trộn nhạc nền + tiếng gốc nhỏ"]
-            cur_mix = str(cfg.get("bgm_mix_mode") or mix_modes[0])
-            cfg["bgm_mix_mode"] = st.selectbox("Chế độ âm thanh", mix_modes, index=mix_modes.index(cur_mix) if cur_mix in mix_modes else 0)
-        with bgm_c3:
-            cfg["bgm_vol"] = st.slider("Âm lượng nhạc nền", 0.10, 1.20, float(cfg.get("bgm_vol", 0.40)), 0.05)
-
-        if st.session_state.get("p8_quick_bgm_pick") in _p8_bgm_map:
-            cfg["bgm_local_name"] = st.session_state["p8_quick_bgm_pick"]
-            cfg["bgm_lock_single"] = True
-        elif picked_bgm_label != _RANDOM_BGM_LABEL:
-            cfg["bgm_local_name"] = picked_bgm_label
-            cfg["bgm_lock_single"] = True
-        else:
-            cfg["bgm_local_name"] = ""
-            cfg["bgm_lock_single"] = False
-
-        # Nút lưu cấu hình trực tiếp vào Preset dùng chung
-        st.markdown("**5. Tùy chỉnh nâng cao Giọng đọc AI & AI Vision cắt cảnh**")
-        adv_c1, adv_c2, adv_c3 = st.columns(3)
-        with adv_c1:
-            cfg["tts_vol"] = st.slider("Âm lượng giọng đọc AI", 0.60, 1.80, float(cfg.get("tts_vol", 1.15)), 0.05)
-        with adv_c2:
-            cfg["pitch_hz"] = st.slider("Cao độ giọng (Hz - Edge-TTS)", -10, 10, int(cfg.get("pitch_hz", 0)))
-        with adv_c3:
-            cfg["ai_highlight_cut"] = st.checkbox("AI Vision chọn cảnh hay", value=bool(cfg.get("ai_highlight_cut", True)))
-
-        # Đồng bộ lựa chọn giọng ngoài màn hình chính vào cfg trước khi bấm Lưu Preset
-        if "p8_tts_chk_main" in st.session_state:
-            cfg["tts_chk"] = bool(st.session_state["p8_tts_chk_main"])
-        if "p8_voice_pick_main" in st.session_state:
-            cfg["voice_pick"] = str(st.session_state["p8_voice_pick_main"])
-        if "p8_speed_pct_main" in st.session_state:
-            cfg["speed_pct"] = int(st.session_state["p8_speed_pct_main"])
-        if "p8_bgm_under_voice_main" in st.session_state:
-            cfg["bgm_under_voice_vol"] = float(st.session_state["p8_bgm_under_voice_main"])
-
-        save_c1, save_c2 = st.columns([2, 1])
-        if st.session_state.get("p8_preset_toast"):
-            st.success(st.session_state.pop("p8_preset_toast"))
-        with save_c1:
-            save_as_name = st.text_input("Tên Preset muốn lưu đè / tạo mới", value=selected_preset)
-        with save_c2:
-            st.write("")
-            st.write("")
-            if st.button("💾 Lưu cấu hình này vào Preset", use_container_width=True, key="p8_save_preset_btn_1"):
-                target_name = (save_as_name or "").strip() or selected_preset
-                to_save = dict(cfg)
-                _logo_b = up_logo_bytes or active_logo_bytes
-                if _logo_b:
-                    to_save["wm_logo_b64"] = base64.b64encode(_logo_b).decode("ascii")
-                ok_s, msg_s = _save_preset_cfg(target_name, to_save)
-                if ok_s:
-                    try:
-                        # Dong bo song song 2 file local neu ton tai de moi tab doc cung 1 ban
-                        _p_root = ROOT_DIR / "remix_presets.json"
-                        _p_sub = ROOT_DIR / "studio_all_in_one" / "presets" / "remix_presets.json"
-                        if _p_sub.exists() and _p_root.exists() and _p_sub.read_text(encoding="utf-8", errors="ignore") != _p_root.read_text(encoding="utf-8", errors="ignore"):
-                            import json as _j_ps
-                            _d_sub = _j_ps.loads(_p_sub.read_text(encoding="utf-8"))
-                            _d_root = _j_ps.loads(_p_root.read_text(encoding="utf-8"))
-                            if isinstance(_d_sub, dict) and isinstance(_d_root, dict):
-                                _d_root.setdefault("presets", {}).update(_d_sub.get("presets") or {})
-                                _d_root["default_preset"] = target_name
-                                _p_root.write_text(_j_ps.dumps(_d_root, ensure_ascii=False, indent=2), encoding="utf-8")
-                    except Exception:
-                        pass
-                    _sync_msg = f"✅ Đã lưu Preset **{target_name}** ({msg_s})"
-                    st.session_state["p8_preset_toast"] = _sync_msg
-                    st.session_state["p8_selected_preset"] = target_name
-                    st.session_state["p8_pending_preset_select"] = target_name
-                    st.success(_sync_msg)
-                    st.toast(_sync_msg, icon="✅")
-                    st.rerun()
-                    st.rerun()
-                else:
-                    st.error(msg_s)
-
-    with col_prev:
-        st.markdown("**Xem trước bố cục 9:16**")
-        preview_txt = f"{product_name.strip() or 'Sữa hạt lợi sữa Cari Mum'} dùng cực mê"
-        st.image(_render_live_preview(cfg, active_logo_bytes, preview_txt), use_container_width=True)
-
-# Chọn & nghe thử file BGM ngay trên màn hình chính (mặc định ngẫu nhiên, không khóa cứng 1 bài)
-chosen_bgm_path: Path | None = None
-auto_shuffle_each_run = False
-if bgms:
-    bgm_by_name = {b.name: b for b in bgms}
-    if cfg.get("bgm_local_name") and cfg["bgm_local_name"] in bgm_by_name:
-        chosen_bgm_path = bgm_by_name[cfg["bgm_local_name"]]
+    if _q_picked != _p8_rand_lbl and _q_picked in _p8_bgm_map:
+        cfg["bgm_local_name"] = _q_picked
+        cfg["bgm_lock_single"] = True
+        st.audio(str(_p8_bgm_map[_q_picked]))
     else:
-        cur_rand = st.session_state.get("p8_rand_bgm_name")
-        if not cur_rand or cur_rand not in bgm_by_name:
-            st.session_state["p8_rand_bgm_name"] = random.choice(bgms).name
-        chosen_bgm_path = bgm_by_name[st.session_state["p8_rand_bgm_name"]]
+        cfg["bgm_local_name"] = ""
+        cfg["bgm_lock_single"] = False
+    # === P8_QUICK_BGM_SELECTOR_END ===
 
-    with st.container(border=True):
-        bc1, bc2, bc3 = st.columns([1.6, 1.8, 1.1])
-        with bc1:
-            mode_txt = "Cố định theo chọn tay" if cfg.get("bgm_local_name") else "Ngẫu nhiên từ kho nhạc"
-            st.markdown(f"**🎵 Nhạc nền ({len(bgms)} bài — {mode_txt})**")
-            st.caption(f"Đang chọn: `{chosen_bgm_path.name}` | Âm lượng: `{cfg.get('bgm_vol', 0.40):.2f}`")
-            if not cfg.get("bgm_local_name"):
-                auto_shuffle_each_run = st.checkbox(
-                    "🔀 Tự bốc bài ngẫu nhiên mới mỗi lần bấm Xuất",
-                    value=False,
-                    key="p8_auto_shuffle_run",
-                )
-        with bc2:
-            try:
-                st.audio(chosen_bgm_path.read_bytes(), format=_audio_mime_for_path(chosen_bgm_path))
-            except Exception as _e_aud:
-                st.warning(f"Không phát thử được bài này ({_e_aud}). Bấm đổi bài khác!")
-        with bc3:
-            st.write("")
-            if st.button("🎲 Đổi bài ngẫu nhiên khác", use_container_width=True, disabled=bool(cfg.get("bgm_local_name")), key="p8_bgm_shuffle_btn_1"):
-                pool_other = [b.name for b in bgms if b.name != chosen_bgm_path.name] or [chosen_bgm_path.name]
-                st.session_state["p8_rand_bgm_name"] = random.choice(pool_other)
-                st.rerun()
-else:
-    st.warning("⚠️ Chưa tìm thấy file nhạc `.mp3/.wav` nào trong `assets/bgm_drops/`, `studio_all_in_one/bgm/` hoặc `bgm/`.")
+    # === P8_WM_CLEAN_MODE_START ===
+    _wm_clean_opts = [
+        "Tắt hẳn che mờ (Giữ video nét 100% — Khuyên dùng)",
+        "Chỉ làm mờ mịn logo nhỏ ở góc/rìa (Không che giữa sản phẩm)",
+    ]
+    cfg["ai_wm_clean_mode"] = st.selectbox(
+        "🧹 Xử lý logo/chữ gốc trên clip nguồn",
+        options=_wm_clean_opts,
+        index=0,
+        key="p8_ai_wm_clean_mode_v2",
+    )
+    # === P8_WM_CLEAN_MODE_END ===
 
-# ========================== NÚT CHẠY CHÍNH ==========================
 
-# Khung chọn GIỌNG ĐỌC AI ĐỒNG NHẤT & NGHE THỬ ngay trên màn hình chính
-with st.container(border=True):
-    st.markdown("**Giọng đọc AI đọc Sub (Khóa đồng nhất 100% một giọng duy nhất — không lẫn 2 giọng)**")
-    vc1, vc2, vc3 = st.columns([1.0, 1.7, 1.0])
-    with vc1:
-        cfg["tts_chk"] = st.checkbox(
-            "Bật giọng AI đọc Sub",
-            value=bool(cfg.get("tts_chk", True)),
-            key="p8_tts_chk_main",
-        )
-        cfg["bgm_under_voice_vol"] = st.slider(
-            "Nhạc nền khi có giọng (0 = tắt nhạc)",
-            0.00,
-            0.35,
-            float(cfg.get("bgm_under_voice_vol", 0.14)),
-            0.02,
-            key="p8_bgm_under_voice_main",
-            disabled=not cfg["tts_chk"],
-        )
-    with vc2:
-        norm_v = _normalize_voice_option(str(cfg.get("voice_pick") or ""))
-        v_idx = _VOICE_OPTIONS.index(norm_v) if norm_v in _VOICE_OPTIONS else 0
-        cfg["voice_pick"] = st.selectbox(
-            "Chọn 1 giọng đọc đồng nhất toàn video",
-            _VOICE_OPTIONS,
-            index=v_idx,
-            key="p8_voice_pick_main",
-            disabled=not cfg["tts_chk"],
-        )
-        cfg["speed_pct"] = st.slider(
-            "Tốc độ đọc (%)",
-            -10,
-            25,
-            int(cfg.get("speed_pct", 8)),
-            key="p8_speed_pct_main",
-            disabled=not cfg["tts_chk"],
-        )
-    with vc3:
-        st.write("")
-        if st.button("Nghe thử giọng đọc", use_container_width=True, disabled=not cfg["tts_chk"]):
-            with st.spinner("Đang tạo mẫu giọng..."):
-                _sample_txt = f"Review {product_name.strip() or 'sản phẩm hot'} thực tế cực kỳ ưng ý, bấm ngay giỏ hàng góc trái nha."
-                _pv_bytes, _pv_info = _synthesize_voice_preview(cfg["voice_pick"], int(cfg["speed_pct"]), _sample_txt)
-                st.session_state["p8_voice_preview_bytes"] = _pv_bytes
-                st.session_state["p8_voice_preview_info"] = _pv_info
-        if st.session_state.get("p8_voice_preview_bytes"):
-            st.audio(st.session_state["p8_voice_preview_bytes"], format="audio/mpeg")
-            st.caption(f"Đang nghe: `{st.session_state.get('p8_voice_preview_info', '')}`")
-        elif st.session_state.get("p8_voice_preview_info"):
-            st.warning(st.session_state["p8_voice_preview_info"])
+    c_opt1, c_opt2, c_opt3 = st.columns(3)
+    with c_opt1:
+        num_videos = st.slider("Số video ngoài (TikTok/YouTube) cần tìm & cắt ghép", 3, 10, 5)
+    with c_opt2:
+        target_duration = st.slider("Thời lượng video đầu ra (giây)", 15, 45, 25)
+    with c_opt3:
+        gemini_key_input = st.text_input("Gemini API Key (để trống tự lấy từ cấu hình)", type="password")
 
-auto_expand_kw = st.checkbox(
-    "🔒 Khóa chặt đúng tên sản phẩm, model & video dọc 9:16 (đã tắt tự động mở rộng để tránh lấy nhầm SP)",
-    value=False,
-)
-if product_name.strip():
-    _kp = _build_keyword_plan(product_name.strip())
-    st.caption(
-        f"Từ khóa sẽ tự tìm: `{'` → `'.join(_kp['primary_queries'])}`"
-        + (f" | Mở rộng nếu thiếu: `{'`, `'.join(_kp['expand_queries'])}`" if (auto_expand_kw and _kp['expand_queries']) else "")
+    num_variants = st.slider(
+        'S\u1ed1 bi\u1ebfn th\u1ec3 video c\u1ea7n xu\u1ea5t (kh\u00e1c nhau <50% tr\u00f9ng l\u1eb7p: \u0111\u1ea3o c\u1ea3nh, l\u1eadt ngang, \u0111\u1ed5i hook & nh\u1ea1c)',
+        1, 5, 3, key='p8_num_variants'
     )
 
-require_multi_video = st.checkbox(
-    "Bắt buộc có ít nhất 2 video khác nhau mới ghép (tránh xuất chỉ 1 video khi chọn mix nhiều video)",
-    value=True,
-)
+    # Panel chỉnh Watermark + Logo + Sub + BGM đồng bộ & có nút Lưu Preset
+    with st.expander("🎨 Cấu hình Watermark, Logo góc dưới phải, Sub chuẩn TikTok & Âm thanh nền (tự chỉnh & Lưu)", expanded=False):
+        col_cfg, col_prev = st.columns([1.8, 1.0])
+        with col_cfg:
+            st.markdown("**1. Logo thương hiệu (mặc định góc phải dưới cùng)**")
+            lg_c1, lg_c2, lg_c3 = st.columns(3)
+            pos_options = ["bottom_right", "bottom_left", "top_right", "top_left"]
+            pos_labels = {
+                "bottom_right": "Góc dưới phải (Chuẩn)",
+                "bottom_left": "Góc dưới trái",
+                "top_right": "Góc trên phải",
+                "top_left": "Góc trên trái", "custom": " Tùy chỉnh X/Y"
+            }
+            pos = "bottom_right"  # Khoa cung goc phai duoi
+            cur_pos = "bottom_right"  # Khoa cung goc phai duoi
+            if cur_pos not in pos_options:
+                cur_pos = "bottom_right"
+            with lg_c1:
+                cfg["wm_logo_pos"] = st.selectbox(
+                    "Vị trí Logo",
+                    pos_options,
+                    index=pos_options.index(cur_pos),
+                    format_func=lambda x: pos_labels[x],
+                )
+                # Thanh truot X / Y hien luon de keo cho chuan tren khung xem truoc
+                _preset_xy = {"top_left": (4, 4), "top_right": (96, 4), "bottom_left": (4, 92), "bottom_right": (82, 84)}
+                _def_x, _def_y = _preset_xy.get(str(cfg.get("wm_logo_pos") or "bottom_right"), (int(cfg.get("wm_logo_x", 82)), int(cfg.get("wm_logo_y", 84))))
+                cfg["wm_logo_use_xy"] = st.checkbox("Khóa vị trí Logo theo thanh X / Y bên dưới", value=bool(cfg.get("wm_logo_use_xy", cfg["wm_logo_pos"] == "custom")), key="p8_logo_use_xy")
+                _lpc1, _lpc2 = st.columns(2)
+                cfg["wm_logo_x"] = _lpc1.slider("Logo X (%)", 0, 100, int(cfg.get("wm_logo_x", _def_x)), key="p8_logo_x")
+                cfg["wm_logo_y"] = _lpc2.slider("Logo Y (%)", 0, 100, int(cfg.get("wm_logo_y", _def_y)), key="p8_logo_y")
+                if cfg["wm_logo_use_xy"]:
+                    cfg["wm_logo_pos"] = "custom"
+            with lg_c2:
+                cfg["wm_logo_w"] = st.slider("Cỡ Logo (% chiều rộng)", 8, 30, int(cfg.get("wm_logo_w", 15)), key="p8_wm_logo_w_l3593")
+            with lg_c3:
+                cfg["wm_logo_opacity"] = st.slider("Độ mờ Logo (%)", 10, 100, int(cfg.get("wm_logo_opacity", 75)))
 
-import threading as _t8_threading
-import traceback as _t8_tb
-import uuid as _t8_uuid
-from studio_all_in_one import tab8_bg_state as _t8_bg
+            up_logo = st.file_uploader("Đổi Logo PNG khác (để trống sẽ tự dùng Logo mặc định của hệ thống)", type=["png", "jpg", "jpeg"])
+            up_logo_bytes = up_logo.getvalue() if up_logo is not None else None
+            active_logo_bytes, logo_source_label = _resolve_logo_bytes(cfg, up_logo_bytes)
+            st.caption(f"Logo đang nạp: **{logo_source_label}**")
 
-def _t8_run_background_job(job_id: str, snap: dict) -> None:
-    _t8_bg.mark_active(job_id)
-    jdata = _t8_bg.read_job(job_id) or {"job_id": job_id}
+            st.markdown("**2. Watermark chữ chạy**")
+            wm_c1, wm_c2, wm_c3, wm_c4 = st.columns(4)
+            with wm_c1:
+                cfg["wm_text"] = st.text_input("Nội dung Watermark", value=str(cfg.get("wm_text", "GiaDinhSuDo")))
+            with wm_c2:
+                cfg["wm_color"] = st.color_picker("Màu chữ WM", value=str(cfg.get("wm_color", "#ff0000")))
+            with wm_c3:
+                cfg["wm_font_sz"] = st.number_input("Cỡ chữ WM", 14, 60, int(cfg.get("wm_font_sz", 26)))
+            with wm_c4:
+                cfg["wm_opacity"] = st.slider("Độ mờ WM (%)", 10, 100, int(cfg.get("wm_opacity", 35)))
 
-    def _upd(pct: int | None = None, stage: str | None = None, log: str | None = None, warn: str | None = None, status: str | None = None, extra: dict | None = None) -> None:
-        if pct is not None:
-            jdata["progress"] = max(0, min(100, int(pct)))
-        if stage is not None:
-            jdata["stage"] = stage
-        if log:
-            logs = list(jdata.get("logs") or [])
-            logs.append(f"[{time.strftime('%H:%M:%S')}] {log}")
-            jdata["logs"] = logs[-60:]
-        if warn:
-            ws = list(jdata.get("warnings") or [])
-            ws.append(warn)
-            jdata["warnings"] = ws[-20:]
-        if status is not None:
-            jdata["status"] = status
-        if extra:
-            jdata.update(extra)
-        _t8_bg.write_job(job_id, jdata)
+            wm_modes = ["Chạy xung quanh viền", "Chạy random mượt", "Cố định"]
+            cur_wm_mode = str(cfg.get("wm_mode") or wm_modes[0])
+            if cur_wm_mode not in wm_modes:
+                cur_wm_mode = wm_modes[0]
+            wm_c5, wm_c6 = st.columns(2)
+            with wm_c5:
+                # === TAB8_UI_CLEANUP_OPTS_START ===
+                c_cl1, c_cl2, c_cl3 = st.columns(3)
+                cfg['clean_wm_corners'] = c_cl1.checkbox('X\u00f3a / m\u1edd Watermark & ID g\u1ed1c (c\u1eaft vi\u1ec1n 6% + m\u1edd 2 g\u00f3c)', value=bool(cfg.get('clean_wm_corners', True)), key='p8_clean_wm')
+                cfg['blur_old_sub'] = c_cl2.checkbox('L\u00e0m m\u1edd ph\u1ee5 \u0111\u1ec1 c\u0169 \u1edf \u0111\u00e1y video (ki\u1ec3u Tab 7)', value=bool(cfg.get('blur_old_sub', True)), key='p8_blur_old_sub')
+                cfg['mirror_video'] = c_cl3.checkbox('L\u1eadt ngang khung h\u00ecnh (ch\u1ed1ng tr\u00f9ng l\u1eb7p)', value=bool(cfg.get('mirror_video', False)), key='p8_mirror_vid')
+                # === TAB8_UI_CLEANUP_OPTS_END ===
+                cfg["wm_mode"] = st.selectbox("Kiểu chạy Watermark", wm_modes, index=wm_modes.index(cur_wm_mode))
+            with wm_c6:
+                cfg["wm_margin"] = st.number_input("Lề Logo (px)", 8, 80, int(cfg.get("wm_margin", 24)))
 
-    try:
-        _upd(status="queued", pct=2, stage="Đang chờ lượt xử lý trên server...", log="Đã đưa job vào hàng đợi chạy ngầm.")
-        with _t8_bg.JOB_LOCK:
-            product_name = str(snap["product_name"]).strip()
-            raw_shopee = str(snap.get("shopee_links_raw") or "").strip()
-            num_videos = int(snap["num_videos"])
-            target_duration = int(snap["target_duration"])
-            num_variants = max(1, int(snap["num_variants"]))
-            auto_expand_kw = bool(snap["auto_expand_kw"])
-            require_multi_video = bool(snap["require_multi_video"])
-            api_key = str(snap.get("api_key") or "").strip()
-            cfg_snap = dict(snap.get("cfg") or {})
-            bgm_pool_src = [Path(x) for x in (snap.get("bgms") or []) if x]
-            chosen_bgm = Path(snap["chosen_bgm_path"]) if snap.get("chosen_bgm_path") else None
-            active_logo_bytes = snap.get("active_logo_bytes")
+            st.markdown("**3. Phụ đề (Sub chuẩn form & vị trí TikTok)**")
+            sub_c1, sub_c2, sub_c3, sub_c4 = st.columns(4)
+            with sub_c1:
+                cfg["burn_sub"] = st.checkbox("Chèn Sub vào video", value=bool(cfg.get("burn_sub", True)))
+            with sub_c2:
+                cfg["sub_y_pct"] = st.slider("Vị trí dọc Sub (% từ trên)", 55, 92, int(cfg.get("sub_y_pct", 86)))
+            with sub_c3:
+                cfg["sub_font_size"] = st.slider("Cỡ chữ Sub", 20, 56, int(cfg.get("sub_font_size", 32)))
+            with sub_c4:
+                cfg["words_per_chunk"] = st.slider("Số từ mỗi cụm", 3, 9, int(cfg.get("words_per_chunk", 5)))
 
-            _LAST_DOWNLOAD_ERRORS.clear()
-            _LAST_REJECTED_CANDIDATES.clear()
-            _LAST_SEARCH_ERRORS.clear()
+            sub_c5, sub_c6, sub_c7, sub_c8 = st.columns(4)
+            with sub_c5:
+                cfg["sub_text_color"] = st.color_picker("Màu chữ Sub", value=str(cfg.get("sub_text_color", "#FFF59B")))
+            with sub_c6:
+                cfg["sub_stroke_color"] = st.color_picker("Màu viền Sub", value=str(cfg.get("sub_stroke_color", "#000000")))
+            with sub_c7:
+                cfg["sub_bg_on"] = st.checkbox("Bật khung nền Sub", value=bool(cfg.get("sub_bg_on", True)))
+            with sub_c8:
+                cfg["sub_bg_color"] = st.color_picker("Màu nền Sub", value=str(cfg.get("sub_bg_color", "#0000ff")))
 
-            has_shopee_links = bool(_sh_extract_links(raw_shopee))
-            if has_shopee_links:
-                _upd(status="running", pct=8, stage="Đang bóc link Shopee Video gốc sạch không watermark...", log=f"Bóc link Shopee Video trực tiếp cho: {product_name}")
-                items, sh_errs = _sh_search_direct(raw_shopee)
-                if sh_errs:
-                    _LAST_DOWNLOAD_ERRORS.extend(sh_errs)
+            sub_c9, sub_c10 = st.columns(2)
+            with sub_c9:
+                cfg["sub_bg_op"] = st.slider("Độ mờ nền Sub (%)", 0, 90, int(cfg.get("sub_bg_op", 12)))
+            with sub_c10:
+                cfg["sub_stroke_w"] = st.slider("Độ dày viền chữ", 0, 6, int(cfg.get("sub_stroke_w", 2)))
+
+            st.markdown("**4. Âm thanh nền (BGM)**")
+            _RANDOM_BGM_LABEL = "🎲 Ngẫu nhiên từ kho nhạc hệ thống"
+            bgm_names = [_RANDOM_BGM_LABEL] + [b.name for b in bgms]
+            saved_bgm = str(cfg.get("bgm_local_name") or "")
+            lock_single = bool(cfg.get("bgm_lock_single", False))
+            bgm_idx = bgm_names.index(saved_bgm) if (lock_single and saved_bgm in bgm_names) else 0
+            bgm_c1, bgm_c2, bgm_c3 = st.columns(3)
+            with bgm_c1:
+                picked_bgm_label = st.selectbox("Chế độ chọn nhạc nền", bgm_names, index=bgm_idx)
+            with bgm_c2:
+                mix_modes = ["Chỉ nhạc nền (Tắt tiếng gốc cho sạch)", "Trộn nhạc nền + tiếng gốc nhỏ"]
+                cur_mix = str(cfg.get("bgm_mix_mode") or mix_modes[0])
+                cfg["bgm_mix_mode"] = st.selectbox("Chế độ âm thanh", mix_modes, index=mix_modes.index(cur_mix) if cur_mix in mix_modes else 0)
+            with bgm_c3:
+                cfg["bgm_vol"] = st.slider("Âm lượng nhạc nền", 0.10, 1.20, float(cfg.get("bgm_vol", 0.40)), 0.05)
+
+            if st.session_state.get("p8_quick_bgm_pick") in _p8_bgm_map:
+                cfg["bgm_local_name"] = st.session_state["p8_quick_bgm_pick"]
+                cfg["bgm_lock_single"] = True
+            elif picked_bgm_label != _RANDOM_BGM_LABEL:
+                cfg["bgm_local_name"] = picked_bgm_label
+                cfg["bgm_lock_single"] = True
             else:
-                _upd(status="running", pct=8, stage=f"Đang tìm video sản phẩm cho: {product_name}...", log=f"Tìm tự động trên TikTok/YouTube cho: {product_name}")
-                pool_target = max(num_videos * 2 + 2, 12)
-                st.session_state.pop("p8_bytes_cache", None)
-                st.session_state.pop("p8_bytes_cache", None)
-                items = _search_tiktok_videos(product_name, max_results=pool_target, auto_expand=auto_expand_kw, shopee_links_raw="")
+                cfg["bgm_local_name"] = ""
+                cfg["bgm_lock_single"] = False
 
-            if not items:
-                _upd(
-                    status="error", pct=100,
-                    stage="Không tìm/bóc được video nào khớp sản phẩm.",
-                    extra={
-                        "error_msg": "Không bóc được link MP4 từ Shopee hoặc không tìm thấy video phù hợp. Kiểm tra lại link Shopee Video hoặc rút gọn tên sản phẩm.",
-                        "download_errors": list(_LAST_DOWNLOAD_ERRORS),
-                        "search_errors": list(_LAST_SEARCH_ERRORS),
-                        "rejected": list(_LAST_REJECTED_CANDIDATES[:15]),
-                    },
-                )
-                return
+            # Nút lưu cấu hình trực tiếp vào Preset dùng chung
+            st.markdown("**5. Tùy chỉnh nâng cao Giọng đọc AI & AI Vision cắt cảnh**")
+            adv_c1, adv_c2, adv_c3 = st.columns(3)
+            with adv_c1:
+                cfg["tts_vol"] = st.slider("Âm lượng giọng đọc AI", 0.60, 1.80, float(cfg.get("tts_vol", 1.15)), 0.05)
+            with adv_c2:
+                cfg["pitch_hz"] = st.slider("Cao độ giọng (Hz - Edge-TTS)", -10, 10, int(cfg.get("pitch_hz", 0)))
+            with adv_c3:
+                cfg["ai_highlight_cut"] = st.checkbox("AI Vision chọn cảnh hay", value=bool(cfg.get("ai_highlight_cut", True)))
 
-            jdata["candidates"] = [
-                {
-                    "title": str(it.get("title") or "(không tiêu đề)"),
-                    "url": str(it.get("url") or ""),
-                    "source": str(it.get("source") or ""),
-                    "pct": int(round(float(it.get("score", 0) or 0) * 100)),
-                    "author": str(it.get("author") or ""),
-                }
-                for it in items[:max(num_videos, 8)]
-            ]
-            _upd(pct=16, stage=f"Đã có {len(items)} nguồn video — bắt đầu tải...", log=f"Tìm/bóc được {len(items)} video nguồn.")
+            # Đồng bộ lựa chọn giọng ngoài màn hình chính vào cfg trước khi bấm Lưu Preset
+            if "p8_tts_chk_main" in st.session_state:
+                cfg["tts_chk"] = bool(st.session_state["p8_tts_chk_main"])
+            if "p8_voice_pick_main" in st.session_state:
+                cfg["voice_pick"] = str(st.session_state["p8_voice_pick_main"])
+            if "p8_speed_pct_main" in st.session_state:
+                cfg["speed_pct"] = int(st.session_state["p8_speed_pct_main"])
+            if "p8_bgm_under_voice_main" in st.session_state:
+                cfg["bgm_under_voice_vol"] = float(st.session_state["p8_bgm_under_voice_main"])
 
-            work_dir = _t8_bg.job_dir(job_id) / "work"
-            work_dir.mkdir(parents=True, exist_ok=True)
-            downloaded: list[Path] = []
-            used_items: list[dict] = []
-            raw_captions: list[str] = []
-
-            target_dl = len(items) if has_shopee_links else num_videos
-            for idx, it in enumerate(items, 1):
-                if len(downloaded) >= target_dl:
-                    break
-                dl_pct = 16 + int(24 * (len(downloaded) / max(1, target_dl)))
-                _upd(
-                    pct=dl_pct,
-                    stage=f"Đang tải video ({len(downloaded)+1}/{target_dl} — nguồn #{idx})...",
-                    log=f"Tải nguồn #{idx}: {str(it.get('title') or '')[:60]}",
-                )
-                dest = work_dir / f"src_{len(downloaded)+1:02d}.mp4"
-                if _download_video(it, dest):
-                    # === P8_STRICT_9X16_DOWNLOAD_CHECK_START ===
-                    _ok_916, _vw, _vh = _t8_is_vertical_9x16_file(dest)
-                    if not _ok_916:
+            save_c1, save_c2 = st.columns([2, 1])
+            if st.session_state.get("p8_preset_toast"):
+                st.success(st.session_state.pop("p8_preset_toast"))
+            with save_c1:
+                save_as_name = st.text_input("Tên Preset muốn lưu đè / tạo mới", value=selected_preset)
+            with save_c2:
+                st.write("")
+                st.write("")
+                if st.form_submit_button("💾 Lưu cấu hình này vào Preset", use_container_width=True, key="p8_save_preset_btn_1"):
+                    target_name = (save_as_name or "").strip() or selected_preset
+                    to_save = dict(cfg)
+                    _logo_b = up_logo_bytes or active_logo_bytes
+                    if _logo_b:
+                        to_save["wm_logo_b64"] = base64.b64encode(_logo_b).decode("ascii")
+                    ok_s, msg_s = _save_preset_cfg(target_name, to_save)
+                    if ok_s:
                         try:
-                            dest.unlink(missing_ok=True)
+                            # Dong bo song song 2 file local neu ton tai de moi tab doc cung 1 ban
+                            _p_root = ROOT_DIR / "remix_presets.json"
+                            _p_sub = ROOT_DIR / "studio_all_in_one" / "presets" / "remix_presets.json"
+                            if _p_sub.exists() and _p_root.exists() and _p_sub.read_text(encoding="utf-8", errors="ignore") != _p_root.read_text(encoding="utf-8", errors="ignore"):
+                                import json as _j_ps
+                                _d_sub = _j_ps.loads(_p_sub.read_text(encoding="utf-8"))
+                                _d_root = _j_ps.loads(_p_root.read_text(encoding="utf-8"))
+                                if isinstance(_d_sub, dict) and isinstance(_d_root, dict):
+                                    _d_root.setdefault("presets", {}).update(_d_sub.get("presets") or {})
+                                    _d_root["default_preset"] = target_name
+                                    _p_root.write_text(_j_ps.dumps(_d_root, ensure_ascii=False, indent=2), encoding="utf-8")
                         except Exception:
                             pass
-                        _upd(log=f"⏭️ Bỏ nguồn #{idx} vì video ngang ({_vw}x{_vh}) — chỉ nhận khung dọc 9:16.")
-                        continue
-                    # === P8_STRICT_9X16_DOWNLOAD_CHECK_END ===
-                    downloaded.append(dest)
-                    used_items.append(it)
-                    if it.get("title"):
-                        raw_captions.append(str(it["title"]))
-                    if it.get("used_watermarked"):
-                        _upd(warn=f"Nguồn #{idx} ({it.get('url')}) không có bản sạch trên CDN nên phải tạm dùng watermarkVideoUrl — AI Vision sẽ cố che/xóa logo.")
+                        _sync_msg = f"✅ Đã lưu Preset **{target_name}** ({msg_s})"
+                        st.session_state["p8_preset_toast"] = _sync_msg
+                        st.session_state["p8_selected_preset"] = target_name
+                        st.session_state["p8_pending_preset_select"] = target_name
+                        st.success(_sync_msg)
+                        st.toast(_sync_msg, icon="✅")
+                        st.rerun()
+                        st.rerun()
                     else:
-                        used_tag = str(it.get("used_url") or "").split("/")[-1]
-                        used_tier = str(it.get("used_tier") or "direct")
-                        sz_mb = (dest.stat().st_size / (1024 * 1024)) if dest.exists() else 0.0
-                        _upd(log=f"Đã tải sạch nguồn #{idx} [{used_tier} | {sz_mb:.2f} MB]: {used_tag}")
+                        st.error(msg_s)
 
-            if used_items:
-                items = used_items
+        with col_prev:
+            st.markdown("**Xem trước bố cục 9:16**")
+            preview_txt = f"{product_name.strip() or 'Sữa hạt lợi sữa Cari Mum'} dùng cực mê"
+            st.image(_render_live_preview(cfg, active_logo_bytes, preview_txt), use_container_width=True)
 
-            if not downloaded:
-                _upd(
-                    status="error", pct=100,
-                    stage="Không tải được video nào.",
-                    extra={
-                        "error_msg": "Tất cả nguồn đều tải thất bại (xem chi tiết lỗi bên dưới).",
-                        "download_errors": list(_LAST_DOWNLOAD_ERRORS),
-                        "search_errors": list(_LAST_SEARCH_ERRORS),
-                    },
-                )
-                return
+    # Chọn & nghe thử file BGM ngay trên màn hình chính (mặc định ngẫu nhiên, không khóa cứng 1 bài)
+    chosen_bgm_path: Path | None = None
+    auto_shuffle_each_run = False
+    if bgms:
+        bgm_by_name = {b.name: b for b in bgms}
+        if cfg.get("bgm_local_name") and cfg["bgm_local_name"] in bgm_by_name:
+            chosen_bgm_path = bgm_by_name[cfg["bgm_local_name"]]
+        else:
+            cur_rand = st.session_state.get("p8_rand_bgm_name")
+            if not cur_rand or cur_rand not in bgm_by_name:
+                st.session_state["p8_rand_bgm_name"] = random.choice(bgms).name
+            chosen_bgm_path = bgm_by_name[st.session_state["p8_rand_bgm_name"]]
 
-            if num_videos >= 2 and len(downloaded) == 1 and require_multi_video and not has_shopee_links:
-                _upd(
-                    status="error", pct=100,
-                    stage="Mới tải được 1 video — dừng theo tùy chọn bắt buộc >= 2 video.",
-                    extra={
-                        "error_msg": "Chỉ tải được 1 video khớp từ khóa. Hãy rút gọn tên sản phẩm hoặc bỏ tích 'Bắt buộc có ít nhất 2 video khác nhau'.",
-                        "rejected": list(_LAST_REJECTED_CANDIDATES[:15]),
-                    },
-                )
-                return
-
-            downloaded, dropped_static = _t8_filter_static_videos(downloaded)
-            if dropped_static:
-                _upd(log="Đã loại clip ảnh tĩnh: " + ", ".join(dropped_static))
-            # _TAB8_TRIMMED_OUTRO_
-            _trimmed_list = []
-            for _vp_tr in downloaded:
-                _vp_new, _tr_sec = _t8_trim_black_outro(_vp_tr)
-                if _tr_sec > 0:
-                    _upd(log=f'Đã tự cắt bỏ {_tr_sec:.1f}s outro đen/CapCut cuối clip {_vp_tr.name}')
-                _trimmed_list.append(_vp_new)
-            downloaded = _trimmed_list
-            # === P8_INJECT_UNBOX_WORKER_START ===
-            _ubx_paths_raw = [str(x) for x in (snap.get("user_unbox_paths") or []) if str(x).strip()]
-            _ubx_ready: list[Path] = []
-            for _u_i, _u_str in enumerate(_ubx_paths_raw, 1):
+        with st.container(border=True):
+            bc1, bc2, bc3 = st.columns([1.6, 1.8, 1.1])
+            with bc1:
+                mode_txt = "Cố định theo chọn tay" if cfg.get("bgm_local_name") else "Ngẫu nhiên từ kho nhạc"
+                st.markdown(f"**🎵 Nhạc nền ({len(bgms)} bài — {mode_txt})**")
+                st.caption(f"Đang chọn: `{chosen_bgm_path.name}` | Âm lượng: `{cfg.get('bgm_vol', 0.40):.2f}`")
+                if not cfg.get("bgm_local_name"):
+                    auto_shuffle_each_run = st.checkbox(
+                        "🔀 Tự bốc bài ngẫu nhiên mới mỗi lần bấm Xuất",
+                        value=False,
+                        key="p8_auto_shuffle_run",
+                    )
+            with bc2:
                 try:
-                    _u_src = Path(_u_str)
-                    if not _u_src.exists() or _u_src.stat().st_size < 10_000:
-                        continue
-                    _u_ext = _u_src.suffix.lower() if _u_src.suffix.lower() in (".mp4", ".mov", ".mkv", ".webm") else ".mp4"
-                    _u_dst = work_dir / f"user_unbox_{_u_i:02d}{_u_ext}"
-                    import shutil as _sh_ubx
-                    _sh_ubx.copy2(_u_src, _u_dst)
+                    st.audio(chosen_bgm_path.read_bytes(), format=_audio_mime_for_path(chosen_bgm_path))
+                except Exception as _e_aud:
+                    st.warning(f"Không phát thử được bài này ({_e_aud}). Bấm đổi bài khác!")
+            with bc3:
+                st.write("")
+                if st.form_submit_button("🎲 Đổi bài ngẫu nhiên khác", use_container_width=True, disabled=bool(cfg.get("bgm_local_name")), key="p8_bgm_shuffle_btn_1"):
+                    pool_other = [b.name for b in bgms if b.name != chosen_bgm_path.name] or [chosen_bgm_path.name]
+                    st.session_state["p8_rand_bgm_name"] = random.choice(pool_other)
+                    st.rerun()
+    else:
+        st.warning("⚠️ Chưa tìm thấy file nhạc `.mp3/.wav` nào trong `assets/bgm_drops/`, `studio_all_in_one/bgm/` hoặc `bgm/`.")
+
+    # ========================== NÚT CHẠY CHÍNH ==========================
+
+    # Khung chọn GIỌNG ĐỌC AI ĐỒNG NHẤT & NGHE THỬ ngay trên màn hình chính
+    with st.container(border=True):
+        st.markdown("**Giọng đọc AI đọc Sub (Khóa đồng nhất 100% một giọng duy nhất — không lẫn 2 giọng)**")
+        vc1, vc2, vc3 = st.columns([1.0, 1.7, 1.0])
+        with vc1:
+            cfg["tts_chk"] = st.checkbox(
+                "Bật giọng AI đọc Sub",
+                value=bool(cfg.get("tts_chk", True)),
+                key="p8_tts_chk_main",
+            )
+            cfg["bgm_under_voice_vol"] = st.slider(
+                "Nhạc nền khi có giọng (0 = tắt nhạc)",
+                0.00,
+                0.35,
+                float(cfg.get("bgm_under_voice_vol", 0.14)),
+                0.02,
+                key="p8_bgm_under_voice_main",
+                disabled=not cfg["tts_chk"],
+            )
+        with vc2:
+            norm_v = _normalize_voice_option(str(cfg.get("voice_pick") or ""))
+            v_idx = _VOICE_OPTIONS.index(norm_v) if norm_v in _VOICE_OPTIONS else 0
+            cfg["voice_pick"] = st.selectbox(
+                "Chọn 1 giọng đọc đồng nhất toàn video",
+                _VOICE_OPTIONS,
+                index=v_idx,
+                key="p8_voice_pick_main",
+                disabled=not cfg["tts_chk"],
+            )
+            cfg["speed_pct"] = st.slider(
+                "Tốc độ đọc (%)",
+                -10,
+                25,
+                int(cfg.get("speed_pct", 8)),
+                key="p8_speed_pct_main",
+                disabled=not cfg["tts_chk"],
+            )
+        with vc3:
+            st.write("")
+            if st.form_submit_button("Nghe thử giọng đọc", use_container_width=True, disabled=not cfg["tts_chk"]):
+                with st.spinner("Đang tạo mẫu giọng..."):
+                    _sample_txt = f"Review {product_name.strip() or 'sản phẩm hot'} thực tế cực kỳ ưng ý, bấm ngay giỏ hàng góc trái nha."
+                    _pv_bytes, _pv_info = _synthesize_voice_preview(cfg["voice_pick"], int(cfg["speed_pct"]), _sample_txt)
+                    st.session_state["p8_voice_preview_bytes"] = _pv_bytes
+                    st.session_state["p8_voice_preview_info"] = _pv_info
+            if st.session_state.get("p8_voice_preview_bytes"):
+                st.audio(st.session_state["p8_voice_preview_bytes"], format="audio/mpeg")
+                st.caption(f"Đang nghe: `{st.session_state.get('p8_voice_preview_info', '')}`")
+            elif st.session_state.get("p8_voice_preview_info"):
+                st.warning(st.session_state["p8_voice_preview_info"])
+
+    auto_expand_kw = st.checkbox(
+        "🔒 Khóa chặt đúng tên sản phẩm, model & video dọc 9:16 (đã tắt tự động mở rộng để tránh lấy nhầm SP)",
+        value=False,
+    )
+    if product_name.strip():
+        _kp = _build_keyword_plan(product_name.strip())
+        st.caption(
+            f"Từ khóa sẽ tự tìm: `{'` → `'.join(_kp['primary_queries'])}`"
+            + (f" | Mở rộng nếu thiếu: `{'`, `'.join(_kp['expand_queries'])}`" if (auto_expand_kw and _kp['expand_queries']) else "")
+        )
+
+    require_multi_video = st.checkbox(
+        "Bắt buộc có ít nhất 2 video khác nhau mới ghép (tránh xuất chỉ 1 video khi chọn mix nhiều video)",
+        value=True,
+    )
+
+    import threading as _t8_threading
+    import traceback as _t8_tb
+    import uuid as _t8_uuid
+    from studio_all_in_one import tab8_bg_state as _t8_bg
+
+    def _t8_run_background_job(job_id: str, snap: dict) -> None:
+        _t8_bg.mark_active(job_id)
+        jdata = _t8_bg.read_job(job_id) or {"job_id": job_id}
+
+        def _upd(pct: int | None = None, stage: str | None = None, log: str | None = None, warn: str | None = None, status: str | None = None, extra: dict | None = None) -> None:
+            if pct is not None:
+                jdata["progress"] = max(0, min(100, int(pct)))
+            if stage is not None:
+                jdata["stage"] = stage
+            if log:
+                logs = list(jdata.get("logs") or [])
+                logs.append(f"[{time.strftime('%H:%M:%S')}] {log}")
+                jdata["logs"] = logs[-60:]
+            if warn:
+                ws = list(jdata.get("warnings") or [])
+                ws.append(warn)
+                jdata["warnings"] = ws[-20:]
+            if status is not None:
+                jdata["status"] = status
+            if extra:
+                jdata.update(extra)
+            _t8_bg.write_job(job_id, jdata)
+
+        try:
+            _upd(status="queued", pct=2, stage="Đang chờ lượt xử lý trên server...", log="Đã đưa job vào hàng đợi chạy ngầm.")
+            with _t8_bg.JOB_LOCK:
+                product_name = str(snap["product_name"]).strip()
+                raw_shopee = str(snap.get("shopee_links_raw") or "").strip()
+                num_videos = int(snap["num_videos"])
+                target_duration = int(snap["target_duration"])
+                num_variants = max(1, int(snap["num_variants"]))
+                auto_expand_kw = bool(snap["auto_expand_kw"])
+                require_multi_video = bool(snap["require_multi_video"])
+                api_key = str(snap.get("api_key") or "").strip()
+                cfg_snap = dict(snap.get("cfg") or {})
+                bgm_pool_src = [Path(x) for x in (snap.get("bgms") or []) if x]
+                chosen_bgm = Path(snap["chosen_bgm_path"]) if snap.get("chosen_bgm_path") else None
+                active_logo_bytes = snap.get("active_logo_bytes")
+
+                _LAST_DOWNLOAD_ERRORS.clear()
+                _LAST_REJECTED_CANDIDATES.clear()
+                _LAST_SEARCH_ERRORS.clear()
+
+                has_shopee_links = bool(_sh_extract_links(raw_shopee))
+                if has_shopee_links:
+                    _upd(status="running", pct=8, stage="Đang bóc link Shopee Video gốc sạch không watermark...", log=f"Bóc link Shopee Video trực tiếp cho: {product_name}")
+                    items, sh_errs = _sh_search_direct(raw_shopee)
+                    if sh_errs:
+                        _LAST_DOWNLOAD_ERRORS.extend(sh_errs)
+                else:
+                    _upd(status="running", pct=8, stage=f"Đang tìm video sản phẩm cho: {product_name}...", log=f"Tìm tự động trên TikTok/YouTube cho: {product_name}")
+                    pool_target = max(num_videos * 2 + 2, 12)
+                    st.session_state.pop("p8_bytes_cache", None)
+                    st.session_state.pop("p8_bytes_cache", None)
+                    items = _search_tiktok_videos(product_name, max_results=pool_target, auto_expand=auto_expand_kw, shopee_links_raw="")
+
+                if not items:
+                    _upd(
+                        status="error", pct=100,
+                        stage="Không tìm/bóc được video nào khớp sản phẩm.",
+                        extra={
+                            "error_msg": "Không bóc được link MP4 từ Shopee hoặc không tìm thấy video phù hợp. Kiểm tra lại link Shopee Video hoặc rút gọn tên sản phẩm.",
+                            "download_errors": list(_LAST_DOWNLOAD_ERRORS),
+                            "search_errors": list(_LAST_SEARCH_ERRORS),
+                            "rejected": list(_LAST_REJECTED_CANDIDATES[:15]),
+                        },
+                    )
+                    return
+
+                jdata["candidates"] = [
+                    {
+                        "title": str(it.get("title") or "(không tiêu đề)"),
+                        "url": str(it.get("url") or ""),
+                        "source": str(it.get("source") or ""),
+                        "pct": int(round(float(it.get("score", 0) or 0) * 100)),
+                        "author": str(it.get("author") or ""),
+                    }
+                    for it in items[:max(num_videos, 8)]
+                ]
+                _upd(pct=16, stage=f"Đã có {len(items)} nguồn video — bắt đầu tải...", log=f"Tìm/bóc được {len(items)} video nguồn.")
+
+                work_dir = _t8_bg.job_dir(job_id) / "work"
+                work_dir.mkdir(parents=True, exist_ok=True)
+                downloaded: list[Path] = []
+                used_items: list[dict] = []
+                raw_captions: list[str] = []
+
+                target_dl = len(items) if has_shopee_links else num_videos
+                for idx, it in enumerate(items, 1):
+                    if len(downloaded) >= target_dl:
+                        break
+                    dl_pct = 16 + int(24 * (len(downloaded) / max(1, target_dl)))
+                    _upd(
+                        pct=dl_pct,
+                        stage=f"Đang tải video ({len(downloaded)+1}/{target_dl} — nguồn #{idx})...",
+                        log=f"Tải nguồn #{idx}: {str(it.get('title') or '')[:60]}",
+                    )
+                    dest = work_dir / f"src_{len(downloaded)+1:02d}.mp4"
+                    if _download_video(it, dest):
+                        # === P8_STRICT_9X16_DOWNLOAD_CHECK_START ===
+                        _ok_916, _vw, _vh = _t8_is_vertical_9x16_file(dest)
+                        if not _ok_916:
+                            try:
+                                dest.unlink(missing_ok=True)
+                            except Exception:
+                                pass
+                            _upd(log=f"⏭️ Bỏ nguồn #{idx} vì video ngang ({_vw}x{_vh}) — chỉ nhận khung dọc 9:16.")
+                            continue
+                        # === P8_STRICT_9X16_DOWNLOAD_CHECK_END ===
+                        downloaded.append(dest)
+                        used_items.append(it)
+                        if it.get("title"):
+                            raw_captions.append(str(it["title"]))
+                        if it.get("used_watermarked"):
+                            _upd(warn=f"Nguồn #{idx} ({it.get('url')}) không có bản sạch trên CDN nên phải tạm dùng watermarkVideoUrl — AI Vision sẽ cố che/xóa logo.")
+                        else:
+                            used_tag = str(it.get("used_url") or "").split("/")[-1]
+                            used_tier = str(it.get("used_tier") or "direct")
+                            sz_mb = (dest.stat().st_size / (1024 * 1024)) if dest.exists() else 0.0
+                            _upd(log=f"Đã tải sạch nguồn #{idx} [{used_tier} | {sz_mb:.2f} MB]: {used_tag}")
+
+                if used_items:
+                    items = used_items
+
+                if not downloaded:
+                    _upd(
+                        status="error", pct=100,
+                        stage="Không tải được video nào.",
+                        extra={
+                            "error_msg": "Tất cả nguồn đều tải thất bại (xem chi tiết lỗi bên dưới).",
+                            "download_errors": list(_LAST_DOWNLOAD_ERRORS),
+                            "search_errors": list(_LAST_SEARCH_ERRORS),
+                        },
+                    )
+                    return
+
+                if num_videos >= 2 and len(downloaded) == 1 and require_multi_video and not has_shopee_links:
+                    _upd(
+                        status="error", pct=100,
+                        stage="Mới tải được 1 video — dừng theo tùy chọn bắt buộc >= 2 video.",
+                        extra={
+                            "error_msg": "Chỉ tải được 1 video khớp từ khóa. Hãy rút gọn tên sản phẩm hoặc bỏ tích 'Bắt buộc có ít nhất 2 video khác nhau'.",
+                            "rejected": list(_LAST_REJECTED_CANDIDATES[:15]),
+                        },
+                    )
+                    return
+
+                downloaded, dropped_static = _t8_filter_static_videos(downloaded)
+                if dropped_static:
+                    _upd(log="Đã loại clip ảnh tĩnh: " + ", ".join(dropped_static))
+                # _TAB8_TRIMMED_OUTRO_
+                _trimmed_list = []
+                for _vp_tr in downloaded:
+                    _vp_new, _tr_sec = _t8_trim_black_outro(_vp_tr)
+                    if _tr_sec > 0:
+                        _upd(log=f'Đã tự cắt bỏ {_tr_sec:.1f}s outro đen/CapCut cuối clip {_vp_tr.name}')
+                    _trimmed_list.append(_vp_new)
+                downloaded = _trimmed_list
+                # === P8_INJECT_UNBOX_WORKER_START ===
+                _ubx_paths_raw = [str(x) for x in (snap.get("user_unbox_paths") or []) if str(x).strip()]
+                _ubx_ready: list[Path] = []
+                for _u_i, _u_str in enumerate(_ubx_paths_raw, 1):
                     try:
-                        _u_src.unlink(missing_ok=True)
+                        _u_src = Path(_u_str)
+                        if not _u_src.exists() or _u_src.stat().st_size < 10_000:
+                            continue
+                        _u_ext = _u_src.suffix.lower() if _u_src.suffix.lower() in (".mp4", ".mov", ".mkv", ".webm") else ".mp4"
+                        _u_dst = work_dir / f"user_unbox_{_u_i:02d}{_u_ext}"
+                        import shutil as _sh_ubx
+                        _sh_ubx.copy2(_u_src, _u_dst)
+                        try:
+                            _u_src.unlink(missing_ok=True)
+                        except Exception:
+                            pass
+                        if _get_duration(_u_dst) >= 1.5:
+                            _ubx_ready.append(_u_dst)
                     except Exception:
                         pass
-                    if _get_duration(_u_dst) >= 1.5:
-                        _ubx_ready.append(_u_dst)
-                except Exception:
-                    pass
-            if _ubx_ready:
-                _ext_cnt = len(downloaded)
-                downloaded = _ubx_ready + downloaded
-                _upd(log=f"📦 Đã nạp {len(_ubx_ready)} video tự quay Unbox trộn cùng {_ext_cnt} video nguồn ngoài (tổng {len(downloaded)} video).")
-            # === P8_INJECT_UNBOX_WORKER_END ===
-            if not downloaded:
-                _upd(status="error", pct=100, stage="Tất cả clip đều là ảnh tĩnh.", extra={"error_msg": "Các nguồn tải về đều bị đứng hình/ảnh tĩnh."})
-                return
+                if _ubx_ready:
+                    _ext_cnt = len(downloaded)
+                    downloaded = _ubx_ready + downloaded
+                    _upd(log=f"📦 Đã nạp {len(_ubx_ready)} video tự quay Unbox trộn cùng {_ext_cnt} video nguồn ngoài (tổng {len(downloaded)} video).")
+                # === P8_INJECT_UNBOX_WORKER_END ===
+                if not downloaded:
+                    _upd(status="error", pct=100, stage="Tất cả clip đều là ảnh tĩnh.", extra={"error_msg": "Các nguồn tải về đều bị đứng hình/ảnh tĩnh."})
+                    return
 
-            _upd(pct=44, stage=f"AI đang chọn cảnh đẹp nhất từ {len(downloaded)} video...", log="Phân tích khung hình bắt highlight 3 giây đầu.")
-            base_cut_plan, cut_note = _plan_ai_highlight_cuts(
-                video_paths=downloaded,
-                product_name=product_name,
-                target_duration=float(target_duration),
-                api_key=api_key,
-                work_dir=work_dir,
-                use_ai_vision=bool(cfg_snap.get("ai_highlight_cut", True)),
-            )
-            if cut_note:
-                _upd(log=cut_note)
-            _upd(pct=50, log=f"Kế hoạch cắt gốc: {cut_note}")
-
-            ai_wm_boxes_map = {}
-            if cfg_snap.get("clean_wm_corners", True) and api_key:
-                _upd(pct=54, stage="AI Vision đang quét chữ cũ / tên kênh / hashtag trên từng clip...", log="Chạy AI Vision quét overlay.")
-                total_b = 0
-                for _vp in downloaded:
-                    _bxs = ([] if not any("làm mờ" in str(_c.get("ai_wm_clean_mode") or "").lower() for _c in (locals().get("cfg"), locals().get("job_cfg")) if isinstance(_c, dict)) else _t8_detect_overlay_boxes_ai(_vp, api_key, 720, 1280))
-                    ai_wm_boxes_map[str(_vp)] = _bxs
-                    total_b += len(_bxs)
-                _upd(pct=60, log=f"AI Vision phát hiện {total_b} vùng overlay trên {len(downloaded)} clip.")
-
-            out_root = ROOT_DIR / "outputs" / "product_mashup"
-            out_root.mkdir(parents=True, exist_ok=True)
-            safe_prod_slug = re.sub(r"[^a-zA-Z0-9]+", "_", _strip_accents(product_name)).strip("_")[:32] or "san_pham"
-            bgm_pool = list(bgm_pool_src)
-            random.shuffle(bgm_pool)
-            variant_results = []
-
-            for v_idx in range(num_variants):
-                v_num = v_idx + 1
-                p_base = 60 + int(36 * (v_idx / num_variants))
-                _upd(
-                    pct=p_base,
-                    stage=f"Biến thể {v_num}/{num_variants}: viết kịch bản, lồng giọng AI & dựng video...",
-                    log=f"Bắt đầu xuất Biến thể {v_num}/{num_variants}.",
-                )
-                v_work = work_dir / f"var_{v_num}"
-                v_work.mkdir(parents=True, exist_ok=True)
-                v_cfg = dict(cfg_snap)
-                v_cfg["variant_idx"] = v_idx
-                v_cfg["_ai_wm_boxes_map"] = ai_wm_boxes_map
-                v_cfg["clean_wm_corners"] = bool(cfg_snap.get("clean_wm_corners", True))
-                v_cfg["blur_old_sub"] = bool(cfg_snap.get("blur_old_sub", True))
-                v_cfg["mirror_video"] = False  # tat lat ngang de khong dao chu/logo
-                v_cfg["speed_pct"] = [8, 12, 10, 9, 11][v_idx % 5]
-
-                if "_used_hooks_batch" not in locals():
-                    _used_hooks_batch = []
-                    _batch_run_seed = f"{int(time.time())}_{random.randint(1000, 9999)}"
-                    _upd(log="🔍 Đang tách lời thoại hay từ video nguồn & tra cứu công dụng nổi trội của sản phẩm...")
-                    _batch_sales_dossier = _build_product_sales_dossier(
-                        product_name, downloaded, raw_captions, api_key, work_dir
-                    )
-                script_data = _generate_shopee_script(
-                    product_name, raw_captions, api_key, "",
-                    target_duration=target_duration, speed_pct=int(v_cfg["speed_pct"]),
-                    variant_idx=v_idx, avoid_hooks=_used_hooks_batch, run_seed=_batch_run_seed,
-                    sales_dossier=_batch_sales_dossier,
-                )
-                if script_data.get("used_fallback") and script_data.get("fallback_reason"):
-                    _upd(warn=f"Biến thể {v_num}: Gemini chưa phản hồi ({script_data['fallback_reason']}), đang dùng kịch bản dự phòng.")
-                if script_data.get("sub_lines"):
-                    _used_hooks_batch.append(" / ".join(str(x) for x in script_data["sub_lines"][:3]))
-                sub_lines = script_data.get("sub_lines") or [script_data["sub_text"]]
-                voice_wav_path = None
-                sub_cues = []
-                eff_dur = float(target_duration)
-                if v_cfg.get("tts_chk", True):
-                    voice_wav_path, sub_cues, voice_dur, _tts_lbl = _synthesize_tts_with_sub_cues(sub_lines, v_cfg, v_work)
-                    if voice_wav_path and voice_dur > 1.0:
-                        eff_dur = max(float(target_duration), voice_dur + 0.45)
-
-                v_cut_plan = _t8_build_variant_cut_plan(downloaded, base_cut_plan, eff_dur, v_idx)
-                v_bgm = bgm_pool[v_idx % len(bgm_pool)] if bgm_pool else chosen_bgm
-                out_filename = f"{safe_prod_slug}_V{v_num}_{time.strftime('%Y%m%d_%H%M%S')}.mp4"
-                out_mp4 = out_root / out_filename
-
-                ok_build, build_info = _build_mashup_video(
+                _upd(pct=44, stage=f"AI đang chọn cảnh đẹp nhất từ {len(downloaded)} video...", log="Phân tích khung hình bắt highlight 3 giây đầu.")
+                base_cut_plan, cut_note = _plan_ai_highlight_cuts(
                     video_paths=downloaded,
-                    out_path=out_mp4,
-                    work_dir=v_work,
-                    target_duration=int(round(eff_dur)),
-                    sub_text=script_data["sub_text"],
-                    cfg=v_cfg,
-                    logo_bytes=active_logo_bytes,
-                    bgm_path=v_bgm,
-                    sub_cues=sub_cues,
-                    voice_wav_path=voice_wav_path,
-                    cut_plan_override=v_cut_plan,
+                    product_name=product_name,
+                    target_duration=float(target_duration),
+                    api_key=api_key,
+                    work_dir=work_dir,
+                    use_ai_vision=bool(cfg_snap.get("ai_highlight_cut", True)),
                 )
-                if not ok_build or not out_mp4.exists():
-                    _upd(warn=f"Biến thể {v_num} lỗi FFmpeg: {build_info}")
-                    continue
+                if cut_note:
+                    _upd(log=cut_note)
+                _upd(pct=50, log=f"Kế hoạch cắt gốc: {cut_note}")
 
-                _upd(pct=min(96, p_base + int(24 / num_variants)), stage=f"Biến thể {v_num}/{num_variants}: đang đẩy lên Google Drive...", log=f"Xuất xong {out_filename}, bắt đầu đẩy Drive.")
-                drive_res = _upload_mashup_to_gdrive(out_mp4, f"{product_name} V{v_num}", script_data)
-                variant_results.append({
-                    "variant_num": v_num,
-                    "filename": out_filename,
-                    "local_path": str(out_mp4),
-                    "product_name": product_name,
-                    "script_data": script_data,
-                    "items": [
-                        {"url": str(it.get("url") or ""), "title": str(it.get("title") or ""), "used_watermarked": bool(it.get("used_watermarked", False))}
-                        for it in items
-                    ],
-                    "used_bgm": str(build_info or ""),
-                    "drive_res": drive_res if isinstance(drive_res, dict) else {},
-                })
-                _upd(extra={"variants": variant_results})
+                ai_wm_boxes_map = {}
+                if cfg_snap.get("clean_wm_corners", True) and api_key:
+                    _upd(pct=54, stage="AI Vision đang quét chữ cũ / tên kênh / hashtag trên từng clip...", log="Chạy AI Vision quét overlay.")
+                    total_b = 0
+                    for _vp in downloaded:
+                        _bxs = ([] if not any("làm mờ" in str(_c.get("ai_wm_clean_mode") or "").lower() for _c in (locals().get("cfg"), locals().get("job_cfg")) if isinstance(_c, dict)) else _t8_detect_overlay_boxes_ai(_vp, api_key, 720, 1280))
+                        ai_wm_boxes_map[str(_vp)] = _bxs
+                        total_b += len(_bxs)
+                    _upd(pct=60, log=f"AI Vision phát hiện {total_b} vùng overlay trên {len(downloaded)} clip.")
 
-            if not variant_results:
-                _upd(status="error", pct=100, stage="Không xuất được biến thể video nào.", extra={"error_msg": "FFmpeg không tạo được biến thể nào (xem cảnh báo bên dưới)."})
-                return
+                out_root = ROOT_DIR / "outputs" / "product_mashup"
+                out_root.mkdir(parents=True, exist_ok=True)
+                safe_prod_slug = re.sub(r"[^a-zA-Z0-9]+", "_", _strip_accents(product_name)).strip("_")[:32] or "san_pham"
+                bgm_pool = list(bgm_pool_src)
+                random.shuffle(bgm_pool)
+                variant_results = []
 
+                for v_idx in range(num_variants):
+                    v_num = v_idx + 1
+                    p_base = 60 + int(36 * (v_idx / num_variants))
+                    _upd(
+                        pct=p_base,
+                        stage=f"Biến thể {v_num}/{num_variants}: viết kịch bản, lồng giọng AI & dựng video...",
+                        log=f"Bắt đầu xuất Biến thể {v_num}/{num_variants}.",
+                    )
+                    v_work = work_dir / f"var_{v_num}"
+                    v_work.mkdir(parents=True, exist_ok=True)
+                    v_cfg = dict(cfg_snap)
+                    v_cfg["variant_idx"] = v_idx
+                    v_cfg["_ai_wm_boxes_map"] = ai_wm_boxes_map
+                    v_cfg["clean_wm_corners"] = bool(cfg_snap.get("clean_wm_corners", True))
+                    v_cfg["blur_old_sub"] = bool(cfg_snap.get("blur_old_sub", True))
+                    v_cfg["mirror_video"] = False  # tat lat ngang de khong dao chu/logo
+                    v_cfg["speed_pct"] = [8, 12, 10, 9, 11][v_idx % 5]
+
+                    if "_used_hooks_batch" not in locals():
+                        _used_hooks_batch = []
+                        _batch_run_seed = f"{int(time.time())}_{random.randint(1000, 9999)}"
+                        _upd(log="🔍 Đang tách lời thoại hay từ video nguồn & tra cứu công dụng nổi trội của sản phẩm...")
+                        _batch_sales_dossier = _build_product_sales_dossier(
+                            product_name, downloaded, raw_captions, api_key, work_dir
+                        )
+                    script_data = _generate_shopee_script(
+                        product_name, raw_captions, api_key, "",
+                        target_duration=target_duration, speed_pct=int(v_cfg["speed_pct"]),
+                        variant_idx=v_idx, avoid_hooks=_used_hooks_batch, run_seed=_batch_run_seed,
+                        sales_dossier=_batch_sales_dossier,
+                    )
+                    if script_data.get("used_fallback") and script_data.get("fallback_reason"):
+                        _upd(warn=f"Biến thể {v_num}: Gemini chưa phản hồi ({script_data['fallback_reason']}), đang dùng kịch bản dự phòng.")
+                    if script_data.get("sub_lines"):
+                        _used_hooks_batch.append(" / ".join(str(x) for x in script_data["sub_lines"][:3]))
+                    sub_lines = script_data.get("sub_lines") or [script_data["sub_text"]]
+                    voice_wav_path = None
+                    sub_cues = []
+                    eff_dur = float(target_duration)
+                    if v_cfg.get("tts_chk", True):
+                        voice_wav_path, sub_cues, voice_dur, _tts_lbl = _synthesize_tts_with_sub_cues(sub_lines, v_cfg, v_work)
+                        if voice_wav_path and voice_dur > 1.0:
+                            eff_dur = max(float(target_duration), voice_dur + 0.45)
+
+                    v_cut_plan = _t8_build_variant_cut_plan(downloaded, base_cut_plan, eff_dur, v_idx)
+                    v_bgm = bgm_pool[v_idx % len(bgm_pool)] if bgm_pool else chosen_bgm
+                    out_filename = f"{safe_prod_slug}_V{v_num}_{time.strftime('%Y%m%d_%H%M%S')}.mp4"
+                    out_mp4 = out_root / out_filename
+
+                    ok_build, build_info = _build_mashup_video(
+                        video_paths=downloaded,
+                        out_path=out_mp4,
+                        work_dir=v_work,
+                        target_duration=int(round(eff_dur)),
+                        sub_text=script_data["sub_text"],
+                        cfg=v_cfg,
+                        logo_bytes=active_logo_bytes,
+                        bgm_path=v_bgm,
+                        sub_cues=sub_cues,
+                        voice_wav_path=voice_wav_path,
+                        cut_plan_override=v_cut_plan,
+                    )
+                    if not ok_build or not out_mp4.exists():
+                        _upd(warn=f"Biến thể {v_num} lỗi FFmpeg: {build_info}")
+                        continue
+
+                    _upd(pct=min(96, p_base + int(24 / num_variants)), stage=f"Biến thể {v_num}/{num_variants}: đang đẩy lên Google Drive...", log=f"Xuất xong {out_filename}, bắt đầu đẩy Drive.")
+                    drive_res = _upload_mashup_to_gdrive(out_mp4, f"{product_name} V{v_num}", script_data)
+                    variant_results.append({
+                        "variant_num": v_num,
+                        "filename": out_filename,
+                        "local_path": str(out_mp4),
+                        "product_name": product_name,
+                        "script_data": script_data,
+                        "items": [
+                            {"url": str(it.get("url") or ""), "title": str(it.get("title") or ""), "used_watermarked": bool(it.get("used_watermarked", False))}
+                            for it in items
+                        ],
+                        "used_bgm": str(build_info or ""),
+                        "drive_res": drive_res if isinstance(drive_res, dict) else {},
+                    })
+                    _upd(extra={"variants": variant_results})
+
+                if not variant_results:
+                    _upd(status="error", pct=100, stage="Không xuất được biến thể video nào.", extra={"error_msg": "FFmpeg không tạo được biến thể nào (xem cảnh báo bên dưới)."})
+                    return
+
+                _upd(
+                    status="done",
+                    pct=100,
+                    stage=f"✅ Hoàn thành {len(variant_results)} biến thể Shopee Affiliate sạch!",
+                    log=f"Đã hoàn tất {len(variant_results)}/{num_variants} biến thể.",
+                    extra={"variants": variant_results, "download_errors": list(_LAST_DOWNLOAD_ERRORS)},
+                )
+        except Exception as exc:
             _upd(
-                status="done",
+                status="error",
                 pct=100,
-                stage=f"✅ Hoàn thành {len(variant_results)} biến thể Shopee Affiliate sạch!",
-                log=f"Đã hoàn tất {len(variant_results)}/{num_variants} biến thể.",
-                extra={"variants": variant_results, "download_errors": list(_LAST_DOWNLOAD_ERRORS)},
+                stage=f"Lỗi: {type(exc).__name__}",
+                extra={"error_msg": f"{type(exc).__name__}: {exc}", "traceback": _t8_tb.format_exc()[-1500:]},
             )
-    except Exception as exc:
-        _upd(
-            status="error",
-            pct=100,
-            stage=f"Lỗi: {type(exc).__name__}",
-            extra={"error_msg": f"{type(exc).__name__}: {exc}", "traceback": _t8_tb.format_exc()[-1500:]},
-        )
-    finally:
-        _t8_bg.unmark_active(job_id)
+        finally:
+            _t8_bg.unmark_active(job_id)
 
-def _t8_get_video_bytes(path_str: str, job_id: str) -> bytes | None:
-    p = Path(str(path_str or ""))
-    if not p.exists() or not p.is_file():
-        return None
-    cache = st.session_state.setdefault("p8_bytes_cache", {})
-    if cache.get("_job_id") != job_id:
-        cache = {"_job_id": job_id}
-        st.session_state["p8_bytes_cache"] = cache
-    st_info = p.stat()
-    ck = f"{p}|{st_info.st_size}|{int(st_info.st_mtime)}"
-    if ck not in cache:
-        cache[ck] = p.read_bytes()
-    return cache[ck]
+    def _t8_get_video_bytes(path_str: str, job_id: str) -> bytes | None:
+        p = Path(str(path_str or ""))
+        if not p.exists() or not p.is_file():
+            return None
+        cache = st.session_state.setdefault("p8_bytes_cache", {})
+        if cache.get("_job_id") != job_id:
+            cache = {"_job_id": job_id}
+            st.session_state["p8_bytes_cache"] = cache
+        st_info = p.stat()
+        ck = f"{p}|{st_info.st_size}|{int(st_info.st_mtime)}"
+        if ck not in cache:
+            cache[ck] = p.read_bytes()
+        return cache[ck]
 
-# === P8_USER_UNBOX_UPLOAD_START ===
-user_unbox_files = st.file_uploader(
-    "📦 Video tự quay Unbox / trên tay sản phẩm (Tùy chọn — có hoặc không đều chạy)",
-    type=["mp4", "mov", "mkv", "webm"],
-    accept_multiple_files=True,
-    key="p8_user_unbox_files",
-    help="Ném 1 hoặc nhiều video bạn tự quay unbox vào đây. AI sẽ tự cắt 2–4 cảnh thật sắc nét nhất trộn vào, và VẪN tìm tải đủ số video ngoài (mặc định ≥ 5 video TikTok/YouTube) để xào nấu chung.",
-)
-if user_unbox_files:
-    st.caption(f"✅ Đã chọn {len(user_unbox_files)} video tự quay Unbox — sẽ cắt 2–4 cảnh thật trộn đều cùng {int(num_videos)} video ngoài.")
-# === P8_USER_UNBOX_UPLOAD_END ===
-if st.button("🚀 Chạy ngầm: tải Shopee sạch / tìm video, lắp ghép & xuất biến thể", type="primary", use_container_width=True):
+    # === P8_USER_UNBOX_UPLOAD_START ===
+    user_unbox_files = st.file_uploader(
+        "📦 Video tự quay Unbox / trên tay sản phẩm (Tùy chọn — có hoặc không đều chạy)",
+        type=["mp4", "mov", "mkv", "webm"],
+        accept_multiple_files=True,
+        key="p8_user_unbox_files",
+        help="Ném 1 hoặc nhiều video bạn tự quay unbox vào đây. AI sẽ tự cắt 2–4 cảnh thật sắc nét nhất trộn vào, và VẪN tìm tải đủ số video ngoài (mặc định ≥ 5 video TikTok/YouTube) để xào nấu chung.",
+    )
+    if user_unbox_files:
+        st.caption(f"✅ Đã chọn {len(user_unbox_files)} video tự quay Unbox — sẽ cắt 2–4 cảnh thật trộn đều cùng {int(num_videos)} video ngoài.")
+    # === P8_USER_UNBOX_UPLOAD_END ===
+    _t7_form_submitted = st.form_submit_button("🚀 Chạy ngầm: tải Shopee sạch / tìm video, lắp ghép & xuất biến thể", type="primary", use_container_width=True)
+# === T7_NO_RELOAD_FORM_END ===
+if _t7_form_submitted:
     if not product_name.strip():
         st.warning("Hãy nhập tên sản phẩm trước khi chạy.")
         st.stop()
