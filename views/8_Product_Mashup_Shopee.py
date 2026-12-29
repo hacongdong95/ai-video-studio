@@ -6433,6 +6433,13 @@ _SV3_HYPHEN_MODEL_RE = _sv3_re.compile(r"\b([a-z]{1,4})-([a-z0-9]*\d[a-z0-9]*)\b
 _SV3_MODEL_SUFFIX_RE = _sv3_re.compile(r"(?:vn|wt|bk|blk|wh|ivy|th|eu|us|jp|kr|gl|gr|sl|sv|bl|rd)$")
 
 
+def _sv3_is_model_like_tok(t: str) -> bool:
+    tl = str(t or "").strip().lower()
+    if not tl or _SV3_YEAR_RE.match(tl) or _SV3_UNIT_MODEL_RE.match(tl):
+        return False
+    return any(c.isalpha() for c in tl) and any(c.isdigit() for c in tl)
+
+
 def _sv3_extract_hyphen_models(q_norm: str) -> tuple[set[str], list[str]]:
     prefixes: set[str] = set()
     models: list[str] = []
@@ -6476,7 +6483,7 @@ def _sv3_extract_model_codes(tokens: list[str], target_tokens: list[str]) -> lis
 
 def _sv3_build_plan(query: str, use_gemini: bool = True) -> dict:
     q_clean = _sv3_re.sub(r"\s+", " ", _sv3_split_camel(query)).strip()
-    cache_k = f"v42|{int(bool(use_gemini))}|{q_clean.lower()}"
+    cache_k = f"v43|{int(bool(use_gemini))}|{q_clean.lower()}"
     with _SV3_LOCK:
         if cache_k in _SV3_PLAN_CACHE:
             return dict(_SV3_PLAN_CACHE[cache_k])
@@ -6539,6 +6546,9 @@ def _sv3_build_plan(query: str, use_gemini: bool = True) -> dict:
         and t not in _SV3_VARIANT_MODIFIERS
         and t not in model_tokens
         and t not in hyphen_prefixes
+        and not _sv3_is_model_like_tok(t)
+        and not _SV3_UNIT_MODEL_RE.match(t)
+        and not t.isdigit()
         and len(t) >= 2
     ]
     tail_brands = [
@@ -6546,6 +6556,9 @@ def _sv3_build_plan(query: str, use_gemini: bool = True) -> dict:
         if t not in _SV3_VARIANT_MODIFIERS
         and t not in model_tokens
         and t not in hyphen_prefixes
+        and not _sv3_is_model_like_tok(t)
+        and not _SV3_UNIT_MODEL_RE.match(t)
+        and not t.isdigit()
         and not orig_has_diac.get(t, False)
         and (t not in _SV3_GENERIC_WORDS or t in _SV3_PARENT_BRAND_OF)
     ]
@@ -6588,7 +6601,7 @@ def _sv3_build_plan(query: str, use_gemini: bool = True) -> dict:
             for x in (ai_obj.get("must_have_entities") or []):
                 ax = _sv3_ascii(str(x))
                 for tok in _sv3_re.findall(r"[a-z0-9]+", ax):
-                    if tok in all_tokens and tok not in _SV3_GENERIC_WORDS and tok not in _SV3_VARIANT_MODIFIERS and tok not in hyphen_prefixes and not orig_has_diac.get(tok, False) and len(tok) >= 2:
+                    if tok in all_tokens and tok not in _SV3_GENERIC_WORDS and tok not in _SV3_VARIANT_MODIFIERS and tok not in hyphen_prefixes and not _sv3_is_model_like_tok(tok) and not _SV3_UNIT_MODEL_RE.match(tok) and not tok.isdigit() and not orig_has_diac.get(tok, False) and len(tok) >= 2:
                         if tok not in ai_ents:
                             ai_ents.append(tok)
             if ai_ents:
@@ -6651,14 +6664,40 @@ def _sv3_build_plan(query: str, use_gemini: bool = True) -> dict:
         full_entity_str = " ".join(optional_brands[:1] + req_brands + model_tokens + req_variants).strip()
 
     label_map = {
-        "keyboard": "bàn phím",
         "washer_cleaner": "tẩy lồng máy giặt",
+        "keyboard": "bàn phím",
         "air_fryer": "nồi chiên không dầu",
         "nut_milk": "sữa hạt",
         "sunscreen": "kem chống nắng",
         "cleanser": "sữa rửa mặt",
+        "makeup_remover": "nước tẩy trang",
+        "serum": "serum",
+        "toner": "toner",
+        "moisturizer": "kem dưỡng ẩm",
+        "lipstick": "son môi",
+        "shampoo": "dầu gội",
+        "body_wash": "sữa tắm",
+        "deodorant": "lăn khử mùi",
+        "mouse": "chuột không dây",
+        "earbuds": "tai nghe",
+        "speaker": "loa bluetooth",
+        "powerbank": "sạc dự phòng",
+        "charger": "củ sạc nhanh",
+        "phone_case": "ốp lưng",
+        "stylus": "bút cảm ứng",
+        "vacuum": "máy hút bụi",
+        "air_purifier": "máy lọc không khí",
+        "blender": "máy xay",
+        "rice_cooker": "nồi cơm điện",
+        "kettle": "ấm siêu tốc",
+        "thermos": "bình giữ nhiệt",
+        "iron": "bàn ủi",
+        "washer": "máy giặt",
         "fan": "quạt mini",
+        "rc_car": "xe điều khiển",
+        "jacket": "áo khoác",
         "tea": "trà",
+        "supplement": "viên uống",
     }
     if concept_name in label_map:
         prod_label = label_map[concept_name]
@@ -6767,10 +6806,7 @@ def _sv3_verify_text(plan: dict, real_title: str, extra_desc: str = "") -> tuple
         return False, 0.0, "ngon_ngu_ngoai"
     if _SV3_REPAIR_BROKEN_RE.search(hay_norm):
         return False, 0.0, "noi_dung_sua_chua_hong"
-    if "_V2_NEGATIVE_PATTERNS" in globals():
-        for pat in _V2_NEGATIVE_PATTERNS:
-            if _sv3_re.search(pat, hay_norm):
-                return False, 0.0, "noi_dung_tieu_cuc_loi"
+    # Da dung _SV3_REPAIR_BROKEN_RE chuan xac, bo _V2_NEGATIVE_PATTERNS tranh loai oan
 
     if plan.get("concept_name") in _SV3_ACCESSORY_CONCEPTS:
         if _SV3_DEVICE_SPEC_AD_RE.search(hay_norm):
