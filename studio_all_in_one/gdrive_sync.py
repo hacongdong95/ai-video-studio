@@ -2567,9 +2567,9 @@ def _mc6_build_hashtags(product_name: str, shopee_title: str = "") -> str:
     stop_ht = {
         "cho", "cua", "va", "voi", "co", "khong", "ket", "noi", "loai", "chinh", "hang",
         "cong", "nghe", "the", "he", "moi", "trong", "sieu", "cuc", "nhanh", "gon", "nhe",
-        "gdrive", "video", "shopee", "tiktok", "review",
+        "gdrive", "video", "shopee", "tiktok", "review", "dien", "thoai", "chip", "bo", "nho",
     }
-    words = [w for w in _mc6_re.findall(r"[a-z0-9]+", pn_ascii) if len(w) >= 2 and w not in stop_ht and not w.isdigit()]
+    words = list(dict.fromkeys([w for w in _mc6_re.findall(r"[a-z0-9]+", pn_ascii) if len(w) >= 2 and w not in stop_ht and not w.isdigit()]))
     if len(words) >= 3:
         _add("".join(words[:3]))
         _add("".join(words[:2]))

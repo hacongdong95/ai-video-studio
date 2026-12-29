@@ -6226,6 +6226,7 @@ _SV3_PARENT_BRAND_OF = {
     "xiaomi": {"redmi", "poco"},
     "google": {"pixel"},
     "samsung": {"galaxy"},
+    "galaxy": {"s22", "s23", "s24", "s25", "s26", "zfold", "zflip", "a54", "a55", "a56"},
 }
 
 _SV3_CONCEPT_GROUPS: list[tuple[str, tuple[str, ...], tuple[str, ...]]] = [
@@ -6481,7 +6482,7 @@ def _sv3_build_plan(query: str, use_gemini: bool = True) -> dict:
     brand_all = list(dict.fromkeys(tail_brands + head_brands))
     optional_brands: list[str] = []
     req_brands: list[str] = []
-    brand_set = set(brand_all)
+    brand_set = set(brand_all) | set(model_tokens)
     for b in brand_all:
         children = _SV3_PARENT_BRAND_OF.get(b)
         if children and (children & brand_set):
@@ -6592,7 +6593,10 @@ def _sv3_build_plan(query: str, use_gemini: bool = True) -> dict:
     elif concept_syns:
         prod_label = concept_syns[0]
     else:
-        prod_label = " ".join([t for t in head_tokens if t not in req_brands and t not in model_tokens][:4])
+        prod_label = " ".join([
+            ow for ow in orig_words[:5]
+            if _sv3_ascii(ow) not in req_brands and _sv3_ascii(ow) not in optional_brands and _sv3_ascii(ow) not in model_tokens and _sv3_ascii(ow) not in _SV3_VARIANT_MODIFIERS
+        ][:3]).strip() or " ".join([t for t in head_tokens if t not in req_brands and t not in model_tokens][:3])
 
     tt_candidates: list[str] = []
     if short_entity_str:
@@ -6602,6 +6606,9 @@ def _sv3_build_plan(query: str, use_gemini: bool = True) -> dict:
         if "bluetooth" in all_tokens and concept_name == "keyboard":
             tt_candidates.append(f"{prod_label} bluetooth {short_entity_str}".strip())
         tt_candidates.append(f"review {prod_label} {short_entity_str}".strip())
+        if model_tokens and full_entity_str:
+            tt_candidates.append(f"{full_entity_str} review".strip())
+            tt_candidates.append(f"{short_entity_str} review".strip())
         if full_entity_str and full_entity_str != short_entity_str:
             tt_candidates.append(f"{prod_label} {full_entity_str}".strip())
     tt_candidates.extend(ai_tt_qs)
@@ -7157,7 +7164,7 @@ def _sv3_search_tiktok_strict(plan: dict, limit: int = 12) -> list[dict]:
 
     # 3. Xac thuc CAPTION THAT + KICH THUOC DOC (luon fallback yt-dlp khi oEmbed loi 400/403/404)
     if pending_web and len(verified) < limit:
-        to_check = list(pending_web.items())[:30]
+        to_check = list(pending_web.items())[:40]
         first_batch, rest_batch = to_check[:2], to_check[2:]
         for vid_id, u in first_batch:
             t_r, a_r, tw, th, oe_st = _sv3_fetch_tiktok_oembed_full(u, skip_oembed=oembed_dead)
@@ -7203,7 +7210,7 @@ def _sv3_search_tiktok_strict(plan: dict, limit: int = 12) -> list[dict]:
                             _record_verified(ev_id, ev["url"], ev_t, str(ev.get("author") or ""), "tiktok_discover")
 
     # 4. Playwright mo /discover/ + /search/video (bat JSON /api/search/ + caption DOM) neu van < 4 video
-    if len(verified) < min(4, limit):
+    if len(verified) < max(6, limit):
         try:
             from playwright.sync_api import sync_playwright
             pw_urls = [f"https://www.tiktok.com/discover/{sl}" for sl in (plan.get("discover_slugs") or [])[:2]]
@@ -7324,7 +7331,7 @@ def _sv3_search_tiktok_strict(plan: dict, limit: int = 12) -> list[dict]:
 
             if pw_need_meta and len(verified) < limit:
                 with _sv3_cf.ThreadPoolExecutor(max_workers=5) as ex:
-                    fut_map = {ex.submit(_sv3_fetch_tiktok_oembed_full, u, oembed_dead): (vid_id, u) for vid_id, u in pw_need_meta[:12]}
+                    fut_map = {ex.submit(_sv3_fetch_tiktok_oembed_full, u, oembed_dead): (vid_id, u) for vid_id, u in pw_need_meta[:20]}
                     for fut in _sv3_cf.as_completed(fut_map):
                         vid_id, u = fut_map[fut]
                         try:
@@ -7367,14 +7374,14 @@ def _sv3_search_product_videos(query: str, max_results: int = 10, auto_expand: b
         if items_sh:
             return items_sh
 
-    target_n = max(4, int(max_results or 8))
+    target_n = max(6, int(max_results or 8))
     plan = _sv3_build_plan(query, use_gemini=True)
 
     tt_hits: list[dict] = []
     yt_hits: list[dict] = []
     with _sv3_cf.ThreadPoolExecutor(max_workers=2) as ex:
-        f_tt = ex.submit(_sv3_search_tiktok_strict, plan, max(target_n, 10))
-        f_yt = ex.submit(_sv3_search_youtube_shorts_vertical, plan, max(6, target_n))
+        f_tt = ex.submit(_sv3_search_tiktok_strict, plan, max(target_n, 12))
+        f_yt = ex.submit(_sv3_search_youtube_shorts_vertical, plan, max(8, target_n))
         try:
             tt_hits = f_tt.result() or []
         except Exception:
