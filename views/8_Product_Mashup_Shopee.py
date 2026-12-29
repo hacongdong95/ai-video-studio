@@ -6295,7 +6295,7 @@ _SV3_MECH_KB_ASCII_RE = _sv3_re.compile(
 _SV3_REPAIR_BROKEN_RE = _sv3_re.compile(
     r"\b(?:bat\s+benh|bi\s+hong|hu\s+hong|liet\s+phim|khong\s+nhan\s+ban\s+phim|"
     r"sua\s+(?:ban\s+phim|phim|chua|loi|may)|thay\s+ban\s+phim|khac\s+phuc\s+loi|"
-    r"loi\s+khong\s+go\s+duoc|boc\s+phot|lua\s+dao|dung\s+mua|that\s+vong|"
+    r"loi\s+khong\s+go\s+duoc|khong\s+nong|thay\s+lay|sua\s+noi\s+com|boc\s+phot|lua\s+dao|dung\s+mua|that\s+vong|"
     r"teardown|disassembly|repair|not\s+working|stopped\s+working|broken\s+keyboard|fix\s+keyboard|how\s+to\s+fix)\b",
     _sv3_re.I,
 )
@@ -6428,6 +6428,36 @@ def _sv3_gemini_parse_query(query: str) -> dict | None:
     return None
 
 
+
+_SV3_HYPHEN_MODEL_RE = _sv3_re.compile(r"\b([a-z]{1,4})-([a-z0-9]*\d[a-z0-9]*)\b")
+_SV3_MODEL_SUFFIX_RE = _sv3_re.compile(r"(?:vn|wt|bk|blk|wh|ivy|th|eu|us|jp|kr|gl|gr|sl|sv|bl|rd)$")
+
+
+def _sv3_extract_hyphen_models(q_norm: str) -> tuple[set[str], list[str]]:
+    prefixes: set[str] = set()
+    models: list[str] = []
+    for m in _SV3_HYPHEN_MODEL_RE.finditer(q_norm or ""):
+        pfx, rest = m.group(1), m.group(2)
+        fused = pfx + rest
+        prefixes.add(pfx)
+        if fused not in models:
+            models.append(fused)
+    return prefixes, models
+
+
+def _sv3_model_variants(md: str) -> list[str]:
+    out = [md]
+    core = _SV3_MODEL_SUFFIX_RE.sub("", md)
+    if core != md and len(core) >= 4 and any(c.isdigit() for c in core):
+        out.append(core)
+    for item in list(out):
+        m_strip = _sv3_re.match(r"^[a-z]{1,3}(\d+[a-z0-9]+)$", item)
+        if m_strip and len(m_strip.group(1)) >= 4 and any(c.isalpha() for c in m_strip.group(1)):
+            if m_strip.group(1) not in out:
+                out.append(m_strip.group(1))
+    return out
+
+
 def _sv3_extract_model_codes(tokens: list[str], target_tokens: list[str]) -> list[str]:
     models: list[str] = []
     for i, t in enumerate(tokens):
@@ -6491,7 +6521,13 @@ def _sv3_build_plan(query: str, use_gemini: bool = True) -> dict:
                 concept_syns = list(syns)
                 break
 
+    hyphen_prefixes, hyphen_models = _sv3_extract_hyphen_models(q_norm)
     model_tokens = _sv3_extract_model_codes(all_tokens, tail_entities)
+    for _hm in hyphen_models:
+        if _hm not in model_tokens:
+            model_tokens.append(_hm)
+    if hyphen_models:
+        model_tokens = [m for m in model_tokens if not any(hm != m and hm.endswith(m) for hm in hyphen_models)]
 
     head_tokens = [t for t in _sv3_re.findall(r"[a-z0-9]+", head_norm) if t not in _SV3_STOPWORDS]
     head_brands = [
@@ -6500,12 +6536,14 @@ def _sv3_build_plan(query: str, use_gemini: bool = True) -> dict:
         and not orig_has_diac.get(t, False)
         and t not in _SV3_VARIANT_MODIFIERS
         and t not in model_tokens
+        and t not in hyphen_prefixes
         and len(t) >= 2
     ]
     tail_brands = [
         t for t in tail_entities
         if t not in _SV3_VARIANT_MODIFIERS
         and t not in model_tokens
+        and t not in hyphen_prefixes
         and not orig_has_diac.get(t, False)
         and (t not in _SV3_GENERIC_WORDS or t in _SV3_PARENT_BRAND_OF)
     ]
@@ -6548,7 +6586,7 @@ def _sv3_build_plan(query: str, use_gemini: bool = True) -> dict:
             for x in (ai_obj.get("must_have_entities") or []):
                 ax = _sv3_ascii(str(x))
                 for tok in _sv3_re.findall(r"[a-z0-9]+", ax):
-                    if tok in all_tokens and tok not in _SV3_GENERIC_WORDS and tok not in _SV3_VARIANT_MODIFIERS and not orig_has_diac.get(tok, False) and len(tok) >= 2:
+                    if tok in all_tokens and tok not in _SV3_GENERIC_WORDS and tok not in _SV3_VARIANT_MODIFIERS and tok not in hyphen_prefixes and not orig_has_diac.get(tok, False) and len(tok) >= 2:
                         if tok not in ai_ents:
                             ai_ents.append(tok)
             if ai_ents:
@@ -6767,7 +6805,8 @@ def _sv3_verify_text(plan: dict, real_title: str, extra_desc: str = "") -> tuple
                 if not digit_ok:
                     return False, 0.0, f"sai_doi_may({md})"
             else:
-                if not _sv3_tok_in_text(md, hay_words, hay_compact, hay_norm, allow_compact=True):
+                md_vars = _sv3_model_variants(md)
+                if not any(_sv3_tok_in_text(mv, hay_words, hay_compact, hay_norm, allow_compact=True) for mv in md_vars):
                     return False, 0.0, f"sai_model({md})"
 
     if req_variants:
@@ -7435,6 +7474,53 @@ def _sv3_search_product_videos(query: str, max_results: int = 10, auto_expand: b
         if k and k not in seen:
             seen.add(k)
             dedup.append(it)
+
+    if len(dedup) < 4 and plan.get("req_models") and (plan.get("req_brands") or plan.get("concept_syns")):
+        plan_t2 = dict(plan)
+        plan_t2["req_models"] = []
+        base_ent = " ".join((plan.get("req_brands") or []) + (plan.get("req_variants") or [])).strip()
+        p_lbl = str(plan.get("prod_label") or "").strip()
+        q_t2_base = f"{p_lbl} {base_ent}".strip() or base_ent
+        plan_t2["short_entity"] = base_ent
+        plan_t2["tt_queries"] = list(dict.fromkeys([
+            q_t2_base,
+            f"review {q_t2_base}".strip(),
+            f"unbox {q_t2_base}".strip(),
+        ]))
+        plan_t2["yt_queries"] = list(dict.fromkeys([
+            f"{q_t2_base} shorts".strip(),
+            f"review {q_t2_base} shorts".strip(),
+            f"{q_t2_base}".strip(),
+        ]))
+        plan_t2["discover_slugs"] = [_sv3_re.sub(r"[^a-z0-9]+", "-", _sv3_ascii(q_t2_base)).strip("-")]
+
+        t2_tt, t2_yt = [], []
+        with _sv3_cf.ThreadPoolExecutor(max_workers=2) as ex2:
+            f2_tt = ex2.submit(_sv3_search_tiktok_strict, plan_t2, max(target_n, 10))
+            f2_yt = ex2.submit(_sv3_search_youtube_shorts_vertical, plan_t2, max(8, target_n))
+            try:
+                t2_tt = f2_tt.result() or []
+            except Exception:
+                t2_tt = []
+            try:
+                t2_yt = f2_yt.result() or []
+            except Exception:
+                t2_yt = []
+
+        t2_merged = list(t2_tt) + list(t2_yt)
+        t2_merged.sort(key=lambda x: (-float(x.get("score") or 0.0), 0 if "tiktok" in str(x.get("url") or "").lower() else 1))
+        for it2 in t2_merged:
+            u2 = str(it2.get("url") or "")
+            m2 = _sv3_re.search(r"(?:v=|/shorts/|/video/|/reel/)([A-Za-z0-9_-]{6,24})", u2)
+            k2 = m2.group(1) if m2 else u2
+            if k2 and k2 not in seen:
+                seen.add(k2)
+                it2 = dict(it2)
+                it2["score"] = round(max(0.70, float(it2.get("score") or 0.78) - 0.10), 3)
+                it2["match_tier"] = "same_brand_product"
+                dedup.append(it2)
+                if len(dedup) >= target_n:
+                    break
 
     if "_t8_diversify_by_author" in globals() and len(dedup) > 2:
         dedup = _t8_diversify_by_author(dedup)
