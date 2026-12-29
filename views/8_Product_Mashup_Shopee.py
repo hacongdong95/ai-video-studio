@@ -6219,7 +6219,6 @@ _SV3_PARENT_BRAND_OF = {
     "samsung": {"galaxy"},
 }
 
-# 32 nhom nganh hang Shopee pho bien (tu dac trung -> chung)
 _SV3_CONCEPT_GROUPS: list[tuple[str, tuple[str, ...], tuple[str, ...]]] = [
     ("washer_cleaner", ("tay long", "ve sinh long", "ve sinh may giat", "vien tay long", "bot tay long"),
      ("tay long", "ve sinh long", "ve sinh may giat", "long giat", "long may giat", "may giat")),
@@ -6345,7 +6344,6 @@ def _sv3_get_gemini_key() -> str:
 
 
 def _sv3_gemini_parse_query(query: str) -> dict | None:
-    """Nho Gemini AI tach CHUAN ten san pham (timeout 6s + circuit-breaker 120s neu 429)."""
     global _SV3_GEMINI_DEAD_UNTIL
     if _sv3_time.time() < _SV3_GEMINI_DEAD_UNTIL:
         return None
@@ -6355,11 +6353,11 @@ def _sv3_gemini_parse_query(query: str) -> dict | None:
     prompt = (
         f'Phân tích tên sản phẩm Shopee sau: "{query}"\n'
         "Trích xuất JSON lọc video TikTok/YouTube Shorts CHÍNH XÁC sản phẩm:\n"
-        "- `must_have_entities`: CHỈ tên hãng/dòng máy bắt buộc (chữ thường không dấu, vd [\"surface\"], [\"denkmit\"], [\"la\",\"roche\",\"posay\"]). KHÔNG đưa tính năng tiếng Việt (ket, noi, den, nen, co, khong, day, mong, nhe, pin, trau...).\n"
+        "- `must_have_entities`: CHỈ tên hãng/dòng máy bắt buộc (chữ thường không dấu, vd [\"surface\"], [\"denkmit\"], [\"la\",\"roche\",\"posay\"]). KHÔNG đưa tính năng tiếng Việt.\n"
         "- `must_have_variants`: hậu tố dòng máy nếu có (pro, max, ultra, air, plus, mini, go).\n"
         "- `must_have_models`: mã model nếu user thực sự gõ (ejf351, f108, k380, 9, 15).\n"
         "- `optional_keywords`: tính năng/hãng mẹ để cộng điểm ưu tiên.\n"
-        "- `product_synonyms`: các từ đồng nghĩa loại sản phẩm không dấu (vd [\"ban phim\",\"keyboard\",\"type cover\"] hoặc [\"chong nang\",\"sunscreen\"]).\n"
+        "- `product_synonyms`: các từ đồng nghĩa loại sản phẩm không dấu.\n"
         "- `search_queries_tiktok`: 4 cụm tìm ngắn gọn (3-5 từ).\n"
         "- `search_queries_yt`: 4 cụm tìm YouTube Shorts ngắn gọn (3-6 từ).\n"
         "Trả về duy nhất 1 JSON hợp lệ."
@@ -6407,7 +6405,7 @@ def _sv3_extract_model_codes(tokens: list[str], target_tokens: list[str]) -> lis
 
 def _sv3_build_plan(query: str, use_gemini: bool = True) -> dict:
     q_clean = _sv3_re.sub(r"\s+", " ", _sv3_nfc(query)).strip()
-    cache_k = f"v4|{int(bool(use_gemini))}|{q_clean.lower()}"
+    cache_k = f"v42|{int(bool(use_gemini))}|{q_clean.lower()}"
     with _SV3_LOCK:
         if cache_k in _SV3_PLAN_CACHE:
             return dict(_SV3_PLAN_CACHE[cache_k])
@@ -6499,12 +6497,12 @@ def _sv3_build_plan(query: str, use_gemini: bool = True) -> dict:
     ai_tt_qs: list[str] = []
     ai_yt_qs: list[str] = []
     optional_kw: list[str] = []
-    parser_mode = "rule_v40"
+    parser_mode = "rule_v42"
 
     if use_gemini:
         ai_obj = _sv3_gemini_parse_query(q_clean)
         if isinstance(ai_obj, dict):
-            parser_mode = "gemini_v40"
+            parser_mode = "gemini_v42"
             ai_ents = []
             for x in (ai_obj.get("must_have_entities") or []):
                 ax = _sv3_ascii(str(x))
@@ -6656,7 +6654,6 @@ def _sv3_build_plan(query: str, use_gemini: bool = True) -> dict:
 
 
 def _sv3_verify_text(plan: dict, real_title: str, extra_desc: str = "") -> tuple[bool, float, str]:
-    """Kiem tra CHAT 100% tren caption/tieu de THAT cho MOI nganh hang."""
     raw = _sv3_nfc(f"{real_title or ''} {extra_desc or ''}").strip()
     if not raw or len(raw) < 4:
         return False, 0.0, "khong_co_caption"
@@ -6731,7 +6728,6 @@ def _sv3_verify_text(plan: dict, real_title: str, extra_desc: str = "") -> tuple
             if not vr_ok:
                 return False, 0.0, f"thieu_phien_ban({vr})"
 
-    # Chot bao ve cho san pham thuan tieng Viet ngoai 32 nhom & khong co ten hang (vd: "Ke de do nha bep 4 tang")
     if not req_brands and not req_models and not req_variants and not syns:
         core_all = [t for t in (plan.get("core_tokens") or []) if len(t) >= 2]
         if core_all:
@@ -6838,14 +6834,14 @@ def _sv3_fetch_tiktok_meta_ytdlp_full(url: str) -> tuple[str, str, int, int]:
 
 
 def _sv3_fetch_tiktok_oembed_full(url: str, skip_oembed: bool = False) -> tuple[str, str, int, int, str]:
-    """Tra ve (title, author, w, h, oe_status: 'ok'|'dead_vid'|'blocked'|'skip')."""
+    """Thu oEmbed (4s) -> neu khong ra title (ke ca 400/403/404/429) LUON fallback sang yt-dlp --dump-json."""
     if not skip_oembed:
         try:
             r = _sv3_req.get(
                 "https://www.tiktok.com/oembed",
                 params={"url": url},
                 headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/131.0.0.0 Safari/537.36"},
-                timeout=6,
+                timeout=4,
             )
             if r.status_code == 200 and (r.text or "").strip().startswith("{"):
                 jd = r.json() or {}
@@ -6855,20 +6851,15 @@ def _sv3_fetch_tiktok_oembed_full(url: str, skip_oembed: bool = False) -> tuple[
                 th = int(float(jd.get("thumbnail_height") or 0))
                 if t:
                     return t, a, tw, th, "ok"
-                return "", "", 0, 0, "dead_vid"
-            if r.status_code in (400, 404):
-                return "", "", 0, 0, "dead_vid"
-            # 403/429/5xx -> thu yt-dlp fallback va bao blocked
         except Exception:
             pass
         t, a, w, h = _sv3_fetch_tiktok_meta_ytdlp_full(url)
-        return t, a, w, h, "blocked"
+        return t, a, w, h, "fallback"
     t, a, w, h = _sv3_fetch_tiktok_meta_ytdlp_full(url)
     return t, a, w, h, "skip"
 
 
 def _sv3_is_vertical_yt_candidate(vid_id: str, raw_url: str = "", dur: float = 0.0) -> tuple[bool, int, int, str]:
-    """Kiem tra video YouTube co phai Short DOC 9:16 sieu nhanh (khong chay yt-dlp thua khi da ro)."""
     if dur > 0 and (dur < 5.0 or dur > 185.0):
         return False, 0, 0, f"thoi_luong_{int(dur)}s"
     if "/shorts/" in str(raw_url or "").lower():
@@ -6893,7 +6884,6 @@ def _sv3_is_vertical_yt_candidate(vid_id: str, raw_url: str = "", dur: float = 0
     except Exception:
         pass
 
-    # Chi fallback yt-dlp --dump-json khi HTTP HEAD/GET khong ket luan duoc
     try:
         cmd = [_sv3_sys.executable, "-m", "yt_dlp", "--dump-json", "--skip-download", "--no-warnings", "--quiet"]
         root_p = globals().get("ROOT_DIR")
@@ -7014,7 +7004,6 @@ def _sv3_search_tiktok_strict(plan: dict, limit: int = 12) -> list[dict]:
     pending_web: dict[str, str] = {}
     seen_ids: set[str] = set()
     seed_pages: list[str] = []
-    stats = {"tikwm_raw": 0, "ddgs_raw": 0, "web_raw": 0, "disc_raw": 0, "pw_raw": 0, "meta_ok": 0, "meta_fail": 0}
     oembed_fail_streak = 0
     oembed_dead = False
 
@@ -7058,7 +7047,7 @@ def _sv3_search_tiktok_strict(plan: dict, limit: int = 12) -> list[dict]:
                 "height": h,
             }
 
-    def _queue_web_url(raw_u: str, bucket: str = "web_raw") -> None:
+    def _queue_web_url(raw_u: str) -> None:
         m = _sv3_re.search(r"https?://(?:www\.|m\.)?tiktok\.com/@([A-Za-z0-9._-]+)/video/(\d{15,22})", str(raw_u or ""))
         if not m:
             return
@@ -7067,10 +7056,9 @@ def _sv3_search_tiktok_strict(plan: dict, limit: int = 12) -> list[dict]:
             if vid_id in seen_ids:
                 return
             seen_ids.add(vid_id)
-            stats[bucket] = stats.get(bucket, 0) + 1
             pending_web[vid_id] = f"https://www.tiktok.com/@{m.group(1)}/video/{vid_id}"
 
-    # 1. TikWM Feed Search (co circuit-breaker: gap 403/0 dung ngay, khong cho 4 lan!)
+    # 1. TikWM Feed Search (circuit-breaker nhanh khi gap 403)
     for idx_q, kw in enumerate((plan.get("tt_queries") or [])[:4]):
         if len(verified) >= limit:
             break
@@ -7086,9 +7074,7 @@ def _sv3_search_tiktok_strict(plan: dict, limit: int = 12) -> list[dict]:
         if st_c == 200 and body_t.strip().startswith("{"):
             try:
                 jd = _sv3_json.loads(body_t) or {}
-                vids = ((jd.get("data") or {}).get("videos") or [])
-                stats["tikwm_raw"] += len(vids)
-                for v in vids:
+                for v in ((jd.get("data") or {}).get("videos") or []):
                     vid_id = str(v.get("video_id") or v.get("aweme_id") or "").strip()
                     uid = str((v.get("author") or {}).get("unique_id") or "").strip()
                     cap = str(v.get("title") or "").strip()
@@ -7105,7 +7091,6 @@ def _sv3_search_tiktok_strict(plan: dict, limit: int = 12) -> list[dict]:
             except Exception:
                 pass
         else:
-            _sv3_log_diag(f"TikWM HTTP {st_c} (ngat mach nhanh)")
             break
 
     # 2. DDGS + Yahoo + Bing Web + Bing Videos + DuckDuckGo HTML
@@ -7121,7 +7106,7 @@ def _sv3_search_tiktok_strict(plan: dict, limit: int = 12) -> list[dict]:
                         for row in (_dd.text(f"site:tiktok.com {kw}", region="vn-vi", max_results=20) or []):
                             href = str(row.get("href") or row.get("link") or "")
                             if "/video/" in href and "tiktok.com" in href:
-                                _queue_web_url(href, bucket="ddgs_raw")
+                                _queue_web_url(href)
                             elif "tiktok.com/discover/" in href:
                                 su = href.split("?")[0].rstrip("/")
                                 if su not in seed_pages and len(seed_pages) < 3:
@@ -7155,28 +7140,25 @@ def _sv3_search_tiktok_strict(plan: dict, limit: int = 12) -> list[dict]:
                 if not blob:
                     continue
                 for m in _sv3_re.finditer(r"https?://(?:www\.|m\.)?tiktok\.com/@[A-Za-z0-9._-]+/video/\d{15,22}", blob):
-                    _queue_web_url(m.group(0), bucket="web_raw")
+                    _queue_web_url(m.group(0))
                 for sm in _sv3_re.finditer(r"https?://(?:www\.|m\.)?tiktok\.com/discover/[A-Za-z0-9._%-]+", blob):
                     su = sm.group(0).split("?")[0].rstrip("/")
                     if su not in seed_pages and len(seed_pages) < 3:
                         seed_pages.append(su)
 
-    # 3. Xac thuc CAPTION THAT + KICH THUOC DOC (ngat mach oEmbed sau 2 lan loi -> thang yt-dlp)
+    # 3. Xac thuc CAPTION THAT + KICH THUOC DOC (luon fallback yt-dlp khi oEmbed loi 400/403/404)
     if pending_web and len(verified) < limit:
         to_check = list(pending_web.items())[:30]
-        # Probe nhanh 2 link dau de biet oEmbed co bi chan khong
         first_batch, rest_batch = to_check[:2], to_check[2:]
         for vid_id, u in first_batch:
             t_r, a_r, tw, th, oe_st = _sv3_fetch_tiktok_oembed_full(u, skip_oembed=oembed_dead)
-            if oe_st == "blocked":
+            if oe_st == "fallback":
                 oembed_fail_streak += 1
                 if oembed_fail_streak >= 2:
                     oembed_dead = True
             if t_r:
-                stats["meta_ok"] += 1
                 _record_verified(vid_id, u, t_r, a_r, "tiktok_meta", w=tw, h=th)
             else:
-                stats["meta_fail"] += 1
                 _sv3_log_reject("TT-META", u, "khong_doc_duoc_caption_that", "")
 
         if rest_batch and len(verified) < limit:
@@ -7189,10 +7171,7 @@ def _sv3_search_tiktok_strict(plan: dict, limit: int = 12) -> list[dict]:
                     except Exception:
                         t_r, a_r, tw, th = "", "", 0, 0
                     if t_r:
-                        stats["meta_ok"] += 1
                         _record_verified(vid_id, u, t_r, a_r, "tiktok_meta", w=tw, h=th)
-                    else:
-                        stats["meta_fail"] += 1
 
     # 3b. Boc nhanh trang Discover day du neu chua du video
     if len(verified) < limit:
@@ -7205,9 +7184,7 @@ def _sv3_search_tiktok_strict(plan: dict, limit: int = 12) -> list[dict]:
                 break
             st_d, txt_d = _sv3_http_call("GET", sp_u, headers=hdrs, timeout=7)
             if st_d == 200 and txt_d and "_extract_videos_from_tiktok_html" in globals():
-                evs = _extract_videos_from_tiktok_html(txt_d)
-                stats["disc_raw"] += len(evs)
-                for ev in evs:
+                for ev in _extract_videos_from_tiktok_html(txt_d):
                     m_ev = _sv3_re.search(r"/video/(\d{15,22})", str(ev.get("url") or ""))
                     if m_ev:
                         ev_id = m_ev.group(1)
@@ -7216,11 +7193,12 @@ def _sv3_search_tiktok_strict(plan: dict, limit: int = 12) -> list[dict]:
                             seen_ids.add(ev_id)
                             _record_verified(ev_id, ev["url"], ev_t, str(ev.get("author") or ""), "tiktok_discover")
 
-    # 4. Playwright mo thang TikTok Search (bat JSON /api/search/ + caption DOM) neu van < 4 video
+    # 4. Playwright mo /discover/ + /search/video (bat JSON /api/search/ + caption DOM) neu van < 4 video
     if len(verified) < min(4, limit):
         try:
             from playwright.sync_api import sync_playwright
-            pw_urls = [f"https://www.tiktok.com/search/video?q={_sv3_up.quote_plus(kw)}" for kw in (plan.get("tt_queries") or [])[:3]]
+            pw_urls = [f"https://www.tiktok.com/discover/{sl}" for sl in (plan.get("discover_slugs") or [])[:2]]
+            pw_urls += [f"https://www.tiktok.com/search/video?q={_sv3_up.quote_plus(kw)}" for kw in (plan.get("tt_queries") or [])[:2]]
             pw_api_items: list[dict] = []
             pw_dom_cards: list[dict] = []
 
@@ -7273,14 +7251,14 @@ def _sv3_search_tiktok_strict(plan: dict, limit: int = 12) -> list[dict]:
 
                 _pg.on("response", _on_resp_v4)
 
-                for _tu in pw_urls[:2]:
+                for _tu in pw_urls[:3]:
                     if len(pw_api_items) >= 20:
                         break
                     try:
                         _pg.goto(_tu, wait_until="domcontentloaded", timeout=15000)
-                        _pg.wait_for_timeout(2800)
+                        _pg.wait_for_timeout(2600)
                         _pg.mouse.wheel(0, 1200)
-                        _pg.wait_for_timeout(1200)
+                        _pg.wait_for_timeout(1000)
                         html_pw = _pg.content() or ""
                         if "_extract_videos_from_tiktok_html" in globals():
                             for ev in _extract_videos_from_tiktok_html(html_pw):
@@ -7312,7 +7290,6 @@ def _sv3_search_tiktok_strict(plan: dict, limit: int = 12) -> list[dict]:
             for it_a in pw_api_items:
                 vid_id = it_a["id"]
                 seen_ids.add(vid_id)
-                stats["pw_raw"] += 1
                 _record_verified(vid_id, it_a["url"], it_a["title"], it_a["author"], "tiktok_pw_api", w=it_a["w"], h=it_a["h"], dur=it_a["dur"])
 
             pw_need_meta: list[tuple[str, str]] = []
@@ -7324,7 +7301,6 @@ def _sv3_search_tiktok_strict(plan: dict, limit: int = 12) -> list[dict]:
                 if vid_id in verified or vid_id in seen_ids:
                     continue
                 seen_ids.add(vid_id)
-                stats["pw_raw"] += 1
                 clean_u = f"https://www.tiktok.com/@{m_c.group(1)}/video/{vid_id}"
                 best_t = ""
                 for ct_raw in (card.get("cap") or "", card.get("alt") or "", card.get("txt") or ""):
@@ -7347,16 +7323,9 @@ def _sv3_search_tiktok_strict(plan: dict, limit: int = 12) -> list[dict]:
                         except Exception:
                             t_r, a_r, tw, th = "", "", 0, 0
                         if t_r:
-                            stats["meta_ok"] += 1
                             _record_verified(vid_id, u, t_r, a_r, "tiktok_pw_meta", w=tw, h=th)
         except Exception as _epw:
             _sv3_log_diag(f"Playwright err: {str(_epw)[:80]}")
-
-    if not verified:
-        _sv3_log_diag(
-            f"[TikTok diag v4 | parser={plan.get('parser_mode')} | req={plan.get('req_brands')}+{plan.get('req_variants')}+{plan.get('req_models')}] "
-            f"tikwm={stats['tikwm_raw']}, ddgs={stats['ddgs_raw']}, web={stats['web_raw']}, pw={stats['pw_raw']}, meta_ok={stats['meta_ok']}, oembed_skip={oembed_dead}"
-        )
 
     out = list(verified.values())
     out.sort(key=lambda x: (float(x.get("score") or 0.0), 1 if x.get("direct_mp4") else 0), reverse=True)
