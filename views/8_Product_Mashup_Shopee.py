@@ -6207,6 +6207,8 @@ _SV3_GENERIC_WORDS = _SV3_STOPWORDS | {
     "backlight", "backlit", "rechargeable", "detachable", "magnetic", "slim",
     "portable", "foldable", "ergonomic", "ultra", "thin", "silent", "quiet",
     "multi", "device", "touchpad", "trackpad", "laptop", "tablet", "computer", "pc",
+    "sen", "ong", "sam", "yen", "sao", "gung", "toi", "chanh", "tao", "chia",
+    "hanh", "nhan", "gao", "cafe", "tra", "thao", "moc", "duong", "thanh", "tui", "loc",
 }
 
 _SV3_DEMOGRAPHIC_TAIL = {
@@ -6273,6 +6275,10 @@ _SV3_CONCEPT_GROUPS: list[tuple[str, tuple[str, ...], tuple[str, ...]]] = [
     ("fan", ("quat dien", "quat tich dien", "quat mini", "quat dung", "quat cam tay", "quat"), ("quat", "fan")),
     ("rc_car", ("xe dieu khien", "oto dieu khien", "sieu xe dieu khien", "rc"), ("dieu khien", "rc")),
     ("jacket", ("ao khoac", "ao gio", "jacket"), ("ao khoac", "ao gio", "jacket")),
+    ("tea", ("tra dinh lang", "tra tam sen", "tra thao moc", "tra tui loc", "tra ngu ngon", "tra hoa", "tra"),
+     ("tra", "dinh lang", "tam sen", "tim sen", "thao moc", "tui loc")),
+    ("supplement", ("vien uong", "tinh chat", "thuc pham chuc nang", "omega", "dha"),
+     ("vien uong", "tinh chat", "omega", "dha", "collagen", "vitamin")),
 ]
 
 _SV3_ACCESSORY_CONCEPTS = {"keyboard", "phone_case", "stylus", "charger", "powerbank", "mouse"}
@@ -6310,6 +6316,31 @@ _SV3_VI_HINT_RE = _sv3_re.compile(
     r"\b(?:cho|cua|va|voi|ban\s*phim|khong\s*day|noi\s*chien|sua\s*hat|may\s*giat|ve\s*sinh|tay\s*long|dung|mua|gia|review|sieu|mong|gon|chinh\s*hang|nhan|dat\s*hang)\b",
     _sv3_re.I,
 )
+
+
+
+_SV3_KNOWN_CAMEL = {
+    "iphone", "ipad", "imac", "ipod", "macbook", "airpods", "airtag", "youtube",
+    "tiktok", "oneplus", "thinkpad", "ideapad", "zenbook", "vivobook", "powerbank",
+    "playstation", "gopro", "typec", "locknlock", "bioamicus", "sunhouse", "delonghi",
+    "miband", "smartwatch", "typecover", "airfryer", "earbuds", "bluetooth", "wifi",
+    "touchpad", "trackpad", "hotswap", "keycap", "keycaps",
+}
+
+
+def _sv3_split_camel(text: str) -> str:
+    s = _sv3_nfc(text)
+    def _fix_tok(m):
+        tok = m.group(0)
+        if tok.lower() in _SV3_KNOWN_CAMEL:
+            return tok
+        return _sv3_re.sub(
+            r"([a-zàáảãạăằắẳẵặâầấẩẫậđèéẻẽẹêềếểễệìíỉĩịòóỏõọôồốổỗộơờớởỡợùúủũụưừứửữựỳýỷỹỵ])"
+            r"([A-ZÀÁẢÃẠĂẰẮẲẴẶÂẦẤẨẪẬĐÈÉẺẼẸÊỀẾỂỄỆÌÍỈĨỊÒÓỎÕỌÔỒỐỔỖỘƠỜỚỞỠỢÙÚỦŨỤƯỪỨỬỮỰỲÝỶỸỴ])",
+            r"\1 \2",
+            tok,
+        )
+    return _sv3_re.sub(r"[^\s,;:/()|\"']+", _fix_tok, s)
 
 
 def _sv3_nfc(text: str) -> str:
@@ -6414,7 +6445,7 @@ def _sv3_extract_model_codes(tokens: list[str], target_tokens: list[str]) -> lis
 
 
 def _sv3_build_plan(query: str, use_gemini: bool = True) -> dict:
-    q_clean = _sv3_re.sub(r"\s+", " ", _sv3_nfc(query)).strip()
+    q_clean = _sv3_re.sub(r"\s+", " ", _sv3_split_camel(query)).strip()
     cache_k = f"v42|{int(bool(use_gemini))}|{q_clean.lower()}"
     with _SV3_LOCK:
         if cache_k in _SV3_PLAN_CACHE:
@@ -6587,6 +6618,7 @@ def _sv3_build_plan(query: str, use_gemini: bool = True) -> dict:
         "sunscreen": "kem chống nắng",
         "cleanser": "sữa rửa mặt",
         "fan": "quạt mini",
+        "tea": "trà",
     }
     if concept_name in label_map:
         prod_label = label_map[concept_name]
