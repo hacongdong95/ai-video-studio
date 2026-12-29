@@ -6658,10 +6658,19 @@ def _sv3_verify_text(plan: dict, real_title: str, extra_desc: str = "") -> tuple
         return False, 0.0, "ngon_ngu_ngoai"
     if _SV3_REPAIR_BROKEN_RE.search(hay_norm):
         return False, 0.0, "noi_dung_sua_chua_hong"
+    if _SV3_REPAIR_BROKEN_RE.search(hay_norm):
+        return False, 0.0, "noi_dung_sua_chua_hong"
     if "_V2_NEGATIVE_PATTERNS" in globals():
         for pat in _V2_NEGATIVE_PATTERNS:
             if _sv3_re.search(pat, hay_norm):
                 return False, 0.0, "noi_dung_tieu_cuc_loi"
+    # Ep tieng Viet khi tu khoa nguoi dung la tieng Viet (loai sach clip ban may tieng Anh)
+    if _SV3_VN_DIAC_RE.search(plan.get("q_clean", "").lower()) and not _SV3_VI_HINT_RE.search(raw):
+        return False, 0.0, "khong_phai_tieng_viet"
+    # Khi tim phu kien (ban phim / op / but / sac): chan clip ban nguyen laptop/tablet liet ke cau hinh
+    if plan.get("concept_name") in _SV3_ACCESSORY_CONCEPTS:
+        if _SV3_DEVICE_SPEC_AD_RE.search(hay_norm):
+            return False, 0.0, "ban_nguyen_may_khong_phai_phu_kien"
     # Ep tieng Viet khi tu khoa nguoi dung la tieng Viet (loai sach clip ban may tieng Anh)
     if _SV3_VN_DIAC_RE.search(plan.get("q_clean", "").lower()) and not _SV3_VI_HINT_RE.search(raw):
         return False, 0.0, "khong_phai_tieng_viet"
