@@ -7561,7 +7561,7 @@ if "p8_active_preset" not in st.session_state or st.session_state["p8_active_pre
 
 col_top1, col_top2 = st.columns([2, 1])
 # === T7_NO_RELOAD_FORM_START ===
-with st.form("t7_product_mashup_form", clear_on_submit=False, border=False):
+with st.form("t7_product_mashup_form", clear_on_submit=False, border=False, enter_to_submit=False):
     with col_top1:
         product_name = st.text_input(
             "Tên sản phẩm cần làm video",
@@ -7585,6 +7585,8 @@ with st.form("t7_product_mashup_form", clear_on_submit=False, border=False):
     _p8_bgm_opts = [_p8_rand_lbl] + list(_p8_bgm_map.keys())
     _p8_saved_bgm = str(cfg.get("bgm_local_name") or "")
     _p8_lock_bgm = bool(cfg.get("bgm_lock_single", False))
+    if st.session_state.get("_p8_pending_bgm_pick") in _p8_bgm_opts:
+        st.session_state["p8_quick_bgm_pick"] = st.session_state.pop("_p8_pending_bgm_pick")
     if "p8_quick_bgm_pick" not in st.session_state or st.session_state["p8_quick_bgm_pick"] not in _p8_bgm_opts:
         st.session_state["p8_quick_bgm_pick"] = _p8_saved_bgm if (_p8_lock_bgm and _p8_saved_bgm in _p8_bgm_opts) else _p8_bgm_opts[0]
 
@@ -7599,7 +7601,10 @@ with st.form("t7_product_mashup_form", clear_on_submit=False, border=False):
         st.markdown("<div style='height:28px'></div>", unsafe_allow_html=True)
         if st.form_submit_button("🎲 Đổi bài ngẫu nhiên", key="p8_quick_bgm_reroll", use_container_width=True) and _p8_bgm_map:
             _choices = [k for k in _p8_bgm_map.keys() if k != _q_picked] or list(_p8_bgm_map.keys())
-            st.session_state["p8_quick_bgm_pick"] = random.choice(_choices)
+            _new_pick_bgm = random.choice(_choices)
+            st.session_state["_p8_pending_bgm_pick"] = _new_pick_bgm
+            st.session_state["p8_rand_bgm_name"] = _new_pick_bgm
+            st.rerun()
             st.rerun()
 
     if _q_picked != _p8_rand_lbl and _q_picked in _p8_bgm_map:
@@ -7861,7 +7866,10 @@ with st.form("t7_product_mashup_form", clear_on_submit=False, border=False):
                 st.write("")
                 if st.form_submit_button("🎲 Đổi bài ngẫu nhiên khác", use_container_width=True, disabled=bool(cfg.get("bgm_local_name")), key="p8_bgm_shuffle_btn_1"):
                     pool_other = [b.name for b in bgms if b.name != chosen_bgm_path.name] or [chosen_bgm_path.name]
-                    st.session_state["p8_rand_bgm_name"] = random.choice(pool_other)
+                    _new_rand_bgm = random.choice(pool_other)
+                    st.session_state["p8_rand_bgm_name"] = _new_rand_bgm
+                    st.session_state["_p8_pending_bgm_pick"] = _new_rand_bgm
+                    st.rerun()
                     st.rerun()
     else:
         st.warning("⚠️ Chưa tìm thấy file nhạc `.mp3/.wav` nào trong `assets/bgm_drops/`, `studio_all_in_one/bgm/` hoặc `bgm/`.")
@@ -8202,7 +8210,11 @@ with st.form("t7_product_mashup_form", clear_on_submit=False, border=False):
                             eff_dur = max(float(target_duration), voice_dur + 0.45)
 
                     v_cut_plan = _t8_build_variant_cut_plan(downloaded, base_cut_plan, eff_dur, v_idx)
-                    v_bgm = bgm_pool[v_idx % len(bgm_pool)] if bgm_pool else chosen_bgm
+                    if (num_variants == 1 or bool((snap.get("cfg") or {}).get("bgm_lock_single")) or v_idx == 0) and chosen_bgm:
+                        v_bgm = chosen_bgm
+                    else:
+                        _other_bgms = [b for b in bgm_pool if not chosen_bgm or b.name != chosen_bgm.name] or bgm_pool
+                        v_bgm = _other_bgms[(v_idx - 1) % len(_other_bgms)] if _other_bgms else chosen_bgm
                     out_filename = f"{safe_prod_slug}_V{v_num}_{time.strftime('%Y%m%d_%H%M%S')}.mp4"
                     out_mp4 = out_root / out_filename
 
