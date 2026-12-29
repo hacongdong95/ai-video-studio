@@ -2400,3 +2400,337 @@ def rename_video_by_product_name(video_path: str | Path, ctx: dict | None = None
         except Exception:
             return vp
 # === SMART_PRODUCT_FILE_NAMING_V2_END ===
+
+# === MARKETING_COPY_V6_START ===
+import json as _mc6_json
+import os as _mc6_os
+import re as _mc6_re
+import unicodedata as _mc6_ud
+import requests as _mc6_req
+from datetime import datetime as _mc6_dt, timezone as _mc6_tz, timedelta as _mc6_td
+from pathlib import Path as _Mc6Path
+
+_MC6_VN_TZ = _mc6_tz(_mc6_td(hours=7))
+_MC6_VN_DIAC_RE = _mc6_re.compile(
+    r"[ăâđêôơưàáảãạằắẳẵặầấẩẫậèéẻẽẹềếểễệìíỉĩịòóỏõọồốổỗộờớởỡợùúủũụừứửữựỳýỷỹỵ]",
+    _mc6_re.I,
+)
+
+
+def _mc6_ascii(s: str) -> str:
+    t = _mc6_ud.normalize("NFC", str(s or "")).replace("đ", "d").replace("Đ", "D")
+    t = _mc6_ud.normalize("NFD", t)
+    t = "".join(ch for ch in t if _mc6_ud.category(ch) != "Mn")
+    return _mc6_re.sub(r"\s+", " ", t).strip().lower()
+
+
+def _mc6_is_slug_junk(s: str) -> bool:
+    t = str(s or "").strip()
+    if not t:
+        return True
+    if _mc6_re.match(r"^(?:video_|fbreel_|remix_|clip_|out_|mashup_)", t, _mc6_re.I):
+        return True
+    if "_" in t and not _MC6_VN_DIAC_RE.search(t):
+        return True
+    if len(t.split()) >= 4 and not _MC6_VN_DIAC_RE.search(t):
+        return True
+    return False
+
+
+def _mc6_get_gemini_key() -> str:
+    try:
+        from studio_all_in_one.admin_config import get_secret as _ac_sec
+        k = str(_ac_sec("GEMINI_API_KEY") or "").strip()
+        if k:
+            return k
+    except Exception:
+        pass
+    return str(_mc6_os.environ.get("GEMINI_API_KEY") or _mc6_os.environ.get("GOOGLE_API_KEY") or "").strip()
+
+
+def _mc6_read_srt_lines(srt_path: _Mc6Path) -> list[str]:
+    if not srt_path.exists():
+        return []
+    out = []
+    try:
+        for ln in srt_path.read_text(encoding="utf-8", errors="ignore").splitlines():
+            s = ln.strip()
+            if not s or s.isdigit() or "-->" in s:
+                continue
+            s = _mc6_re.sub(r"<[^>]+>", "", s).strip()
+            if s and (not out or out[-1] != s):
+                out.append(s)
+    except Exception:
+        pass
+    return out
+
+
+def _mc6_collect_video_context(vp: _Mc6Path) -> dict:
+    """Gom toan bo ngu canh THAT cua video: ten SP tieng Viet co dau, tieu de, caption, loi thoai sub_lines."""
+    ctx = {
+        "product_name": "",
+        "shopee_title": "",
+        "shopee_caption": "",
+        "sub_lines": [],
+        "sub_text": "",
+    }
+    # 1. Doc sidecar .meta.json / .json cung ten hoac trong thu muc
+    sidecars = [
+        vp.with_suffix(".meta.json"),
+        vp.parent / f"{vp.stem}.meta.json",
+        vp.with_suffix(".json"),
+        vp.parent / "_last_tab7_meta.json",
+    ]
+    for cand in sidecars:
+        if cand.exists() and cand.is_file():
+            try:
+                jd = _mc6_json.loads(cand.read_text(encoding="utf-8", errors="ignore"))
+                if isinstance(jd, dict):
+                    for k in ("product_name", "shopee_title", "shopee_caption", "sub_text"):
+                        if jd.get(k) and not ctx[k]:
+                            ctx[k] = str(jd[k]).strip()
+                    if isinstance(jd.get("sub_lines"), list) and not ctx["sub_lines"]:
+                        ctx["sub_lines"] = [str(x).strip() for x in jd["sub_lines"] if str(x).strip()]
+            except Exception:
+                pass
+
+    # 2. Doc file .srt cung ten neu chua co sub_lines
+    if not ctx["sub_lines"]:
+        srt_lines = _mc6_read_srt_lines(vp.with_suffix(".srt"))
+        if srt_lines:
+            ctx["sub_lines"] = srt_lines
+
+    # 3. Lay them tu Streamlit session_state neu dang chay trong app
+    try:
+        import streamlit as _st6
+        ss = getattr(_st6, "session_state", {}) or {}
+        if not ctx["product_name"]:
+            for k in ("p8_product_name", "tab8_product_name", "product_name", "prod_name"):
+                v = str(ss.get(k) or "").strip()
+                if v and not _mc6_is_slug_junk(v):
+                    ctx["product_name"] = v
+                    break
+        for list_k in ("tab8_results", "p8_results", "mashup_results"):
+            rows = ss.get(list_k)
+            if isinstance(rows, list):
+                for row in rows:
+                    if isinstance(row, dict) and vp.name in str(row.get("video_path") or row.get("path") or ""):
+                        ctx["product_name"] = ctx["product_name"] or str(row.get("product_name") or "").strip()
+                        ctx["shopee_title"] = ctx["shopee_title"] or str(row.get("shopee_title") or "").strip()
+                        ctx["shopee_caption"] = ctx["shopee_caption"] or str(row.get("shopee_caption") or "").strip()
+                        if not ctx["sub_lines"] and isinstance(row.get("sub_lines"), list):
+                            ctx["sub_lines"] = [str(x).strip() for x in row["sub_lines"] if str(x).strip()]
+                        if not ctx["sub_text"]:
+                            ctx["sub_text"] = str(row.get("sub_text") or "").strip()
+    except Exception:
+        pass
+
+    if not ctx["sub_text"] and ctx["sub_lines"]:
+        ctx["sub_text"] = " ".join(ctx["sub_lines"]).strip()
+    elif ctx["sub_text"] and not ctx["sub_lines"]:
+        ctx["sub_lines"] = [s.strip() for s in _mc6_re.split(r"(?<=[.!?])\s+|\n+", ctx["sub_text"]) if len(s.strip()) >= 8]
+
+    return ctx
+
+
+def _mc6_pick_best_video_sentence(sub_lines: list[str], sub_text: str) -> str:
+    """Lay truc tiep 1-2 cau dat gia nhat ngay trong loi thoai video lam caption."""
+    sents = [s.strip() for s in (sub_lines or []) if len(s.strip()) >= 12]
+    if not sents and sub_text:
+        sents = [s.strip() for s in _mc6_re.split(r"(?<=[.!?])\s+|\n+", sub_text) if len(s.strip()) >= 12]
+    if not sents:
+        return ""
+    cta_re = _mc6_re.compile(r"\b(?:giỏ\s*hàng|góc\s*trái|đặt\s*hàng|bấm\s*ngay|nhấn\s*ngay|link\s*bên\s*dưới)\b", _mc6_re.I)
+    non_cta = [s for s in sents if not cta_re.search(s)]
+    pool = non_cta if non_cta else sents
+    picked = pool[:2] if len(pool) >= 2 and len(" ".join(pool[:2])) <= 170 else [pool[0]]
+    cap = " ".join(picked).strip().rstrip(".") + "."
+    if not cta_re.search(cap):
+        cap += " Mình để sẵn ở giỏ hàng góc trái màn hình nhé!"
+    return cap
+
+
+def _mc6_build_hashtags(product_name: str, extra_tags: list[str] | None = None) -> str:
+    tags: list[str] = []
+
+    def _add(t: str):
+        tk = _mc6_re.sub(r"[^a-z0-9]", "", _mc6_ascii(t))
+        if 3 <= len(tk) <= 28:
+            ht = f"#{tk}"
+            if ht not in tags:
+                tags.append(ht)
+
+    for et in (extra_tags or []):
+        _add(et)
+
+    pn_ascii = _mc6_ascii(product_name)
+    pn_words = [
+        w for w in _mc6_re.findall(r"[a-z0-9]+", pn_ascii)
+        if w not in {"cho", "cua", "va", "voi", "co", "khong", "ket", "noi", "loai", "chinh", "hang"}
+    ]
+    if len(pn_words) >= 2:
+        _add("".join(pn_words[:3]))
+        _add("".join(pn_words[-2:]))
+    elif pn_words:
+        _add(pn_words[0])
+
+    for base in ("reviewchanthat", "giadinhsudo", "shopeevideo", "xuhuong", "hangtotgiatot"):
+        _add(base)
+    return " ".join(tags[:7])
+
+
+def _mc6_generate_marketing_pack(vp: _Mc6Path, ctx: dict) -> dict:
+    """Tao bo copy 100% tieng Viet co dau, copy la dang ngay, lay y dat gia tu chinh loi thoai video."""
+    prod = str(ctx.get("product_name") or "").strip()
+    if _mc6_is_slug_junk(prod):
+        prod = ""
+    raw_stem = _mc6_re.sub(r"^(?:Video_|fbreel_|remix_|mashup_)", "", vp.stem, flags=_mc6_re.I)
+    raw_stem = _mc6_re.sub(r"_(?:V\d+|\d{4,8})+$", "", raw_stem).replace("_", " ").strip()
+
+    sub_text = str(ctx.get("sub_text") or "").strip()
+    sub_lines = list(ctx.get("sub_lines") or [])
+    cur_title = str(ctx.get("shopee_title") or "").strip()
+    cur_cap = str(ctx.get("shopee_caption") or "").strip()
+
+    api_key = _mc6_get_gemini_key()
+    ai_pack = None
+    if api_key and (prod or sub_text or raw_stem):
+        prompt = (
+            "Bạn là chuyên gia Content Marketing Shopee Video / TikTok / Facebook Reels (phong cách Gia Đình Su Đô: chân thật, súc tích, copy là đăng ngay).\n"
+            f"- Tên sản phẩm gốc: {prod or '(chưa có dấu — suy ra tiếng Việt có dấu chuẩn từ: ' + raw_stem + ')'}\n"
+            f"- Tiêu đề gợi ý hiện có: {cur_title or '(chưa có)'}\n"
+            f"- Lời thoại / phụ đề TRONG VIDEO:\n{sub_text[:1200] or '(chưa có)'}\n\n"
+            "YÊU CẦU BẮT BUỘC:\n"
+            "1. `product_name_vi`: Tên sản phẩm 100% TIẾNG VIỆT CÓ DẤU ĐẦY ĐỦ, hoàn chỉnh (KHÔNG không dấu, KHÔNG cắt cụt chữ, KHÔNG dính mã file).\n"
+            "2. `hook_title`: 1 tiêu đề đăng bài 100% TIẾNG VIỆT CÓ DẤU (8-16 từ), hấp dẫn, đúng sản phẩm & điểm ăn tiền nhất (CẤM kiểu 'Review thực tế ... - Đáng mua nhất hôm nay').\n"
+            "3. `caption`: 1-2 câu ngắn (20-45 từ) lấy/chắt lọc trực tiếp câu hay nhất từ lời thoại trong video, giọng người dùng chia sẻ thật, cuối dẫn tự nhiên về giỏ hàng góc trái. Cấm văn mẫu sáo rỗng.\n"
+            "4. `pinned_comment`: 1 bình luận ghim ngắn gọn, nhắc đúng tên sản phẩm có dấu + mời xem ưu đãi ở giỏ hàng góc trái.\n"
+            "5. `hashtags`: 3-4 từ khóa hashtag không dấu đúng ngách sản phẩm.\n"
+            "Chỉ trả về DUY NHẤT 1 JSON hợp lệ:\n"
+            '{"product_name_vi":"...","hook_title":"...","caption":"...","pinned_comment":"...","hashtags":["..."]}'
+        )
+        payload = {
+            "contents": [{"parts": [{"text": prompt}]}],
+            "generationConfig": {"temperature": 0.4, "maxOutputTokens": 450, "responseMimeType": "application/json"},
+        }
+        for model in ("gemini-2.5-flash-lite", "gemini-2.5-flash"):
+            try:
+                r = _mc6_req.post(
+                    f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={api_key}",
+                    json=payload,
+                    timeout=10,
+                )
+                if r.status_code != 200:
+                    continue
+                jd = r.json() or {}
+                parts = (((jd.get("candidates") or [{}])[0].get("content") or {}).get("parts")) or []
+                txt = "".join(str(pt.get("text") or "") for pt in parts).strip()
+                m_j = _mc6_re.search(r"\{[\s\S]*\}", txt)
+                if m_j:
+                    ai_pack = _mc6_json.loads(m_j.group(0))
+                    break
+            except Exception:
+                continue
+
+    if isinstance(ai_pack, dict) and str(ai_pack.get("hook_title") or "").strip():
+        prod_vi = str(ai_pack.get("product_name_vi") or prod or raw_stem).strip()
+        hook_vi = str(ai_pack.get("hook_title") or "").strip()
+        cap_vi = str(ai_pack.get("caption") or "").strip()
+        cmt_vi = str(ai_pack.get("pinned_comment") or "").strip()
+        ht_list = ai_pack.get("hashtags") if isinstance(ai_pack.get("hashtags"), list) else []
+    else:
+        prod_vi = prod or raw_stem or "Sản phẩm tiện ích"
+        hook_vi = cur_title if (cur_title and _MC6_VN_DIAC_RE.search(cur_title)) else f"{prod_vi}: Dùng thực tế có đáng mua không?"
+        cap_vi = _mc6_pick_best_video_sentence(sub_lines, sub_text)
+        if not cap_vi:
+            cap_vi = cur_cap if (cur_cap and _MC6_VN_DIAC_RE.search(cur_cap)) else f"Trải nghiệm thực tế {prod_vi} — gọn nhẹ, tiện dụng, đặt ngay tại giỏ hàng góc trái màn hình nhé!"
+        cmt_vi = f"Mình có gắn sẵn {prod_vi} chính hãng ở giỏ hàng góc trái màn hình, mọi người bấm vào xem ưu đãi hôm nay nhé!"
+        ht_list = []
+
+    return {
+        "product_name": prod_vi,
+        "hook_title": hook_vi,
+        "caption": cap_vi,
+        "pinned_comment": cmt_vi,
+        "hashtags": _mc6_build_hashtags(prod_vi, ht_list),
+    }
+
+
+def _mc6_format_bundle_txt(pack: dict) -> str:
+    now_s = _mc6_dt.now(_MC6_VN_TZ).strftime("%d/%m/%Y %H:%M:%S")
+    return (
+        f"TÊN SẢN PHẨM: {pack['product_name']}\n"
+        f"NGÀY GIỜ TẠO: {now_s}\n"
+        f"{'=' * 50}\n"
+        f"1. TIÊU ĐỀ / HOOK:\n"
+        f"{pack['hook_title']}\n\n"
+        f"2. CAPTION BÀI ĐĂNG:\n"
+        f"{pack['caption']}\n\n"
+        f"3. BÌNH LUẬN GHIM (CMT):\n"
+        f"{pack['pinned_comment']}\n\n"
+        f"4. HASHTAG:\n"
+        f"{pack['hashtags']}\n"
+    )
+
+
+if "save_auto_ai_product_bundle_to_gdrive" in globals() and not getattr(save_auto_ai_product_bundle_to_gdrive, "_mc6_wrapped", False):
+    _mc6_orig_save_bundle = save_auto_ai_product_bundle_to_gdrive
+
+    def save_auto_ai_product_bundle_to_gdrive(video_path: str, source_tab: str = "tab2", **kwargs) -> dict:
+        vp = _Mc6Path(str(video_path or "").strip())
+        if not vp.exists() or not vp.is_file():
+            return _mc6_orig_save_bundle(video_path, source_tab=source_tab)
+
+        ctx = _mc6_collect_video_context(vp)
+        for k_in in ("product_name", "shopee_title", "shopee_caption", "sub_text"):
+            if kwargs.get(k_in) and not ctx.get(k_in):
+                ctx[k_in] = str(kwargs[k_in]).strip()
+        if isinstance(kwargs.get("sub_lines"), list) and not ctx.get("sub_lines"):
+            ctx["sub_lines"] = [str(x).strip() for x in kwargs["sub_lines"] if str(x).strip()]
+
+        pack = _mc6_generate_marketing_pack(vp, ctx)
+        local_txt = vp.with_suffix(".txt")
+        try:
+            local_txt.write_text(_mc6_format_bundle_txt(pack), encoding="utf-8")
+        except Exception:
+            pass
+
+        res = _mc6_orig_save_bundle(str(vp), source_tab=source_tab)
+        if not isinstance(res, dict):
+            res = {"ok": bool(res)}
+
+        # Cap nhat lai file .txt & ten thu muc tieng Viet co dau tren Google Drive
+        try:
+            service, _ = _build_service()
+            folder_url = str(res.get("folder_url") or "")
+            m_fid = _mc6_re.search(r"/folders/([A-Za-z0-9_-]+)", folder_url)
+            folder_id = str(res.get("folder_id") or (m_fid.group(1) if m_fid else "")).strip()
+            if service and folder_id:
+                from googleapiclient.http import MediaFileUpload as _Mc6Media
+                q = f"'{folder_id}' in parents and mimeType = 'text/plain' and trashed = false"
+                ex_txts = service.files().list(q=q, fields="files(id, name)").execute().get("files", [])
+                media = _Mc6Media(str(local_txt), mimetype="text/plain; charset=utf-8", resumable=True)
+                if ex_txts:
+                    service.files().update(fileId=ex_txts[0]["id"], media_body=media).execute()
+                else:
+                    service.files().create(
+                        body={"name": local_txt.name, "parents": [folder_id]},
+                        media_body=media,
+                        fields="id",
+                    ).execute()
+                cur_fn = str(res.get("product_folder") or res.get("folder_name") or "")
+                if _mc6_is_slug_junk(cur_fn) or cur_fn.lower().startswith("video_"):
+                    clean_fn = _mc6_re.sub(r'[\\/:*?"<>|]+', " ", pack["product_name"]).strip()[:60]
+                    ts_vn = _mc6_dt.now(_MC6_VN_TZ).strftime("%d-%m-%Y %Hh%M")
+                    new_fn = f"{clean_fn} ({ts_vn})"
+                    service.files().update(fileId=folder_id, body={"name": new_fn}).execute()
+                    res["product_folder"] = new_fn
+        except Exception:
+            pass
+
+        res["marketing_pack"] = pack
+        res["local_txt"] = str(local_txt)
+        return res
+
+    save_auto_ai_product_bundle_to_gdrive._mc6_wrapped = True
+# === MARKETING_COPY_V6_END ===
