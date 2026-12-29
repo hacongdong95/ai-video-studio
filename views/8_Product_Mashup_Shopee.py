@@ -3626,7 +3626,7 @@ def _t8_build_variant_script(product_name: str, raw_captions: list[str], api_key
     if 'goc trai' not in _t8_norm_ascii(sd['shopee_caption']):
         sd['shopee_caption'] = sd['shopee_caption'].rstrip(' .') + '. B\u1ea5m \u0111\u1eb7t h\u00e0ng ngay \u1edf gi\u1ecf h\u00e0ng g\u00f3c tr\u00e1i m\u00e0n h\u00ecnh nh\u00e9!'
     try:
-        _m_dir = Path(globals().get('ROOT_DIR', '.')) / 'outputs' / 'product_mashup'
+        _m_dir = Path(__file__).resolve().parent.parent / 'outputs' / 'product_mashup'
         _m_dir.mkdir(parents=True, exist_ok=True)
         (_m_dir / '_last_tab7_meta.json').write_text(
             json.dumps({'product_name': str(prod or product_name), 'shopee_title': sd.get('shopee_title', ''), 'shopee_caption': sd.get('shopee_caption', ''), 'sub_lines': sd.get('sub_lines', []), 'sub_text': sd.get('sub_text', '')}, ensure_ascii=False, indent=2),
