@@ -6770,24 +6770,48 @@ def _sv3_http_call(method: str, url: str, params=None, data=None, headers=None, 
         return 0, str(_e)
 
 
+def _sv3_fetch_tiktok_meta_ytdlp_full(url: str) -> tuple[str, str, int, int]:
+    """Du phong lay caption that + width/height TikTok qua yt-dlp --dump-json khi oEmbed bi chan."""
+    try:
+        env_u = dict(_sv3_os.environ)
+        env_u["PYTHONIOENCODING"] = "utf-8"
+        pr = _sv3_sub.run(
+            [_sv3_sys.executable, "-m", "yt_dlp", "--dump-json", "--skip-download", "--no-warnings", "--quiet", url],
+            capture_output=True, text=True, encoding="utf-8", errors="replace", env=env_u, timeout=12,
+        )
+        if pr.returncode == 0 and (pr.stdout or "").strip():
+            first_ln = next((ln.strip() for ln in pr.stdout.splitlines() if ln.strip().startswith("{")), "")
+            if first_ln:
+                jd = _sv3_json.loads(first_ln)
+                t = str(jd.get("description") or jd.get("title") or "").strip()
+                a = str(jd.get("uploader") or jd.get("creator") or jd.get("channel") or "").strip()
+                w = int(float(jd.get("width") or 0))
+                h = int(float(jd.get("height") or 0))
+                return t, a, w, h
+    except Exception:
+        pass
+    return "", "", 0, 0
+
+
 def _sv3_fetch_tiktok_oembed_full(url: str) -> tuple[str, str, int, int]:
     try:
         r = _sv3_req.get(
             "https://www.tiktok.com/oembed",
             params={"url": url},
             headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/131.0.0.0 Safari/537.36"},
-            timeout=6,
+            timeout=5,
         )
-        if r.status_code == 200:
+        if r.status_code == 200 and (r.text or "").strip().startswith("{"):
             jd = r.json() or {}
             t = str(jd.get("title") or "").strip()
             a = str(jd.get("author_name") or "").strip()
             tw = int(float(jd.get("thumbnail_width") or 0))
             th = int(float(jd.get("thumbnail_height") or 0))
-            return t, a, tw, th
+            if t:
+                return t, a, tw, th
     except Exception:
         pass
-    return "", "", 0, 0
+    return _sv3_fetch_tiktok_meta_ytdlp_full(url)
 
 
 def _sv3_is_vertical_yt_candidate(vid_id: str, raw_url: str = "", dur: float = 0.0) -> tuple[bool, int, int, str]:
@@ -7135,69 +7159,161 @@ def _sv3_search_tiktok_strict(plan: dict, limit: int = 12) -> list[dict]:
                 stats["oembed_ok"] += 1
                 _record_verified(vid_id, u, t_real, a_real, "tiktok_oembed", w=tw, h=th)
 
-    # 5. Du phong Playwright mo thang TikTok Search neu 4 kenh tren tra ve it ket qua (van loc chat 100%)
-    if len(verified) < min(3, limit):
+    # 5. Playwright mo thang TikTok Search: bat JSON /api/search/ + doc img[alt]/caption that tren DOM (khong can oEmbed)
+    if len(verified) < min(4, limit):
         try:
             from playwright.sync_api import sync_playwright
             pw_urls = []
-            for kw_pw in (plan.get("tt_queries") or [])[:2]:
+            for kw_pw in (plan.get("tt_queries") or [])[:3]:
                 pw_urls.append(f"https://www.tiktok.com/search/video?q={_sv3_up.quote_plus(kw_pw)}")
             for sl_pw in (plan.get("discover_slugs") or [])[:1]:
                 pw_urls.append(f"https://www.tiktok.com/discover/{sl_pw}")
-            pw_new = 0
+
+            pw_api_items: list[dict] = []
+
+            def _walk_tt_api_json(obj):
+                if isinstance(obj, dict):
+                    vid_id = str(obj.get("id") or obj.get("aweme_id") or "").strip()
+                    desc = obj.get("desc")
+                    auth = obj.get("author")
+                    if vid_id.isdigit() and len(vid_id) >= 15 and isinstance(desc, str) and desc.strip():
+                        uid = ""
+                        nick = ""
+                        if isinstance(auth, dict):
+                            uid = str(auth.get("uniqueId") or auth.get("unique_id") or "").strip()
+                            nick = str(auth.get("nickname") or uid).strip()
+                        elif isinstance(auth, str):
+                            uid = auth.strip()
+                            nick = uid
+                        vobj = obj.get("video") if isinstance(obj.get("video"), dict) else {}
+                        vw = int(float(vobj.get("width") or 0))
+                        vh = int(float(vobj.get("height") or 0))
+                        vdur = int(float(vobj.get("duration") or 0))
+                        if uid:
+                            pw_api_items.append({
+                                "id": vid_id,
+                                "url": f"https://www.tiktok.com/@{uid}/video/{vid_id}",
+                                "title": desc.strip(),
+                                "author": nick,
+                                "w": vw,
+                                "h": vh,
+                                "dur": vdur,
+                            })
+                    for v in obj.values():
+                        if isinstance(v, (dict, list)):
+                            _walk_tt_api_json(v)
+                elif isinstance(obj, list):
+                    for el in obj:
+                        if isinstance(el, (dict, list)):
+                            _walk_tt_api_json(el)
+
+            pw_dom_cards: list[dict] = []
             with sync_playwright() as _pw:
                 _br = _pw.chromium.launch(headless=True, args=["--no-sandbox", "--disable-dev-shm-usage", "--disable-gpu"])
                 _ctx = _br.new_context(user_agent=hdrs["User-Agent"], locale="vi-VN")
                 _pg = _ctx.new_page()
+
+                def _on_resp(resp):
+                    try:
+                        ru = resp.url or ""
+                        if "tiktok.com/api/" in ru and any(k in ru for k in ("search", "discover", "challenge", "item_list")):
+                            if resp.status == 200:
+                                txt_r = resp.text()
+                                if txt_r and txt_r.strip().startswith("{"):
+                                    _walk_tt_api_json(_sv3_json.loads(txt_r))
+                    except Exception:
+                        pass
+
+                _pg.on("response", _on_resp)
+
                 for _tu in pw_urls[:3]:
-                    if len(verified) >= limit or pw_new >= 18:
+                    if len(verified) >= limit or len(pw_api_items) >= 24:
                         break
                     try:
-                        _pg.goto(_tu, wait_until="domcontentloaded", timeout=16000)
-                        _pg.wait_for_timeout(2800)
-                        _pg.mouse.wheel(0, 1200)
-                        _pg.wait_for_timeout(1000)
+                        _pg.goto(_tu, wait_until="domcontentloaded", timeout=18000)
+                        _pg.wait_for_timeout(3200)
+                        _pg.mouse.wheel(0, 1400)
+                        _pg.wait_for_timeout(1500)
                         html_pw = _pg.content() or ""
                         if "_extract_videos_from_tiktok_html" in globals():
                             for ev in _extract_videos_from_tiktok_html(html_pw):
                                 m_ev = _sv3_re.search(r"/video/(\d{15,22})", str(ev.get("url") or ""))
-                                if m_ev:
-                                    ev_id = m_ev.group(1)
-                                    ev_t = str(ev.get("title") or "").strip()
-                                    if ev_t:
-                                        seen_ids.add(ev_id)
-                                        _record_verified(ev_id, ev["url"], ev_t, str(ev.get("author") or ""), "tiktok_pw")
-                                        pw_new += 1
-                                    else:
-                                        _queue_web_url(ev["url"], bucket="pw_raw")
-                                        pw_new += 1
-                        hrefs_pw = _pg.eval_on_selector_all(
+                                if m_ev and str(ev.get("title") or "").strip():
+                                    pw_api_items.append({
+                                        "id": m_ev.group(1),
+                                        "url": ev["url"],
+                                        "title": str(ev.get("title") or "").strip(),
+                                        "author": str(ev.get("author") or "").strip(),
+                                        "w": 0, "h": 0, "dur": 0,
+                                    })
+                        cards_js = _pg.eval_on_selector_all(
                             "a[href*='/video/']",
-                            "els => els.map(e => ({href: e.href || '', txt: (e.innerText || e.getAttribute('aria-label') || '').trim()}))",
+                            """els => els.map(a => {
+                                const img = a.querySelector('img');
+                                const card = a.closest('[data-e2e="search_video-item"], [data-e2e="search_top-item"], [class*="DivItemContainer"], [class*="VideoFeed"]') || a.parentElement?.parentElement;
+                                const capEl = card ? card.querySelector('[data-e2e="search-card-video-caption"], [data-e2e="search-card-desc"], [class*="Caption"], [class*="Desc"]') : null;
+                                const altTxt = img ? (img.getAttribute('alt') || '') : '';
+                                const capTxt = capEl ? (capEl.innerText || '') : '';
+                                const aTxt = a.getAttribute('title') || a.getAttribute('aria-label') || a.innerText || '';
+                                const imgW = img ? (img.naturalWidth || 0) : 0;
+                                const imgH = img ? (img.naturalHeight || 0) : 0;
+                                return {href: a.href || '', alt: altTxt.trim(), cap: capTxt.trim(), txt: aTxt.trim(), w: imgW, h: imgH};
+                            })""",
                         ) or []
-                        for hp in hrefs_pw:
-                            _queue_web_url(hp.get("href") or "", bucket="pw_raw")
-                            pw_new += 1
+                        pw_dom_cards.extend(cards_js)
                     except Exception:
                         continue
                 _br.close()
-            # Xac thuc cac link moi gom tu Playwright bang oEmbed (lay caption that + kich thuoc doc)
-            pw_pending = [(vid_id, u) for vid_id, u in list(pending_web.items()) if vid_id not in verified][:16]
-            if pw_pending and len(verified) < limit:
-                with _sv3_cf.ThreadPoolExecutor(max_workers=5) as ex:
-                    fut_map = {ex.submit(_sv3_fetch_tiktok_oembed_full, u): (vid_id, u) for vid_id, u in pw_pending}
-                    for fut in _sv3_cf.as_completed(fut_map):
-                        vid_id, u = fut_map[fut]
-                        try:
-                            t_real, a_real, tw, th = fut.result()
-                        except Exception:
-                            t_real, a_real, tw, th = "", "", 0, 0
-                        if t_real:
-                            stats["oembed_ok"] += 1
-                            _record_verified(vid_id, u, t_real, a_real, "tiktok_pw_oembed", w=tw, h=th)
-                        else:
-                            stats["oembed_fail"] += 1
-            stats["pw_raw"] = pw_new
+
+            pw_seen_local = 0
+            for it_a in pw_api_items:
+                vid_id = it_a["id"]
+                seen_ids.add(vid_id)
+                pw_seen_local += 1
+                _record_verified(vid_id, it_a["url"], it_a["title"], it_a["author"], "tiktok_pw_api", w=it_a["w"], h=it_a["h"], dur=it_a["dur"])
+
+            for card in pw_dom_cards:
+                m_c = _sv3_re.search(r"https?://(?:www\.|m\.)?tiktok\.com/@([A-Za-z0-9._-]+)/video/(\d{15,22})", str(card.get("href") or ""))
+                if not m_c:
+                    continue
+                vid_id = m_c.group(2)
+                if vid_id in verified:
+                    continue
+                clean_u = f"https://www.tiktok.com/@{m_c.group(1)}/video/{vid_id}"
+                # Uu tien caption that tu DOM card (cap > alt > txt), bo qua text chi la so view/ngay thang
+                best_t = ""
+                for cand_t in (card.get("cap") or "", card.get("alt") or "", card.get("txt") or ""):
+                    ct = _sv3_re.sub(r"\s+", " ", str(cand_t)).strip()
+                    if len(ct) >= 8 and not _sv3_re.fullmatch(r"[\d.,KMBkmb\s:/-]+", ct):
+                        best_t = ct
+                        break
+                if best_t:
+                    seen_ids.add(vid_id)
+                    pw_seen_local += 1
+                    _record_verified(vid_id, clean_u, best_t, m_c.group(1), "tiktok_pw_dom", w=int(card.get("w") or 0), h=int(card.get("h") or 0))
+                else:
+                    _queue_web_url(clean_u, bucket="pw_raw")
+                    pw_seen_local += 1
+
+            # Chi goi yt-dlp/oembed cho toi da 10 link con thieu caption neu chua du video
+            if len(verified) < limit:
+                pw_pending = [(vid_id, u) for vid_id, u in list(pending_web.items()) if vid_id not in verified][:10]
+                if pw_pending:
+                    with _sv3_cf.ThreadPoolExecutor(max_workers=4) as ex:
+                        fut_map = {ex.submit(_sv3_fetch_tiktok_oembed_full, u): (vid_id, u) for vid_id, u in pw_pending}
+                        for fut in _sv3_cf.as_completed(fut_map):
+                            vid_id, u = fut_map[fut]
+                            try:
+                                t_real, a_real, tw, th = fut.result()
+                            except Exception:
+                                t_real, a_real, tw, th = "", "", 0, 0
+                            if t_real:
+                                stats["oembed_ok"] += 1
+                                _record_verified(vid_id, u, t_real, a_real, "tiktok_ytdlp_meta", w=tw, h=th)
+                            else:
+                                stats["oembed_fail"] += 1
+            stats["pw_raw"] = pw_seen_local
+            stats["pw_api"] = len(pw_api_items)
         except Exception as _epw:
             _sv3_log_diag(f"Playwright err: {str(_epw)[:80]}")
 
@@ -7205,7 +7321,7 @@ def _sv3_search_tiktok_strict(plan: dict, limit: int = 12) -> list[dict]:
         _sv3_log_diag(
             f"[TikTok diag | parser={plan.get('parser_mode')} | req={plan.get('req_brands')}+{plan.get('req_variants')}+{plan.get('req_models')}] "
             f"tikwm={stats['tikwm_raw']}, ddgs={stats['ddgs_raw']}, yahoo/bing={stats['web_raw']}, disc={stats['disc_raw']}, "
-            f"pw={stats.get('pw_raw', 0)}, oembed_ok={stats['oembed_ok']}, oembed_fail={stats['oembed_fail']} | q0='{plan['tt_queries'][0] if plan['tt_queries'] else ''}'"
+            f"pw={stats.get('pw_raw', 0)}(api={stats.get('pw_api', 0)}), meta_ok={stats['oembed_ok']}, oembed_fail={stats['oembed_fail']} | q0='{plan['tt_queries'][0] if plan['tt_queries'] else ''}'"
         )
 
     out = list(verified.values())
