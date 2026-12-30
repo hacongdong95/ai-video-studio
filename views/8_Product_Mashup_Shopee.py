@@ -6657,16 +6657,19 @@ def _sv3_model_match_strict(mv: str, hay_norm: str, hay_compact: str) -> bool:
     ml = str(mv or "").strip().lower()
     if not ml:
         return False
-    pre = r"(?:^|[^0-9])" if ml[0].isdigit() else r"(?:^|[^a-z0-9])"
-    suf = r"(?:[^0-9]|$)" if ml[-1].isdigit() else r"(?:[^a-z0-9]|$)"
-    if _sv3_re.search(pre + _sv3_re.escape(ml) + suf, hay_norm):
+    pre_norm = r"(?:^|[^0-9])" if ml[0].isdigit() else r"(?:^|[^a-z0-9])"
+    suf_norm = r"(?![0-9]|-\d)(?:[^0-9]|$)" if ml[-1].isdigit() else r"(?:[^a-z0-9]|$)"
+    if _sv3_re.search(pre_norm + _sv3_re.escape(ml) + suf_norm, hay_norm):
         return True
-    c_pre = r"(?:^|[^0-9])" if ml[0].isdigit() else ""
-    c_suf = r"(?:[^0-9]|$)" if ml[-1].isdigit() else ""
-    if len(ml) >= 4 and _sv3_re.search(c_pre + _sv3_re.escape(ml) + c_suf, hay_compact):
-        return True
+    if len(ml) >= 3 and any(c.isalpha() for c in ml) and any(c.isdigit() for c in ml):
+        c_pre = r"(?:^|[^0-9])"
+        c_suf = r"(?:[^0-9]|$)" if ml[-1].isdigit() else ""
+        if _sv3_re.search(c_pre + _sv3_re.escape(ml) + c_suf, hay_compact):
+            if ml[-1].isdigit() and _sv3_re.search(_sv3_re.escape(ml) + r"-\d", hay_norm):
+                if not _sv3_re.search(r"(?:^|[^0-9])" + _sv3_re.escape(ml) + r"(?![0-9]|-\d)", hay_norm):
+                    return False
+            return True
     return False
-
 
 def _sv3_model_variants(md: str) -> list[str]:
     out = [md]
@@ -6699,7 +6702,7 @@ def _sv3_extract_model_codes(tokens: list[str], target_tokens: list[str]) -> lis
 
 def _sv3_build_plan(query: str, use_gemini: bool = True) -> dict:
     q_clean = _sv3_re.sub(r"\s+", " ", _sv3_split_camel(query)).strip()
-    cache_k = f"v44|{int(bool(use_gemini))}|{q_clean.lower()}"
+    cache_k = f"v45|{int(bool(use_gemini))}|{q_clean.lower()}"
     with _SV3_LOCK:
         if cache_k in _SV3_PLAN_CACHE:
             return dict(_SV3_PLAN_CACHE[cache_k])
@@ -6995,26 +6998,37 @@ def _sv3_build_plan(query: str, use_gemini: bool = True) -> dict:
         brand_disp = " ".join(req_brands).strip()
         locked_tt: list[str] = []
         locked_yt: list[str] = []
+        _en_cat_hint = {
+            "mouse": "mouse", "keyboard": "keyboard", "earbuds": "earbuds",
+            "speaker": "speaker", "rice_cooker": "rice cooker", "air_fryer": "air fryer",
+            "vacuum": "vacuum", "blender": "blender", "charger": "charger",
+            "powerbank": "powerbank", "fan": "fan", "stylus": "stylus",
+        }.get(concept_name, "")
+        _short_lbl = prod_label.split()[0] if (prod_label and concept_name in ("mouse", "speaker", "fan", "tea")) else prod_label
         for om in orig_model_strs[:2]:
             om_no_sfx = _SV3_MODEL_SUFFIX_RE.sub("", om.lower())
             om_short = om[:len(om_no_sfx)] if (om_no_sfx != om.lower() and len(om_no_sfx) >= 5 and any(c.isdigit() for c in om_no_sfx)) else ""
             pair_full = f"{brand_disp} {om}".strip() if brand_disp else om
             pair_short = f"{brand_disp} {om_short}".strip() if (om_short and brand_disp) else om_short
+            _is_long_specific_model = len(_sv3_re.sub(r"[^a-z0-9]", "", om)) >= 5
             for cand in (
-                f"{prod_label} {pair_full}".strip(),
-                pair_full,
-                f"review {pair_full}".strip(),
+                f"{prod_label} {pair_full}".strip() if prod_label else "",
+                f"{_short_lbl} {pair_full}".strip() if (_short_lbl and _short_lbl != prod_label) else "",
+                f"review {_short_lbl} {pair_full}".strip() if _short_lbl else f"review {pair_full}".strip(),
                 f"{prod_label} {pair_short}".strip() if pair_short else "",
-                pair_short,
+                pair_full if (_is_long_specific_model or not prod_label) else f"{pair_full} {_en_cat_hint}".strip(),
+                pair_short if (pair_short and _is_long_specific_model) else "",
             ):
                 cand = _sv3_re.sub(r"\s+", " ", cand).strip()
                 if cand and len(cand) >= 4 and cand.lower() not in [x.lower() for x in locked_tt]:
                     locked_tt.append(cand)
             for ycand in (
-                f"{pair_full} shorts".strip(),
-                f"{prod_label} {pair_full} shorts".strip(),
-                f"review {pair_full}".strip(),
-                f"{pair_short} shorts".strip() if pair_short else "",
+                f"{prod_label} {pair_full} shorts".strip() if prod_label else f"{pair_full} shorts".strip(),
+                f"{_short_lbl} {pair_full} shorts".strip() if (_short_lbl and _short_lbl != prod_label) else "",
+                f"review {_short_lbl} {pair_full}".strip() if _short_lbl else f"review {pair_full}".strip(),
+                f"{pair_full} {_en_cat_hint} shorts".strip() if _en_cat_hint else "",
+                f"{pair_full} shorts".strip() if (_is_long_specific_model or not prod_label) else "",
+                f"{pair_short} shorts".strip() if (pair_short and _is_long_specific_model) else "",
             ):
                 ycand = _sv3_re.sub(r"\s+", " ", ycand).strip()
                 if ycand and len(ycand) >= 5 and ycand.lower() not in [x.lower() for x in locked_yt]:
