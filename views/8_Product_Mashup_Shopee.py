@@ -3640,21 +3640,142 @@ def _t8_build_variant_script(product_name: str, raw_captions: list[str], api_key
 # === TAB8_AI_VISION_WM_CLEANER_START ===
 import base64 as _b64_wm
 
+
+# === T7_SHOPEE_CLEAN_CLIP_GATE_START ===
+def _t8_audit_one_clip_shopee_clean(vp: Path, api_key: str, work_dir: Path) -> dict:
+    res = {"path": vp, "drop": False, "reason": "clean", "trim": None}
+    if not api_key or not vp.exists():
+        return res
+    import base64 as _b64_sc
+    import shutil as _sh_sc
+    ffmpeg_exe = _get_ffmpeg_exe()
+    dur = max(2.0, float(_get_duration(vp) or 8.0))
+    pcts = [0.08, 0.28, 0.50, 0.72, 0.90]
+    parts = [{
+        "text": (
+            "Bạn là kiểm duyệt viên video Shopee Video cực kỳ nghiêm ngặt. "
+            "Xem 5 khung hình theo thứ tự thời gian (8%, 28%, 50%, 72%, 90% thời lượng) của 1 video sản phẩm và kiểm tra các yếu tố CẤM trên Shopee:\n"
+            "- Logo/watermark/màn hình kết thúc TikTok, Douyin, CapCut, @ID kênh\n"
+            "- Số điện thoại (SĐT), Zalo, Facebook, link website, địa chỉ cửa hàng, mã QR\n"
+            "- Tên shop / tên thương hiệu cá nhân / biển hiệu cửa hàng / banner quảng cáo shop lớn che khung hình\n"
+            "Phân loại:\n"
+            "- `heavy`: clip dính SĐT/Zalo/QR/biển tên shop lớn hoặc logo TikTok/tên kênh cá nhân đậm đặc ở >= 3/5 khung hình.\n"
+            "- `partial`: chỉ dính ở khung đầu (0) hoặc khung cuối (4, ví dụ outro TikTok/@ID) còn các khung giữa sạch.\n"
+            "- `clean`: sạch hoặc chỉ có chữ nhỏ có thể làm mờ.\n"
+            "Trả về DUY NHẤT JSON:\n"
+            '{"level":"clean|partial|heavy","dirty_frames":[0,4],"has_contact_or_shop":false,"reason":"ngắn gọn tiếng Việt"}'
+        )
+    }]
+    tmp_d = Path(tempfile.mkdtemp(prefix="t8_sclean_"))
+    try:
+        vf_n = "scale=360:640:force_original_aspect_ratio=decrease"
+        for i, pc in enumerate(pcts):
+            ts = round(dur * pc, 2)
+            img_p = tmp_d / f"s{i}.jpg"
+            subprocess.run(
+                [ffmpeg_exe, "-y", "-ss", str(ts), "-i", str(vp), "-frames:v", "1", "-vf", vf_n, "-q:v", "5", str(img_p)],
+                capture_output=True, timeout=15,
+            )
+            if img_p.exists() and img_p.stat().st_size > 800:
+                parts.append({"inlineData": {"mimeType": "image/jpeg", "data": _b64_sc.b64encode(img_p.read_bytes()).decode("ascii")}})
+        if len(parts) <= 1:
+            return res
+        raw = _call_gemini_parts(parts, api_key=api_key, timeout=28)
+        if not raw:
+            return res
+        m = re.search(r"\{[\s\S]*\}", raw)
+        if not m:
+            return res
+        jd = json.loads(m.group(0))
+        lvl = str(jd.get("level") or "clean").strip().lower()
+        dframes = [int(x) for x in (jd.get("dirty_frames") or []) if str(x).isdigit()]
+        has_cs = bool(jd.get("has_contact_or_shop", False))
+        rsn = str(jd.get("reason") or lvl).strip()[:90]
+        res["reason"] = rsn
+
+        if lvl == "heavy" or (has_cs and len(dframes) >= 3):
+            res["drop"] = True
+            return res
+
+        t_start = 0.0
+        t_end = dur
+        if 0 in dframes and 1 not in dframes:
+            t_start = min(dur * 0.20, 2.8)
+        if 4 in dframes and 3 not in dframes:
+            t_end = max(t_start + 3.0, dur - min(dur * 0.18, 3.0))
+        if (t_start > 0.2 or t_end < dur - 0.3) and (t_end - t_start) >= 3.0:
+            trimmed = work_dir / f"clean_{vp.name}"
+            pr = subprocess.run(
+                [ffmpeg_exe, "-y", "-ss", f"{t_start:.2f}", "-i", str(vp), "-t", f"{t_end - t_start:.2f}", "-c", "copy", str(trimmed)],
+                capture_output=True, timeout=25,
+            )
+            if pr.returncode == 0 and trimmed.exists() and trimmed.stat().st_size > 20000:
+                res["path"] = trimmed
+                res["trim"] = f"{t_start:.1f}s-{t_end:.1f}s"
+    except Exception:
+        pass
+    finally:
+        try:
+            _sh_sc.rmtree(tmp_d, ignore_errors=True)
+        except Exception:
+            pass
+    return res
+
+
+def _t8_filter_clean_clips_for_shopee(downloaded: list[Path], api_key: str, work_dir: Path, log_fn=None) -> list[Path]:
+    if not api_key or len(downloaded) <= 1:
+        return downloaded
+    import concurrent.futures as _cf_sc
+    audits = []
+    with _cf_sc.ThreadPoolExecutor(max_workers=4) as ex:
+        futs = [ex.submit(_t8_audit_one_clip_shopee_clean, vp, api_key, work_dir) for vp in downloaded]
+        for fut, vp in zip(futs, downloaded):
+            try:
+                audits.append(fut.result())
+            except Exception:
+                audits.append({"path": vp, "drop": False, "reason": "skip", "trim": None})
+
+    clean_list: list[Path] = []
+    dropped_list: list[dict] = []
+    for au in audits:
+        if au.get("drop"):
+            dropped_list.append(au)
+        else:
+            if au.get("trim") and callable(log_fn):
+                log_fn(f"✂️ Gọt bỏ đoạn đầu/cuối dính logo/chữ trên {au['path'].name} (giữ {au['trim']} — {au['reason']})")
+            clean_list.append(au["path"])
+
+    if len(clean_list) < min(4, len(downloaded)):
+        for au in dropped_list:
+            if len(clean_list) >= min(4, len(downloaded)):
+                break
+            clean_list.append(au["path"])
+    else:
+        for au in dropped_list:
+            if callable(log_fn):
+                log_fn(f"🚫 Loại clip bẩn (dính TikTok/Shop/SĐT): {au['path'].name} — {au['reason']}")
+
+    return clean_list
+# === T7_SHOPEE_CLEAN_CLIP_GATE_END ===
+
+
 def _t8_detect_overlay_boxes_ai(vp: Path, api_key: str, out_w: int = 1080, out_h: int = 1920) -> list[tuple[int, int, int, int]]:
     if not api_key or not vp.exists():
         return []
     ffmpeg_exe = _get_ffmpeg_exe()
     dur = max(2.0, float(_get_duration(vp) or 8.0))
-    sample_ts = [round(dur * p, 2) for p in (0.12, 0.36, 0.62, 0.88)]
+    sample_ts = [round(dur * p, 2) for p in (0.08, 0.28, 0.50, 0.72, 0.90)]
     parts = [{
         'text': (
-            'You are a strict video-cleanup detector for e-commerce videos. '
-            'Inspect these 9:16 video frames and detect ALL digital overlays added on top of the video: '
-            '1) Hashtags (#...), 2) Channel names / @handles / TikTok / Douyin / CapCut watermarks or IDs,  ShopeeVideo / Shopee Video / Shopee bag logos / CapCut / semi-transparent or floating watermarks, '
-            '3) Text banners, white text boxes, burned-in captions or subtitles. '
-            'DO NOT include text physically printed on the real product bottle, box, or packaging. '
+            'You are a STRICT Shopee e-commerce compliance detector. '
+            'Inspect ALL 9:16 frames and detect EVERY forbidden digital overlay or personal/platform mark: '
+            '1) Platform logos/watermarks/IDs: TikTok, Douyin, CapCut, ShopeeVideo, Facebook Reels, YouTube, bouncing @handles/IDs; '
+            '2) Personal/shop branding: shop names, seller names, store banners, channel names, personal avatars/logos, QR codes; '
+            '3) Contact info: phone numbers (SDT, hotline, 09x/03x/08x/07x/05x), Zalo, Facebook, Instagram, website/bio links, addresses; '
+            '4) Text overlays: burned-in subtitles, captions, hashtags (#...), price tags, CTA arrows/stickers, white/colored text boxes. '
+            'DO NOT box text physically printed on the real product packaging itself. '
             'Return ONLY valid JSON: {"boxes": [[ymin, xmin, ymax, xmax], ...]} using 0-1000 normalized coordinates. '
-            'Make each box tightly cover the full text/banner including its background box. Return {"boxes": []} if clean.'
+            'Expand each box slightly (+15 units margin) so the entire logo/text/contact is 100% covered. Return {"boxes": []} ONLY if completely clean.'
         )
     }]
     tmp_dir = Path(tempfile.mkdtemp(prefix='t8_aiwm_'))
@@ -8229,7 +8350,7 @@ with st.form("t7_product_mashup_form", clear_on_submit=False, border=False, ente
                         "pct": int(round(float(it.get("score", 0) or 0) * 100)),
                         "author": str(it.get("author") or ""),
                     }
-                    for it in items[:max(num_videos, 8)]
+                    for it in items[:max(num_videos, 12)]
                 ]
                 _upd(pct=16, stage=f"Đã có {len(items)} nguồn video — bắt đầu tải...", log=f"Tìm/bóc được {len(items)} video nguồn.")
 
@@ -8239,7 +8360,7 @@ with st.form("t7_product_mashup_form", clear_on_submit=False, border=False, ente
                 used_items: list[dict] = []
                 raw_captions: list[str] = []
 
-                target_dl = len(items) if has_shopee_links else num_videos
+                target_dl = len(items) if has_shopee_links else min(len(items), max(int(num_videos or 9), 10))
                 for idx, it in enumerate(items, 1):
                     if len(downloaded) >= target_dl:
                         break
@@ -8339,6 +8460,11 @@ with st.form("t7_product_mashup_form", clear_on_submit=False, border=False, ente
                     _upd(status="error", pct=100, stage="Tất cả clip đều là ảnh tĩnh.", extra={"error_msg": "Các nguồn tải về đều bị đứng hình/ảnh tĩnh."})
                     return
 
+                # _T7_RUN_SHOPEE_CLEAN_GATE_
+                if api_key and len(downloaded) >= 2:
+                    _upd(pct=42, stage=f"AI Vision đang kiểm duyệt loại cảnh dính TikTok/Shop/SĐT trên {len(downloaded)} clip...", log=f"🛡️ Quét lọc sạch Shopee (chặn TikTok/Shop/SĐT/cá nhân) trên {len(downloaded)} clip nguồn...")
+                    downloaded = _t8_filter_clean_clips_for_shopee(downloaded, api_key, work_dir, log_fn=lambda _m: _upd(log=_m))
+                    _upd(log=f"✅ Còn {len(downloaded)} clip sạch đạt chuẩn Shopee để AI cắt ghép đan xen.")
                 _upd(pct=44, stage=f"AI đang chọn cảnh đẹp nhất từ {len(downloaded)} video...", log="Phân tích khung hình bắt highlight 3 giây đầu.")
                 base_cut_plan, cut_note = _plan_ai_highlight_cuts(
                     video_paths=downloaded,
@@ -8354,13 +8480,20 @@ with st.form("t7_product_mashup_form", clear_on_submit=False, border=False, ente
 
                 ai_wm_boxes_map = {}
                 if cfg_snap.get("clean_wm_corners", True) and api_key:
-                    _upd(pct=54, stage="AI Vision đang quét chữ cũ / tên kênh / hashtag trên từng clip...", log="Chạy AI Vision quét overlay.")
+                    _upd(pct=54, stage=f"AI Vision đang quét xóa logo TikTok / tên shop / SĐT / chữ cũ trên {len(downloaded)} clip...", log=f"Chạy AI Vision quét overlay sạch Shopee trên {len(downloaded)} clip...")
+                    import concurrent.futures as _cf_ov
                     total_b = 0
-                    for _vp in downloaded:
-                        _bxs = ([] if not any("làm mờ" in str(_c.get("ai_wm_clean_mode") or "").lower() for _c in (locals().get("cfg"), locals().get("job_cfg")) if isinstance(_c, dict)) else _t8_detect_overlay_boxes_ai(_vp, api_key, 720, 1280))
-                        ai_wm_boxes_map[str(_vp)] = _bxs
-                        total_b += len(_bxs)
-                    _upd(pct=60, log=f"AI Vision phát hiện {total_b} vùng overlay trên {len(downloaded)} clip.")
+                    with _cf_ov.ThreadPoolExecutor(max_workers=4) as _ex_ov:
+                        _fmap_ov = {_ex_ov.submit(_t8_detect_overlay_boxes_ai, _vp, api_key): _vp for _vp in downloaded}
+                        for _fov in _cf_ov.as_completed(_fmap_ov):
+                            _vp_o = _fmap_ov[_fov]
+                            try:
+                                _bxs = _fov.result() or []
+                            except Exception:
+                                _bxs = []
+                            ai_wm_boxes_map[str(_vp_o)] = _bxs
+                            total_b += len(_bxs)
+                    _upd(pct=60, log=f"AI Vision phát hiện và xử lý {total_b} vùng overlay (TikTok/Shop/SĐT/chữ cũ) trên {len(downloaded)} clip.")
 
                 out_root = ROOT_DIR / "outputs" / "product_mashup"
                 out_root.mkdir(parents=True, exist_ok=True)
