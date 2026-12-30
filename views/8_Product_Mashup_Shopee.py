@@ -6408,6 +6408,17 @@ _SV3_GENERIC_WORDS = _SV3_STOPWORDS | {
     "backlight", "backlit", "rechargeable", "detachable", "magnetic", "slim",
     "portable", "foldable", "ergonomic", "ultra", "thin", "silent", "quiet",
     "multi", "device", "touchpad", "trackpad", "laptop", "tablet", "computer", "pc",
+    "type", "typec", "usb", "usbc", "pd", "gan", "qc", "adapter", "charger", "power",
+    "cable", "wire", "wired", "wireless", "fast", "quick", "super", "smart", "universal",
+    "original", "official", "genuine", "portable", "compact", "slim", "speed", "dual",
+    "single", "triple", "port", "ports", "watt", "volt", "amp", "mah", "pin", "sac",
+    "cap", "day", "dong", "cac", "dung", "thang", "nam", "ngay", "bao", "hanh", "doi",
+    "tra", "moi", "zin", "hang", "chinh", "gia", "re", "tot", "dep", "ben", "xin",
+    "vip", "hot", "new", "combo", "set", "full", "box", "kit", "pack", "size", "color",
+    "black", "white", "silver", "grey", "gray", "blue", "red", "pink", "green", "gold",
+    "gaming", "office", "silent", "quiet", "rgb", "led", "lcd", "hd", "fhd", "4k", "5g",
+    "4g", "wifi", "bt", "nfc", "uv", "hepa", "inox", "titan", "titanium", "silicon",
+    "silicone", "nano", "ion", "ceramic", "waterproof", "chong", "nuoc", "on", "rung",
     "sen", "ong", "sam", "yen", "sao", "gung", "toi", "chanh", "tao", "chia",
     "hanh", "nhan", "gao", "cafe", "tra", "thao", "moc", "duong", "thanh", "tui", "loc",
 }
@@ -6460,8 +6471,8 @@ _SV3_CONCEPT_GROUPS: list[tuple[str, tuple[str, ...], tuple[str, ...]]] = [
      ("tai nghe", "tainghe", "earbud", "headphone", "airpods", "tws")),
     ("speaker", ("loa bluetooth", "loa khong day", "loa mini", "loa"), ("loa", "speaker")),
     ("powerbank", ("sac du phong", "pin du phong", "powerbank"), ("du phong", "powerbank", "power bank")),
-    ("charger", ("cu sac", "bo sac", "sac nhanh", "day sac", "cap sac"),
-     ("cu sac", "bo sac", "sac nhanh", "day sac", "cap sac", "charger")),
+    ("charger", ("sac laptop", "sac macbook", "sac type c", "sac dien thoai", "cu sac", "bo sac", "cuc sac", "sac nhanh", "day sac", "cap sac", "adapter"),
+     ("sac laptop", "sac macbook", "sac type c", "cu sac", "bo sac", "cuc sac", "sac nhanh", "day sac", "cap sac", "charger", "adapter", "sac")),
     ("phone_case", ("op lung", "oplung", "bao da"), ("op lung", "oplung", "bao da", "case")),
     ("stylus", ("but cam ung", "stylus", "slim pen", "apple pencil"),
      ("but cam ung", "stylus", "slim pen", "apple pencil", "pencil")),
@@ -6702,7 +6713,7 @@ def _sv3_extract_model_codes(tokens: list[str], target_tokens: list[str]) -> lis
 
 def _sv3_build_plan(query: str, use_gemini: bool = True) -> dict:
     q_clean = _sv3_re.sub(r"\s+", " ", _sv3_split_camel(query)).strip()
-    cache_k = f"v45|{int(bool(use_gemini))}|{q_clean.lower()}"
+    cache_k = f"v46|{int(bool(use_gemini))}|{q_clean.lower()}"
     with _SV3_LOCK:
         if cache_k in _SV3_PLAN_CACHE:
             return dict(_SV3_PLAN_CACHE[cache_k])
@@ -6981,6 +6992,105 @@ def _sv3_build_plan(query: str, use_gemini: bool = True) -> dict:
         sl = _sv3_re.sub(r"[^a-z0-9]+", "-", s_src).strip("-")
         if sl and len(sl) >= 6 and sl not in discover_slugs:
             discover_slugs.append(sl)
+
+    # === V46_COMPAT_BRAND_PRUNER ===
+    def _v46_add_opt(tok: str):
+        if isinstance(optional_brands, set):
+            optional_brands.add(tok)
+        elif isinstance(optional_brands, list) and tok not in optional_brands:
+            optional_brands.append(tok)
+
+    def _v46_is_non_model_number(tok: str) -> bool:
+        if not str(tok).isdigit():
+            return False
+        _ms = list(_sv3_re.finditer(rf"\b{_sv3_re.escape(tok)}\b", q_norm))
+        if not _ms:
+            return False
+        _u_after = (
+            r"(?:thang|nam|ngay|gio|phut|giay|doi|trong|vien|goi|cai|chiec|mieng|tam|bo|hop|tui|chai|lo|"
+            r"cuon|thanh|bong|tang|lop|chuc|muc|cap|do|lit|l|ml|kg|g|gr|mg|cm|mm|m|inch|w|v|a|hz|mah|gb|tb|"
+            r"k|tuoi|nguoi|mon|vi|mau|cong|dau|chieu|canh|luoi|toc|che)"
+        )
+        _u_before = r"(?:bao\s+hanh|bh|doi|trong|combo|set|hop|tui|goi|tang|giam|mua|chi|duoi|tren|co|gom|den|tu|loai)"
+        for _m in _ms:
+            _bef = q_norm[:_m.start()].rstrip()
+            _aft = q_norm[_m.end():].lstrip()
+            if not (_sv3_re.match(rf"^{_u_after}\b", _aft) or _sv3_re.search(rf"\b{_u_before}$", _bef)):
+                return False
+        return True
+
+    model_tokens = [m for m in model_tokens if not _v46_is_non_model_number(m)]
+
+    _v46_orig_brands = list(req_brands)
+    req_brands = [
+        b for b in req_brands
+        if b not in _SV3_GENERIC_WORDS
+        and not _SV3_UNIT_MODEL_RE.match(b)
+        and not b.isdigit()
+        and len(b) >= 2
+    ]
+    _v46_compat_m = _sv3_re.search(
+        r"\b(?:dung\s+cho|danh\s+cho|tuong\s+thich(?:\s+voi)?|phu\s+hop(?:\s+voi)?|cho\s+cac\s+dong|cho\s+may|cho)\b",
+        q_norm,
+    )
+    if _v46_compat_m and req_brands:
+        _v46_head_words = set(_sv3_re.findall(r"[a-z0-9]+", q_norm[:_v46_compat_m.start()]))
+        _v46_head_brands = [b for b in req_brands if b in _v46_head_words]
+        _v46_tail_only = [b for b in req_brands if b not in _v46_head_words]
+        if _v46_head_brands:
+            req_brands = _v46_head_brands[:2]
+            for _tb in _v46_tail_only:
+                _v46_add_opt(_tb)
+        elif len(req_brands) >= 3:
+            for _tb in req_brands:
+                _v46_add_opt(_tb)
+            req_brands = []
+    elif len(req_brands) > 2:
+        for _tb in req_brands[2:]:
+            _v46_add_opt(_tb)
+        req_brands = req_brands[:2]
+
+    if concept_name == "charger" and "laptop" in q_norm:
+        prod_label = "sạc laptop"
+
+    if (req_brands != _v46_orig_brands or _v46_compat_m) and not model_tokens:
+        _v46_bstr = " ".join(req_brands).strip()
+        _v46_spec = "type C" if any(k in q_norm for k in ("type c", "type-c", "usb c", "usb-c")) else ""
+        _v46_watt_m = _sv3_re.findall(r"\b\d{2,3}w\b", q_norm)
+        _v46_watt = _v46_watt_m[-1].upper() if _v46_watt_m else ""
+        _v46_core = _sv3_re.sub(r"\s+", " ", f"{prod_label} {_v46_bstr} {_v46_spec} {_v46_watt}".strip())
+        _v46_short = _sv3_re.sub(r"\s+", " ", f"{prod_label} {_v46_bstr}".strip())
+        _v46_en_cat = "laptop charger" if (concept_name == "charger" and "laptop" in q_norm) else ""
+        _v46_tt = []
+        for _qc in (
+            _v46_core,
+            _v46_short,
+            f"review {_v46_short}".strip(),
+            f"{_v46_short} {_v46_spec}".strip() if _v46_spec else "",
+            f"{_v46_bstr} {_v46_spec} {_v46_watt} {_v46_en_cat}".strip() if _v46_en_cat else "",
+        ):
+            _qc = _sv3_re.sub(r"\s+", " ", _qc).strip()
+            if _qc and len(_qc) >= 4 and _qc.lower() not in [x.lower() for x in _v46_tt]:
+                _v46_tt.append(_qc)
+        _v46_yt = []
+        for _yc in (
+            f"{_v46_core} shorts".strip(),
+            f"{_v46_short} shorts".strip(),
+            f"review {_v46_short}".strip(),
+            f"{_v46_bstr} {_v46_watt} {_v46_en_cat} shorts".strip() if _v46_en_cat else "",
+        ):
+            _yc = _sv3_re.sub(r"\s+", " ", _yc).strip()
+            if _yc and len(_yc) >= 5 and _yc.lower() not in [x.lower() for x in _v46_yt]:
+                _v46_yt.append(_yc)
+        if _v46_tt:
+            tt_queries = _v46_tt[:5]
+            discover_slugs = [
+                _sv3_re.sub(r"[^a-z0-9]+", "-", _sv3_ascii(x)).strip("-")
+                for x in _v46_tt[:2]
+                if len(_sv3_re.sub(r"[^a-z0-9]+", "-", _sv3_ascii(x)).strip("-")) >= 6
+            ]
+        if _v46_yt:
+            yt_queries = _v46_yt[:4]
 
     # KHOA CUNG MODEL TRONG MOI TRUY VAN: neu san pham co ma model (vd RC-5DR1UVN), KHONG BAO GIO tim tach rieng ten hang!
     if model_tokens:
