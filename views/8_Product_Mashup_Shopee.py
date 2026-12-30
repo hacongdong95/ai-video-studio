@@ -6472,7 +6472,9 @@ _SV3_CONCEPT_GROUPS: list[tuple[str, tuple[str, ...], tuple[str, ...]]] = [
     ("speaker", ("loa bluetooth", "loa khong day", "loa mini", "loa"), ("loa", "speaker")),
     ("powerbank", ("sac du phong", "pin du phong", "powerbank"), ("du phong", "powerbank", "power bank")),
     ("charger", ("sac laptop", "sac macbook", "sac type c", "sac dien thoai", "cu sac", "bo sac", "cuc sac", "sac nhanh", "day sac", "cap sac", "adapter"),
-     ("sac laptop", "sac macbook", "sac type c", "cu sac", "bo sac", "cuc sac", "sac nhanh", "day sac", "cap sac", "charger", "adapter", "sac")),
+     ("cu sac", "cuc sac", "bo sac", "sac nhanh", "sac gan", "sac type c", "sac typec", "sac usb c", "sac usbc",
+      "day sac", "cap sac", "adapter", "charger", "sac 45w", "sac 65w", "sac 100w", "sac 140w", "sac zin",
+      "sac chinh hang", "45w", "65w", "90w", "100w", "140w", "gan", "type c", "typec", "usb c", "usbc")),
     ("phone_case", ("op lung", "oplung", "bao da"), ("op lung", "oplung", "bao da", "case")),
     ("stylus", ("but cam ung", "stylus", "slim pen", "apple pencil"),
      ("but cam ung", "stylus", "slim pen", "apple pencil", "pencil")),
@@ -6713,7 +6715,7 @@ def _sv3_extract_model_codes(tokens: list[str], target_tokens: list[str]) -> lis
 
 def _sv3_build_plan(query: str, use_gemini: bool = True) -> dict:
     q_clean = _sv3_re.sub(r"\s+", " ", _sv3_split_camel(query)).strip()
-    cache_k = f"v46|{int(bool(use_gemini))}|{q_clean.lower()}"
+    cache_k = f"v47|{int(bool(use_gemini))}|{q_clean.lower()}"
     with _SV3_LOCK:
         if cache_k in _SV3_PLAN_CACHE:
             return dict(_SV3_PLAN_CACHE[cache_k])
@@ -7051,34 +7053,49 @@ def _sv3_build_plan(query: str, use_gemini: bool = True) -> dict:
         req_brands = req_brands[:2]
 
     if concept_name == "charger" and "laptop" in q_norm:
-        prod_label = "sạc laptop"
+        prod_label = "cục sạc laptop"
 
-    if (req_brands != _v46_orig_brands or _v46_compat_m) and not model_tokens:
+    if (req_brands != _v46_orig_brands or _v46_compat_m or concept_name == "charger") and not model_tokens:
         _v46_bstr = " ".join(req_brands).strip()
         _v46_spec = "type C" if any(k in q_norm for k in ("type c", "type-c", "usb c", "usb-c")) else ""
         _v46_watt_m = _sv3_re.findall(r"\b\d{2,3}w\b", q_norm)
         _v46_watt = _v46_watt_m[-1].upper() if _v46_watt_m else ""
         _v46_core = _sv3_re.sub(r"\s+", " ", f"{prod_label} {_v46_bstr} {_v46_spec} {_v46_watt}".strip())
         _v46_short = _sv3_re.sub(r"\s+", " ", f"{prod_label} {_v46_bstr}".strip())
-        _v46_en_cat = "laptop charger" if (concept_name == "charger" and "laptop" in q_norm) else ""
+        _v46_en_cat = "laptop charger" if (concept_name == "charger" and "laptop" in q_norm) else ("charger" if concept_name == "charger" else "")
         _v46_tt = []
-        for _qc in (
-            _v46_core,
-            _v46_short,
-            f"review {_v46_short}".strip(),
-            f"{_v46_short} {_v46_spec}".strip() if _v46_spec else "",
-            f"{_v46_bstr} {_v46_spec} {_v46_watt} {_v46_en_cat}".strip() if _v46_en_cat else "",
-        ):
+        if concept_name == "charger":
+            _v46_cands_tt = (
+                f"củ sạc {_v46_bstr} {_v46_spec} {_v46_watt}".strip(),
+                f"cục sạc laptop {_v46_bstr} {_v46_spec} {_v46_watt}".strip() if "laptop" in q_norm else f"cục sạc {_v46_bstr} {_v46_spec} {_v46_watt}".strip(),
+                f"bộ sạc {_v46_bstr} {_v46_watt} {_v46_spec}".strip(),
+                f"sạc nhanh {_v46_bstr} {_v46_watt} {_v46_spec}".strip(),
+                f"{_v46_bstr} {_v46_watt} {_v46_spec} {_v46_en_cat}".strip(),
+            )
+            _v46_cands_yt = (
+                f"củ sạc {_v46_bstr} {_v46_watt} {_v46_spec} shorts".strip(),
+                f"cục sạc laptop {_v46_bstr} {_v46_watt} shorts".strip() if "laptop" in q_norm else f"cục sạc {_v46_bstr} {_v46_watt} shorts".strip(),
+                f"{_v46_bstr} {_v46_watt} {_v46_spec} {_v46_en_cat} shorts".strip(),
+                f"review củ sạc {_v46_bstr} {_v46_watt}".strip(),
+            )
+        else:
+            _v46_cands_tt = (
+                _v46_core,
+                _v46_short,
+                f"review {_v46_short}".strip(),
+                f"{_v46_short} {_v46_spec}".strip() if _v46_spec else "",
+            )
+            _v46_cands_yt = (
+                f"{_v46_core} shorts".strip(),
+                f"{_v46_short} shorts".strip(),
+                f"review {_v46_short}".strip(),
+            )
+        for _qc in _v46_cands_tt:
             _qc = _sv3_re.sub(r"\s+", " ", _qc).strip()
             if _qc and len(_qc) >= 4 and _qc.lower() not in [x.lower() for x in _v46_tt]:
                 _v46_tt.append(_qc)
         _v46_yt = []
-        for _yc in (
-            f"{_v46_core} shorts".strip(),
-            f"{_v46_short} shorts".strip(),
-            f"review {_v46_short}".strip(),
-            f"{_v46_bstr} {_v46_watt} {_v46_en_cat} shorts".strip() if _v46_en_cat else "",
-        ):
+        for _yc in _v46_cands_yt:
             _yc = _sv3_re.sub(r"\s+", " ", _yc).strip()
             if _yc and len(_yc) >= 5 and _yc.lower() not in [x.lower() for x in _v46_yt]:
                 _v46_yt.append(_yc)
@@ -7189,6 +7206,16 @@ def _sv3_build_plan(query: str, use_gemini: bool = True) -> dict:
     return plan
 
 
+
+_SV3_TUTORIAL_FIX_RE = _sv3_re.compile(
+    r"(?:fix\s+loi|sua\s+loi|loi\s+sac|sac\s+(?:pin\s+)?khong\s+vao|khong\s+vao\s+dien|khong\s+nhan\s+sac|"
+    r"gioi\s+han\s+sac|conservation\s+mode|lenovo\s+vantage|thuthuattinhoc|thu\s+thuat\s+tin\s+hoc|"
+    r"windowstips|windows\s+tips|cach\s+sac\s+pin|cam\s+sac\s+(?:laptop\s+)?ca\s+ngay|"
+    r"khong\s+so\s+chai\s+pin|chong\s+chai\s+pin|tinh\s+nang\s+an|giam\s+hieu\s+nang)",
+    _sv3_re.I,
+)
+
+
 def _sv3_verify_text(plan: dict, real_title: str, extra_desc: str = "") -> tuple[bool, float, str]:
     raw = _sv3_nfc(f"{real_title or ''} {extra_desc or ''}").strip()
     if not raw or len(raw) < 4:
@@ -7207,6 +7234,9 @@ def _sv3_verify_text(plan: dict, real_title: str, extra_desc: str = "") -> tuple
         return False, 0.0, "ngon_ngu_ngoai"
     if _SV3_REPAIR_BROKEN_RE.search(hay_norm):
         return False, 0.0, "noi_dung_sua_chua_hong"
+    # === V47_BLOCK_SOFTWARE_TIPS_AND_FIXES ===
+    if _SV3_TUTORIAL_FIX_RE.search(hay_norm):
+        return False, 0.0, "meo_phan_mem_hoac_fix_loi"
     # Da dung _SV3_REPAIR_BROKEN_RE chuan xac, bo _V2_NEGATIVE_PATTERNS tranh loai oan
 
     if plan.get("concept_name") in _SV3_ACCESSORY_CONCEPTS:
