@@ -1858,7 +1858,7 @@ def _call_gemini_parts(
             try:
                 r = requests.post(
                     f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={api_key}",
-                    json=_t8_apply_product_first_payload(payload),
+                    json=payload,
                     timeout=timeout,
                 )
                 if r.status_code == 200:
@@ -1927,7 +1927,7 @@ def _build_product_sales_dossier(
                 f"Hãy chắt lọc ra 5-8 ý/câu nói ĐẮT GIÁ NHẤT về cảm nhận thật, công dụng cụ thể, điểm khiến người dùng bất ngờ hoặc hài lòng "
                 f"(bỏ toàn bộ câu chào sáo rỗng, bỏ tên kênh/nền tảng khác). Trả về dạng gạch đầu dòng ngắn gọn bằng tiếng Việt."
             )
-            speech_notes = _call_gemini_parts(_t8_apply_product_first_parts([{"text": p_speech}] + audio_parts), api_key=api_key, timeout=40, temperature=0.4)
+            speech_notes = _call_gemini_parts([{"text": p_speech}] + audio_parts, api_key=api_key, timeout=40, temperature=0.4)
             if speech_notes:
                 sections.append("CÂU REVIEW & Ý ĐẮT GIÁ TÁCH TỪ VIDEO GỐC:\n" + speech_notes[:900])
     except Exception:
@@ -1946,7 +1946,7 @@ def _build_product_sales_dossier(
             "3. LỢI ÍCH CẢM XÚC & LÝ DO NGHE LÀ MUỐN MUA NGAY (tạo niềm tin thương hiệu).\n"
             "Viết súc tích, thực tế, không chung chung."
         )
-        usp_notes = _call_gemini_parts(_t8_apply_product_first_parts([{"text": p_usp}]), api_key=api_key, timeout=35, temperature=0.35, use_search=True)
+        usp_notes = _call_gemini_parts([{"text": p_usp}], api_key=api_key, timeout=35, temperature=0.35, use_search=True)
         if usp_notes:
             sections.append("HỒ SƠ USP & TÍNH NĂNG ĐẶC BIỆT CỦA SẢN PHẨM:\n" + usp_notes[:1200])
     except Exception:
@@ -2227,7 +2227,7 @@ def _generate_shopee_script(
     )
 
     prompt = str(prompt) + _rss_build_random_instruction(locals().get("product_name", ""), locals().get("variant_idx", 0))
-    raw_txt = _call_gemini_parts(_t8_apply_product_first_parts([{"text": prompt}]), api_key=api_key, timeout=42, temperature=0.95)
+    raw_txt = _call_gemini_parts([{"text": prompt}], api_key=api_key, timeout=42, temperature=0.95)
     if raw_txt:
         m = re.search(r"\{.*\}", raw_txt, re.S)
         if m:
@@ -3689,7 +3689,7 @@ def _t8_apply_product_first_payload(payload):
             for c in p2["contents"]:
                 if not injected and isinstance(c, dict) and isinstance(c.get("parts"), list):
                     c2 = dict(c)
-                    c2["parts"] = _t8_apply_product_first_parts(c["parts"])
+                    c2["parts"] = c["parts"]
                     new_contents.append(c2)
                     injected = True
                 else:
