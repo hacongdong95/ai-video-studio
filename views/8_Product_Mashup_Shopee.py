@@ -6447,7 +6447,7 @@ _SV3_CONCEPT_GROUPS: list[tuple[str, tuple[str, ...], tuple[str, ...]]] = [
     ("washer_cleaner", ("tay long", "ve sinh long", "ve sinh may giat", "vien tay long", "bot tay long"),
      ("tay long", "ve sinh long", "ve sinh may giat", "long giat", "long may giat", "may giat")),
     ("keyboard", ("ban phim", "banphim", "keyboard", "type cover", "typecover"),
-     ("ban phim", "banphim", "keyboard", "type cover", "typecover", "key board")),
+     ("ban phim", "banphim", "phim co", "phimco", "keyboard", "type cover", "typecover", "key board", "keycap", "keycaps", "sound test", "soundtest", "switch", "mach xuoi")),
     ("air_fryer", ("noi chien", "noichien", "air fryer", "airfryer"),
      ("noi chien", "noichien", "air fryer", "airfryer")),
     ("nut_milk", ("sua hat", "suahat", "may lam sua hat"),
@@ -6666,6 +6666,23 @@ def _sv3_extract_hyphen_models(q_norm: str) -> tuple[set[str], list[str]]:
     return prefixes, models
 
 
+def _sv3_variant_match_with_models(v: str, req_models: list[str], hay_norm: str) -> bool:
+    vl = str(v or "").strip().lower()
+    if not vl:
+        return True
+    if _sv3_re.search(rf"\b{_sv3_re.escape(vl)}\b", hay_norm):
+        return True
+    _mod_opt = r"(?:pro|max|ultra|plus|air|lite|mini|se|fe)?"
+    for md in (req_models or []):
+        ml = str(md or "").strip().lower()
+        if ml and _sv3_re.search(
+            rf"{_sv3_re.escape(ml)}[\s\-_]*{_mod_opt}[\s\-_]*{_sv3_re.escape(vl)}(?:$|[^a-z]|pro|max|ultra|plus|air|lite|mini|se|fe)",
+            hay_norm,
+        ):
+            return True
+    return False
+
+
 def _sv3_model_match_strict(mv: str, hay_norm: str, hay_compact: str) -> bool:
     ml = str(mv or "").strip().lower()
     if not ml:
@@ -6715,7 +6732,7 @@ def _sv3_extract_model_codes(tokens: list[str], target_tokens: list[str]) -> lis
 
 def _sv3_build_plan(query: str, use_gemini: bool = True) -> dict:
     q_clean = _sv3_re.sub(r"\s+", " ", _sv3_split_camel(query)).strip()
-    cache_k = f"v47|{int(bool(use_gemini))}|{q_clean.lower()}"
+    cache_k = f"v48|{int(bool(use_gemini))}|{q_clean.lower()}"
     with _SV3_LOCK:
         if cache_k in _SV3_PLAN_CACHE:
             return dict(_SV3_PLAN_CACHE[cache_k])
@@ -7135,8 +7152,13 @@ def _sv3_build_plan(query: str, use_gemini: bool = True) -> dict:
         for om in orig_model_strs[:2]:
             om_no_sfx = _SV3_MODEL_SUFFIX_RE.sub("", om.lower())
             om_short = om[:len(om_no_sfx)] if (om_no_sfx != om.lower() and len(om_no_sfx) >= 5 and any(c.isdigit() for c in om_no_sfx)) else ""
-            pair_full = f"{brand_disp} {om}".strip() if brand_disp else om
-            pair_short = f"{brand_disp} {om_short}".strip() if (om_short and brand_disp) else om_short
+            _om_pos = q_norm.find(_sv3_ascii(om))
+            _pre_vars = [v for v in (req_variants or []) if 0 <= q_norm.find(v) < _om_pos]
+            _post_vars = [v for v in (req_variants or []) if v not in _pre_vars]
+            _pre_v_s = " ".join(_pre_vars).strip()
+            _post_v_s = " ".join(_post_vars).strip()
+            pair_full = _sv3_re.sub(r"\s+", " ", f"{brand_disp} {_pre_v_s} {om} {_post_v_s}".strip())
+            pair_short = _sv3_re.sub(r"\s+", " ", f"{brand_disp} {_pre_v_s} {om_short} {_post_v_s}".strip()) if om_short else ""
             _is_long_specific_model = len(_sv3_re.sub(r"[^a-z0-9]", "", om)) >= 5
             for cand in (
                 f"{prod_label} {pair_full}".strip() if prod_label else "",
@@ -7164,7 +7186,7 @@ def _sv3_build_plan(query: str, use_gemini: bool = True) -> dict:
         def _q_has_all_models(q_str: str) -> bool:
             qn = _sv3_ascii(q_str)
             qc = _sv3_re.sub(r"[^a-z0-9]", "", qn)
-            return all(any(_sv3_model_match_strict(mv, qn, qc) for mv in _sv3_model_variants(md)) for md in model_tokens)
+            return all(any(_sv3_model_match_strict(mv, qn, qc) for mv in _sv3_model_variants(md)) for md in model_tokens) and all(_sv3_variant_match_with_models(vv, model_tokens, qn) for vv in (req_variants or []))
 
         for q_old in tt_queries:
             if _q_has_all_models(q_old) and q_old.lower() not in [x.lower() for x in locked_tt]:
@@ -7286,11 +7308,9 @@ def _sv3_verify_text(plan: dict, real_title: str, extra_desc: str = "") -> tuple
                 if not any(_sv3_model_match_strict(mv, hay_norm, hay_compact) for mv in md_vars):
                     return False, 0.0, f"sai_model({md})"
 
-    if req_variants:
-        for vr in req_variants:
-            vr_ok = bool(_sv3_re.search(rf"\b{_sv3_re.escape(vr)}\b", hay_norm)) or fused_hit
-            if not vr_ok:
-                return False, 0.0, f"thieu_phien_ban({vr})"
+    for _v48 in (plan.get("req_variants") or []):
+        if not _sv3_variant_match_with_models(_v48, plan.get("req_models") or [], hay_norm):
+            return False, 0.0, f"thieu_phien_ban({_v48})"
 
     if not req_brands and not req_models and not req_variants and not syns:
         core_all = [t for t in (plan.get("core_tokens") or []) if len(t) >= 2]
