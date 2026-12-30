@@ -3306,10 +3306,10 @@ def _t8_pro_editor_plan_scenes(
                     f"\"cuts\": [{{\"id\": \"V2_1\", \"act\": \"hook\", \"reason\": \"short Vietnamese reason\"}}, ...]}}"
                 )
                 raw = _call_gemini_parts(
-                    _t8_apply_product_first_parts([
+                    [
                         {"text": ed_prompt},
                         {"inlineData": {"mimeType": "image/jpeg", "data": sheet_b64}},
-                    ]),
+                    ],
                     api_key=api_key,
                     timeout=48,
                 )
@@ -3640,222 +3640,21 @@ def _t8_build_variant_script(product_name: str, raw_captions: list[str], api_key
 # === TAB8_AI_VISION_WM_CLEANER_START ===
 import base64 as _b64_wm
 
-
-# === T7_SHOPEE_CLEAN_CLIP_GATE_START ===
-_T8_PRODUCT_FIRST_VISION_DIRECTIVE = (
-    "\n\n[QUY TẮC BẮT BUỘC — ƯU TIÊN SẢN PHẨM, TRÁNH MẶT NGƯỜI & TRÁNH BẢN QUYỀN]:\n"
-    "1. ƯU TIÊN SỐ 1: Chọn các giây quay CẬN CẢNH SẢN PHẨM và KHOẢNH KHẮC SỬ DỤNG / TEST CÔNG DỤNG THỰC TẾ "
-    "(chỉ thấy bàn tay cầm, mở hộp, bấm nút, đổ, xay, gõ, bóc, dùng thử, quay chi tiết kết cấu, so sánh kết quả trước-sau).\n"
-    "2. HẠN CHẾ TỐI ĐA NGƯỜI & NÉ HOÀN TOÀN MẶT NGƯỜI: KHÔNG chọn các đoạn người ngồi/đứng nhìn thẳng camera nói chuyện (talking-head), "
-    "selfie cận mặt, người giới thiệu cầm mic che sản phẩm — càng KHÔNG thấy mặt người càng tốt để tránh bản quyền hình ảnh cá nhân.\n"
-    "3. CẢNH MỞ ĐẦU (HOOK 3 GIÂY ĐẦU): BẮT BUỘC là cảnh sản phẩm rõ nét hoặc bàn tay đang test công dụng đắt giá nhất, TUYỆT ĐỐI không mở đầu bằng mặt người nói.\n"
-    "4. NẾU CLIP CÓ NGƯỜI: Chỉ lấy đúng khoảng giây máy quay chuyển xuống bàn tay thao tác / cận sản phẩm (không lộ rõ mặt). "
-    "Tránh hoàn toàn các khung hình dính chữ TikTok, @ID kênh, tên shop, số điện thoại/Zalo/QR.\n"
-    "5. GIỮ ĐÚNG ĐỊNH DẠNG JSON/KẾT QUẢ NHƯ YÊU CẦU BAN ĐẦU (chỉ thay đổi lựa chọn đoạn giây/cảnh theo đúng ưu tiên trên)."
-)
-
-
-def _t8_apply_product_first_parts(parts):
-    """Bo sung quy tac uu tien san pham / test cong dung / ne mat nguoi vao prompt Gemini Vision (parts)."""
-    try:
-        if isinstance(parts, list):
-            out = []
-            injected = False
-            for it in parts:
-                if not injected and isinstance(it, dict) and isinstance(it.get("text"), str):
-                    txt = it["text"]
-                    if "[QUY TẮC BẮT BUỘC — ƯU TIÊN SẢN PHẨM" not in txt:
-                        it = dict(it)
-                        it["text"] = txt + _T8_PRODUCT_FIRST_VISION_DIRECTIVE
-                    injected = True
-                elif not injected and isinstance(it, str):
-                    if "[QUY TẮC BẮT BUỘC — ƯU TIÊN SẢN PHẨM" not in it:
-                        it = it + _T8_PRODUCT_FIRST_VISION_DIRECTIVE
-                    injected = True
-                out.append(it)
-            return out
-    except Exception:
-        pass
-    return parts
-
-
-def _t8_apply_product_first_payload(payload):
-    """Bo sung quy tac uu tien san pham / ne mat nguoi vao JSON payload cua Gemini REST API."""
-    try:
-        if isinstance(payload, dict) and isinstance(payload.get("contents"), list):
-            p2 = dict(payload)
-            new_contents = []
-            injected = False
-            for c in p2["contents"]:
-                if not injected and isinstance(c, dict) and isinstance(c.get("parts"), list):
-                    c2 = dict(c)
-                    c2["parts"] = c["parts"]
-                    new_contents.append(c2)
-                    injected = True
-                else:
-                    new_contents.append(c)
-            p2["contents"] = new_contents
-            return p2
-    except Exception:
-        pass
-    return payload
-
-
-def _t8_audit_one_clip_shopee_clean(vp: Path, api_key: str, work_dir: Path) -> dict:
-    """Kiem duyet 5 khung hinh/clip: chan TikTok/Shop/SDT + uu tien canh san pham/test cong dung + got/loai doan lo mat noi chuyen."""
-    res = {"path": vp, "drop": False, "reason": "clean", "trim": None, "product_score": 50}
-    if not api_key or not vp.exists():
-        return res
-    import base64 as _b64_sc
-    import shutil as _sh_sc
-    ffmpeg_exe = _get_ffmpeg_exe()
-    dur = max(2.0, float(_get_duration(vp) or 8.0))
-    pcts = [0.08, 0.28, 0.50, 0.72, 0.90]
-    parts = [{
-        "text": (
-            "Bạn là kiểm duyệt viên & đạo diễn cắt dựng video Shopee Video chuyên nghiệp (ưu tiên quay sản phẩm, hạn chế tối đa người/mặt người để tránh bản quyền). "
-            "Xem 5 khung hình theo thứ tự thời gian (chỉ số 0=8%, 1=28%, 2=50%, 3=72%, 4=90% thời lượng) của 1 video nguồn và đánh giá:\n"
-            "A. YẾU TỐ CẤM TRÊN SHOPEE (dirty_frames):\n"
-            "- Logo/watermark/outro TikTok, Douyin, CapCut, @ID kênh\n"
-            "- Số điện thoại (SĐT), Zalo, Facebook, website, địa chỉ, mã QR\n"
-            "- Tên shop / thương hiệu cá nhân / biển hiệu cửa hàng / banner quảng cáo lớn\n"
-            "B. ĐÁNH GIÁ HÌNH ẢNH SẢN PHẨM vs MẶT NGƯỜI:\n"
-            "- `face_only_frames`: các chỉ số khung hình (0..4) mà NGƯỜI NÓI CHUYỆN / LỘ RÕ MẶT chiếm chủ yếu (talking-head, selfie nói chuyện) mà KHÔNG quay cận sản phẩm hay test công dụng.\n"
-            "- `product_demo_frames`: các chỉ số khung hình (0..4) quay CẬN CẢNH SẢN PHẨM hoặc BÀN TAY ĐANG TEST CÔNG DỤNG / SỬ DỤNG THỰC TẾ (không thấy mặt hoặc mặt rất nhỏ/mờ).\n"
-            "- `product_score`: chấm điểm 0-100 mức độ phù hợp để cắt ghép bán hàng (90-100: toàn cảnh cận sản phẩm/tay test cực đẹp, không mặt; 60-85: có nhiều đoạn quay sản phẩm tốt; 20-50: nhiều cảnh người; 0-19: toàn người ngồi nói chuyện hoặc dính SĐT/logo nặng).\n"
-            "- `level`: `heavy` nếu dính SĐT/Zalo/QR/tên shop/logo TikTok đậm đặc >=3 khung HOẶC toàn bộ là mặt người nói chuyện (product_demo_frames rỗng & face_only_frames >= 4); `partial` nếu chỉ dính logo hoặc mặt người ở khung đầu/cuối; `clean` nếu sạch.\n"
-            "Trả về DUY NHẤT JSON:\n"
-            '{"level":"clean|partial|heavy","dirty_frames":[],"face_only_frames":[],"product_demo_frames":[1,2,3],"has_contact_or_shop":false,"product_score":80,"reason":"ngắn gọn tiếng Việt"}'
-        )
-    }]
-    tmp_d = Path(tempfile.mkdtemp(prefix="t8_sclean_"))
-    try:
-        vf_n = "scale=360:640:force_original_aspect_ratio=decrease"
-        for i, pc in enumerate(pcts):
-            ts = round(dur * pc, 2)
-            img_p = tmp_d / f"s{i}.jpg"
-            subprocess.run(
-                [ffmpeg_exe, "-y", "-ss", str(ts), "-i", str(vp), "-frames:v", "1", "-vf", vf_n, "-q:v", "5", str(img_p)],
-                capture_output=True, timeout=15,
-            )
-            if img_p.exists() and img_p.stat().st_size > 800:
-                parts.append({"inlineData": {"mimeType": "image/jpeg", "data": _b64_sc.b64encode(img_p.read_bytes()).decode("ascii")}})
-        if len(parts) <= 1:
-            return res
-        raw = _call_gemini_parts(parts, api_key=api_key, timeout=28)
-        if not raw:
-            return res
-        m = re.search(r"\{[\s\S]*\}", raw)
-        if not m:
-            return res
-        jd = json.loads(m.group(0))
-        lvl = str(jd.get("level") or "clean").strip().lower()
-        dframes = sorted({int(x) for x in (jd.get("dirty_frames") or []) if str(x).isdigit() and 0 <= int(x) <= 4})
-        fframes = sorted({int(x) for x in (jd.get("face_only_frames") or []) if str(x).isdigit() and 0 <= int(x) <= 4})
-        pframes = sorted({int(x) for x in (jd.get("product_demo_frames") or []) if str(x).isdigit() and 0 <= int(x) <= 4})
-        has_cs = bool(jd.get("has_contact_or_shop", False))
-        p_score = int(float(jd.get("product_score") or 50))
-        rsn = str(jd.get("reason") or lvl).strip()[:95]
-        res["reason"] = rsn
-        res["product_score"] = max(0, min(100, p_score))
-
-        is_talking_head_only = (len(fframes) >= 4 and len(pframes) == 0) or (len(fframes) >= 3 and len(pframes) == 0 and p_score < 30)
-        if lvl == "heavy" or (has_cs and len(dframes) >= 3) or is_talking_head_only:
-            res["drop"] = True
-            if is_talking_head_only and "mặt" not in rsn.lower():
-                res["reason"] = f"toàn cảnh mặt người nói chuyện ({rsn})"
-            return res
-
-        bad_edges = set(dframes) | set(fframes)
-        t_start = 0.0
-        t_end = dur
-        if 0 in bad_edges and 1 not in bad_edges:
-            t_start = min(dur * 0.22, 3.2)
-        elif 0 in bad_edges and 1 in bad_edges and (2 in pframes or 3 in pframes):
-            t_start = min(dur * 0.40, dur - 3.5)
-        if 4 in bad_edges and 3 not in bad_edges:
-            t_end = max(t_start + 3.0, dur - min(dur * 0.20, 3.2))
-        elif 4 in bad_edges and 3 in bad_edges and (1 in pframes or 2 in pframes):
-            t_end = max(t_start + 3.0, dur * 0.62)
-
-        if (t_start > 0.25 or t_end < dur - 0.35) and (t_end - t_start) >= 3.0:
-            trimmed = work_dir / f"clean_{vp.name}"
-            pr = subprocess.run(
-                [ffmpeg_exe, "-y", "-ss", f"{t_start:.2f}", "-i", str(vp), "-t", f"{t_end - t_start:.2f}", "-c", "copy", str(trimmed)],
-                capture_output=True, timeout=25,
-            )
-            if pr.returncode == 0 and trimmed.exists() and trimmed.stat().st_size > 20000:
-                res["path"] = trimmed
-                res["trim"] = f"{t_start:.1f}s-{t_end:.1f}s"
-                res["product_score"] = min(100, res["product_score"] + 10)
-    except Exception:
-        pass
-    finally:
-        try:
-            _sh_sc.rmtree(tmp_d, ignore_errors=True)
-        except Exception:
-            pass
-    return res
-
-
-def _t8_filter_clean_clips_for_shopee(downloaded: list[Path], api_key: str, work_dir: Path, log_fn=None) -> list[Path]:
-    """Quet song song: bo clip dinh TikTok/Shop/SDT & clip toan mat nguoi; got doan intro/outro lo mat; xep clip quay can SP/test cong dung len dau."""
-    if not api_key or len(downloaded) <= 1:
-        return downloaded
-    import concurrent.futures as _cf_sc
-    audits = []
-    with _cf_sc.ThreadPoolExecutor(max_workers=4) as ex:
-        futs = [ex.submit(_t8_audit_one_clip_shopee_clean, vp, api_key, work_dir) for vp in downloaded]
-        for fut, vp in zip(futs, downloaded):
-            try:
-                audits.append(fut.result())
-            except Exception:
-                audits.append({"path": vp, "drop": False, "reason": "skip", "trim": None, "product_score": 50})
-
-    clean_audits = [au for au in audits if not au.get("drop")]
-    dropped_audits = [au for au in audits if au.get("drop")]
-
-    clean_audits.sort(key=lambda x: int(x.get("product_score", 50)), reverse=True)
-    dropped_audits.sort(key=lambda x: int(x.get("product_score", 0)), reverse=True)
-
-    clean_list: list[Path] = []
-    for au in clean_audits:
-        if au.get("trim") and callable(log_fn):
-            log_fn(f"✂️ Gọt đoạn lộ mặt/logo trên {au['path'].name} (giữ {au['trim']} | điểm SP {au['product_score']}/100 — {au['reason']})")
-        clean_list.append(au["path"])
-
-    min_keep = min(4, len(downloaded))
-    if len(clean_list) < min_keep:
-        for au in dropped_audits:
-            if len(clean_list) >= min_keep:
-                break
-            clean_list.append(au["path"])
-    else:
-        for au in dropped_audits:
-            if callable(log_fn):
-                log_fn(f"🚫 Loại clip ({au['product_score']}/100): {au['path'].name} — {au['reason']}")
-
-    return clean_list
-# === T7_SHOPEE_CLEAN_CLIP_GATE_END ===
-
-
 def _t8_detect_overlay_boxes_ai(vp: Path, api_key: str, out_w: int = 1080, out_h: int = 1920) -> list[tuple[int, int, int, int]]:
     if not api_key or not vp.exists():
         return []
     ffmpeg_exe = _get_ffmpeg_exe()
     dur = max(2.0, float(_get_duration(vp) or 8.0))
-    sample_ts = [round(dur * p, 2) for p in (0.08, 0.28, 0.50, 0.72, 0.90)]
+    sample_ts = [round(dur * p, 2) for p in (0.12, 0.36, 0.62, 0.88)]
     parts = [{
         'text': (
-            'You are a STRICT Shopee e-commerce compliance detector. '
-            'Inspect ALL 9:16 frames and detect EVERY forbidden digital overlay or personal/platform mark: '
-            '1) Platform logos/watermarks/IDs: TikTok, Douyin, CapCut, ShopeeVideo, Facebook Reels, YouTube, bouncing @handles/IDs; '
-            '2) Personal/shop branding: shop names, seller names, store banners, channel names, personal avatars/logos, QR codes; '
-            '3) Contact info: phone numbers (SDT, hotline, 09x/03x/08x/07x/05x), Zalo, Facebook, Instagram, website/bio links, addresses; '
-            '4) Text overlays: burned-in subtitles, captions, hashtags (#...), price tags, CTA arrows/stickers, white/colored text boxes. '
-            'DO NOT box text physically printed on the real product packaging itself. '
+            'You are a strict video-cleanup detector for e-commerce videos. '
+            'Inspect these 9:16 video frames and detect ALL digital overlays added on top of the video: '
+            '1) Hashtags (#...), 2) Channel names / @handles / TikTok / Douyin / CapCut watermarks or IDs,  ShopeeVideo / Shopee Video / Shopee bag logos / CapCut / semi-transparent or floating watermarks, '
+            '3) Text banners, white text boxes, burned-in captions or subtitles. '
+            'DO NOT include text physically printed on the real product bottle, box, or packaging. '
             'Return ONLY valid JSON: {"boxes": [[ymin, xmin, ymax, xmax], ...]} using 0-1000 normalized coordinates. '
-            'Expand each box slightly (+15 units margin) so the entire logo/text/contact is 100% covered. Return {"boxes": []} ONLY if completely clean.'
+            'Make each box tightly cover the full text/banner including its background box. Return {"boxes": []} if clean.'
         )
     }]
     tmp_dir = Path(tempfile.mkdtemp(prefix='t8_aiwm_'))
@@ -6408,17 +6207,6 @@ _SV3_GENERIC_WORDS = _SV3_STOPWORDS | {
     "backlight", "backlit", "rechargeable", "detachable", "magnetic", "slim",
     "portable", "foldable", "ergonomic", "ultra", "thin", "silent", "quiet",
     "multi", "device", "touchpad", "trackpad", "laptop", "tablet", "computer", "pc",
-    "type", "typec", "usb", "usbc", "pd", "gan", "qc", "adapter", "charger", "power",
-    "cable", "wire", "wired", "wireless", "fast", "quick", "super", "smart", "universal",
-    "original", "official", "genuine", "portable", "compact", "slim", "speed", "dual",
-    "single", "triple", "port", "ports", "watt", "volt", "amp", "mah", "pin", "sac",
-    "cap", "day", "dong", "cac", "dung", "thang", "nam", "ngay", "bao", "hanh", "doi",
-    "tra", "moi", "zin", "hang", "chinh", "gia", "re", "tot", "dep", "ben", "xin",
-    "vip", "hot", "new", "combo", "set", "full", "box", "kit", "pack", "size", "color",
-    "black", "white", "silver", "grey", "gray", "blue", "red", "pink", "green", "gold",
-    "gaming", "office", "silent", "quiet", "rgb", "led", "lcd", "hd", "fhd", "4k", "5g",
-    "4g", "wifi", "bt", "nfc", "uv", "hepa", "inox", "titan", "titanium", "silicon",
-    "silicone", "nano", "ion", "ceramic", "waterproof", "chong", "nuoc", "on", "rung",
     "sen", "ong", "sam", "yen", "sao", "gung", "toi", "chanh", "tao", "chia",
     "hanh", "nhan", "gao", "cafe", "tra", "thao", "moc", "duong", "thanh", "tui", "loc",
 }
@@ -6447,7 +6235,7 @@ _SV3_CONCEPT_GROUPS: list[tuple[str, tuple[str, ...], tuple[str, ...]]] = [
     ("washer_cleaner", ("tay long", "ve sinh long", "ve sinh may giat", "vien tay long", "bot tay long"),
      ("tay long", "ve sinh long", "ve sinh may giat", "long giat", "long may giat", "may giat")),
     ("keyboard", ("ban phim", "banphim", "keyboard", "type cover", "typecover"),
-     ("ban phim", "banphim", "phim co", "phimco", "keyboard", "type cover", "typecover", "key board", "keycap", "keycaps", "sound test", "soundtest", "switch", "mach xuoi")),
+     ("ban phim", "banphim", "keyboard", "type cover", "typecover", "key board")),
     ("air_fryer", ("noi chien", "noichien", "air fryer", "airfryer"),
      ("noi chien", "noichien", "air fryer", "airfryer")),
     ("nut_milk", ("sua hat", "suahat", "may lam sua hat"),
@@ -6471,10 +6259,8 @@ _SV3_CONCEPT_GROUPS: list[tuple[str, tuple[str, ...], tuple[str, ...]]] = [
      ("tai nghe", "tainghe", "earbud", "headphone", "airpods", "tws")),
     ("speaker", ("loa bluetooth", "loa khong day", "loa mini", "loa"), ("loa", "speaker")),
     ("powerbank", ("sac du phong", "pin du phong", "powerbank"), ("du phong", "powerbank", "power bank")),
-    ("charger", ("sac laptop", "sac macbook", "sac type c", "sac dien thoai", "cu sac", "bo sac", "cuc sac", "sac nhanh", "day sac", "cap sac", "adapter"),
-     ("cu sac", "cuc sac", "bo sac", "sac nhanh", "sac gan", "sac type c", "sac typec", "sac usb c", "sac usbc",
-      "day sac", "cap sac", "adapter", "charger", "sac 45w", "sac 65w", "sac 100w", "sac 140w", "sac zin",
-      "sac chinh hang", "45w", "65w", "90w", "100w", "140w", "gan", "type c", "typec", "usb c", "usbc")),
+    ("charger", ("cu sac", "bo sac", "sac nhanh", "day sac", "cap sac"),
+     ("cu sac", "bo sac", "sac nhanh", "day sac", "cap sac", "charger")),
     ("phone_case", ("op lung", "oplung", "bao da"), ("op lung", "oplung", "bao da", "case")),
     ("stylus", ("but cam ung", "stylus", "slim pen", "apple pencil"),
      ("but cam ung", "stylus", "slim pen", "apple pencil", "pencil")),
@@ -6666,82 +6452,20 @@ def _sv3_extract_hyphen_models(q_norm: str) -> tuple[set[str], list[str]]:
     return prefixes, models
 
 
-_SV3_ACCESSORY_CONCEPTS = {"phone_case", "charger", "powerbank", "stylus", "washer_cleaner"}
-_SV3_CONFLICT_ACCESSORY_RE = _sv3_re.compile(
-    r"\b(?:op\s+lung|bao\s+da|lot\s+chuot|mouse\s*pad|pad\s+chuot|tui\s+dung|tui\s+chong\s+soc|"
-    r"cu\s+sac|cuc\s+sac|day\s+sac|cap\s+sac|clickpad|smartwatch|monitor|man\s+hinh)\b",
-    _sv3_re.I,
-)
-
-
-def _sv3_exact_model_allows_no_concept(plan: dict, hay_words: set, hay_compact: str, hay_norm: str) -> bool:
-    c_name = str(plan.get("concept_name") or "").strip()
-    if not c_name or c_name in _SV3_ACCESSORY_CONCEPTS:
-        return False
-    req_brands = plan.get("req_brands") or []
-    req_models = plan.get("req_models") or []
-    req_variants = plan.get("req_variants") or []
-    if not req_brands or not req_models:
-        return False
-    if not any(len(m) >= 3 and any(c.isalpha() for c in m) and any(c.isdigit() for c in m) for m in req_models):
-        return False
-    q_norm = _sv3_ascii(plan.get("q_clean") or "")
-    m_cho = _sv3_re.search(r"\b(?:dung\s+cho|danh\s+cho|tuong\s+thich(?:\s+voi)?|cho)\b", q_norm)
-    if m_cho:
-        head_before_cho = set(_sv3_re.findall(r"[a-z0-9]+", q_norm[:m_cho.start()]))
-        if not any(b in head_before_cho for b in req_brands):
-            return False
-    if _SV3_CONFLICT_ACCESSORY_RE.search(hay_norm):
-        return False
-    if c_name == "mouse" and _sv3_re.search(r"\b(?:laptop|notebook|ban\s+phim|keyboard)\b", hay_norm):
-        return False
-    for b in req_brands:
-        if not _sv3_tok_in_text(b, hay_words, hay_compact, hay_norm, allow_compact=True):
-            return False
-    for md in req_models:
-        md_vars = _sv3_model_variants(md)
-        if not any(_sv3_model_match_strict(mv, hay_norm, hay_compact) for mv in md_vars):
-            return False
-    for v in req_variants:
-        if not _sv3_variant_match_with_models(v, req_models, hay_norm):
-            return False
-    return True
-
-
-def _sv3_variant_match_with_models(v: str, req_models: list[str], hay_norm: str) -> bool:
-    vl = str(v or "").strip().lower()
-    if not vl:
-        return True
-    if _sv3_re.search(rf"\b{_sv3_re.escape(vl)}\b", hay_norm):
-        return True
-    _mod_opt = r"(?:pro|max|ultra|plus|air|lite|mini|se|fe)?"
-    for md in (req_models or []):
-        ml = str(md or "").strip().lower()
-        if ml and _sv3_re.search(
-            rf"{_sv3_re.escape(ml)}[\s\-_]*{_mod_opt}[\s\-_]*{_sv3_re.escape(vl)}(?:$|[^a-z]|pro|max|ultra|plus|air|lite|mini|se|fe)",
-            hay_norm,
-        ):
-            return True
-    return False
-
-
 def _sv3_model_match_strict(mv: str, hay_norm: str, hay_compact: str) -> bool:
     ml = str(mv or "").strip().lower()
     if not ml:
         return False
-    pre_norm = r"(?:^|[^0-9])" if ml[0].isdigit() else r"(?:^|[^a-z0-9])"
-    suf_norm = r"(?![0-9]|-\d)(?:[^0-9]|$)" if ml[-1].isdigit() else r"(?:[^a-z0-9]|$)"
-    if _sv3_re.search(pre_norm + _sv3_re.escape(ml) + suf_norm, hay_norm):
+    pre = r"(?:^|[^0-9])" if ml[0].isdigit() else r"(?:^|[^a-z0-9])"
+    suf = r"(?:[^0-9]|$)" if ml[-1].isdigit() else r"(?:[^a-z0-9]|$)"
+    if _sv3_re.search(pre + _sv3_re.escape(ml) + suf, hay_norm):
         return True
-    if len(ml) >= 3 and any(c.isalpha() for c in ml) and any(c.isdigit() for c in ml):
-        c_pre = r"(?:^|[^0-9])"
-        c_suf = r"(?:[^0-9]|$)" if ml[-1].isdigit() else ""
-        if _sv3_re.search(c_pre + _sv3_re.escape(ml) + c_suf, hay_compact):
-            if ml[-1].isdigit() and _sv3_re.search(_sv3_re.escape(ml) + r"-\d", hay_norm):
-                if not _sv3_re.search(r"(?:^|[^0-9])" + _sv3_re.escape(ml) + r"(?![0-9]|-\d)", hay_norm):
-                    return False
-            return True
+    c_pre = r"(?:^|[^0-9])" if ml[0].isdigit() else ""
+    c_suf = r"(?:[^0-9]|$)" if ml[-1].isdigit() else ""
+    if len(ml) >= 4 and _sv3_re.search(c_pre + _sv3_re.escape(ml) + c_suf, hay_compact):
+        return True
     return False
+
 
 def _sv3_model_variants(md: str) -> list[str]:
     out = [md]
@@ -6774,7 +6498,7 @@ def _sv3_extract_model_codes(tokens: list[str], target_tokens: list[str]) -> lis
 
 def _sv3_build_plan(query: str, use_gemini: bool = True) -> dict:
     q_clean = _sv3_re.sub(r"\s+", " ", _sv3_split_camel(query)).strip()
-    cache_k = f"v49|{int(bool(use_gemini))}|{q_clean.lower()}"
+    cache_k = f"v44|{int(bool(use_gemini))}|{q_clean.lower()}"
     with _SV3_LOCK:
         if cache_k in _SV3_PLAN_CACHE:
             return dict(_SV3_PLAN_CACHE[cache_k])
@@ -7054,120 +6778,6 @@ def _sv3_build_plan(query: str, use_gemini: bool = True) -> dict:
         if sl and len(sl) >= 6 and sl not in discover_slugs:
             discover_slugs.append(sl)
 
-    # === V46_COMPAT_BRAND_PRUNER ===
-    def _v46_add_opt(tok: str):
-        if isinstance(optional_brands, set):
-            optional_brands.add(tok)
-        elif isinstance(optional_brands, list) and tok not in optional_brands:
-            optional_brands.append(tok)
-
-    def _v46_is_non_model_number(tok: str) -> bool:
-        if not str(tok).isdigit():
-            return False
-        _ms = list(_sv3_re.finditer(rf"\b{_sv3_re.escape(tok)}\b", q_norm))
-        if not _ms:
-            return False
-        _u_after = (
-            r"(?:thang|nam|ngay|gio|phut|giay|doi|trong|vien|goi|cai|chiec|mieng|tam|bo|hop|tui|chai|lo|"
-            r"cuon|thanh|bong|tang|lop|chuc|muc|cap|do|lit|l|ml|kg|g|gr|mg|cm|mm|m|inch|w|v|a|hz|mah|gb|tb|"
-            r"k|tuoi|nguoi|mon|vi|mau|cong|dau|chieu|canh|luoi|toc|che)"
-        )
-        _u_before = r"(?:bao\s+hanh|bh|doi|trong|combo|set|hop|tui|goi|tang|giam|mua|chi|duoi|tren|co|gom|den|tu|loai)"
-        for _m in _ms:
-            _bef = q_norm[:_m.start()].rstrip()
-            _aft = q_norm[_m.end():].lstrip()
-            if not (_sv3_re.match(rf"^{_u_after}\b", _aft) or _sv3_re.search(rf"\b{_u_before}$", _bef)):
-                return False
-        return True
-
-    model_tokens = [m for m in model_tokens if not _v46_is_non_model_number(m)]
-
-    _v46_orig_brands = list(req_brands)
-    req_brands = [
-        b for b in req_brands
-        if b not in _SV3_GENERIC_WORDS
-        and not _SV3_UNIT_MODEL_RE.match(b)
-        and not b.isdigit()
-        and len(b) >= 2
-    ]
-    _v46_compat_m = _sv3_re.search(
-        r"\b(?:dung\s+cho|danh\s+cho|tuong\s+thich(?:\s+voi)?|phu\s+hop(?:\s+voi)?|cho\s+cac\s+dong|cho\s+may|cho)\b",
-        q_norm,
-    )
-    if _v46_compat_m and req_brands:
-        _v46_head_words = set(_sv3_re.findall(r"[a-z0-9]+", q_norm[:_v46_compat_m.start()]))
-        _v46_head_brands = [b for b in req_brands if b in _v46_head_words]
-        _v46_tail_only = [b for b in req_brands if b not in _v46_head_words]
-        if _v46_head_brands:
-            req_brands = _v46_head_brands[:2]
-            for _tb in _v46_tail_only:
-                _v46_add_opt(_tb)
-        elif len(req_brands) >= 3:
-            for _tb in req_brands:
-                _v46_add_opt(_tb)
-            req_brands = []
-    elif len(req_brands) > 2:
-        for _tb in req_brands[2:]:
-            _v46_add_opt(_tb)
-        req_brands = req_brands[:2]
-
-    if concept_name == "charger" and "laptop" in q_norm:
-        prod_label = "cục sạc laptop"
-
-    if (req_brands != _v46_orig_brands or _v46_compat_m or concept_name == "charger") and not model_tokens:
-        _v46_bstr = " ".join(req_brands).strip()
-        _v46_spec = "type C" if any(k in q_norm for k in ("type c", "type-c", "usb c", "usb-c")) else ""
-        _v46_watt_m = _sv3_re.findall(r"\b\d{2,3}w\b", q_norm)
-        _v46_watt = _v46_watt_m[-1].upper() if _v46_watt_m else ""
-        _v46_core = _sv3_re.sub(r"\s+", " ", f"{prod_label} {_v46_bstr} {_v46_spec} {_v46_watt}".strip())
-        _v46_short = _sv3_re.sub(r"\s+", " ", f"{prod_label} {_v46_bstr}".strip())
-        _v46_en_cat = "laptop charger" if (concept_name == "charger" and "laptop" in q_norm) else ("charger" if concept_name == "charger" else "")
-        _v46_tt = []
-        if concept_name == "charger":
-            _v46_cands_tt = (
-                f"củ sạc {_v46_bstr} {_v46_spec} {_v46_watt}".strip(),
-                f"cục sạc laptop {_v46_bstr} {_v46_spec} {_v46_watt}".strip() if "laptop" in q_norm else f"cục sạc {_v46_bstr} {_v46_spec} {_v46_watt}".strip(),
-                f"bộ sạc {_v46_bstr} {_v46_watt} {_v46_spec}".strip(),
-                f"sạc nhanh {_v46_bstr} {_v46_watt} {_v46_spec}".strip(),
-                f"{_v46_bstr} {_v46_watt} {_v46_spec} {_v46_en_cat}".strip(),
-            )
-            _v46_cands_yt = (
-                f"củ sạc {_v46_bstr} {_v46_watt} {_v46_spec} shorts".strip(),
-                f"cục sạc laptop {_v46_bstr} {_v46_watt} shorts".strip() if "laptop" in q_norm else f"cục sạc {_v46_bstr} {_v46_watt} shorts".strip(),
-                f"{_v46_bstr} {_v46_watt} {_v46_spec} {_v46_en_cat} shorts".strip(),
-                f"review củ sạc {_v46_bstr} {_v46_watt}".strip(),
-            )
-        else:
-            _v46_cands_tt = (
-                _v46_core,
-                _v46_short,
-                f"review {_v46_short}".strip(),
-                f"{_v46_short} {_v46_spec}".strip() if _v46_spec else "",
-            )
-            _v46_cands_yt = (
-                f"{_v46_core} shorts".strip(),
-                f"{_v46_short} shorts".strip(),
-                f"review {_v46_short}".strip(),
-            )
-        for _qc in _v46_cands_tt:
-            _qc = _sv3_re.sub(r"\s+", " ", _qc).strip()
-            if _qc and len(_qc) >= 4 and _qc.lower() not in [x.lower() for x in _v46_tt]:
-                _v46_tt.append(_qc)
-        _v46_yt = []
-        for _yc in _v46_cands_yt:
-            _yc = _sv3_re.sub(r"\s+", " ", _yc).strip()
-            if _yc and len(_yc) >= 5 and _yc.lower() not in [x.lower() for x in _v46_yt]:
-                _v46_yt.append(_yc)
-        if _v46_tt:
-            tt_queries = _v46_tt[:5]
-            discover_slugs = [
-                _sv3_re.sub(r"[^a-z0-9]+", "-", _sv3_ascii(x)).strip("-")
-                for x in _v46_tt[:2]
-                if len(_sv3_re.sub(r"[^a-z0-9]+", "-", _sv3_ascii(x)).strip("-")) >= 6
-            ]
-        if _v46_yt:
-            yt_queries = _v46_yt[:4]
-
     # KHOA CUNG MODEL TRONG MOI TRUY VAN: neu san pham co ma model (vd RC-5DR1UVN), KHONG BAO GIO tim tach rieng ten hang!
     if model_tokens:
         orig_model_strs: list[str] = []
@@ -7184,47 +6794,26 @@ def _sv3_build_plan(query: str, use_gemini: bool = True) -> dict:
         brand_disp = " ".join(req_brands).strip()
         locked_tt: list[str] = []
         locked_yt: list[str] = []
-        _en_cat_hint = {
-            "mouse": "mouse", "keyboard": "keyboard", "earbuds": "earbuds",
-            "speaker": "speaker", "rice_cooker": "rice cooker", "air_fryer": "air fryer",
-            "vacuum": "vacuum", "blender": "blender", "charger": "charger",
-            "powerbank": "powerbank", "fan": "fan", "stylus": "stylus",
-        }.get(concept_name, "")
-        _short_lbl = prod_label.split()[0] if (prod_label and concept_name in ("mouse", "speaker", "fan", "tea")) else prod_label
         for om in orig_model_strs[:2]:
             om_no_sfx = _SV3_MODEL_SUFFIX_RE.sub("", om.lower())
             om_short = om[:len(om_no_sfx)] if (om_no_sfx != om.lower() and len(om_no_sfx) >= 5 and any(c.isdigit() for c in om_no_sfx)) else ""
-            _om_pos = q_norm.find(_sv3_ascii(om))
-            _pre_vars = [v for v in (req_variants or []) if 0 <= q_norm.find(v) < _om_pos]
-            _post_vars = [v for v in (req_variants or []) if v not in _pre_vars]
-            _pre_v_s = " ".join(_pre_vars).strip()
-            _post_v_s = " ".join(_post_vars).strip()
-            pair_full = _sv3_re.sub(r"\s+", " ", f"{brand_disp} {_pre_v_s} {om} {_post_v_s}".strip())
-            pair_short = _sv3_re.sub(r"\s+", " ", f"{brand_disp} {_pre_v_s} {om_short} {_post_v_s}".strip()) if om_short else ""
-            _is_long_specific_model = (len(_sv3_re.sub(r"[^a-z0-9]", "", om)) >= 5) or (
-                bool(req_variants) and bool(brand_disp) and concept_name not in _SV3_ACCESSORY_CONCEPTS
-                and not _sv3_re.search(r"\b(?:dung\s+cho|danh\s+cho|cho)\b", q_norm)
-            )
+            pair_full = f"{brand_disp} {om}".strip() if brand_disp else om
+            pair_short = f"{brand_disp} {om_short}".strip() if (om_short and brand_disp) else om_short
             for cand in (
-                f"{prod_label} {pair_full}".strip() if prod_label else "",
-                f"{_short_lbl} {pair_full}".strip() if (_short_lbl and _short_lbl != prod_label) else "",
-                f"review {_short_lbl} {pair_full}".strip() if _short_lbl else f"review {pair_full}".strip(),
+                f"{prod_label} {pair_full}".strip(),
+                pair_full,
+                f"review {pair_full}".strip(),
                 f"{prod_label} {pair_short}".strip() if pair_short else "",
-                pair_full if (_is_long_specific_model or not prod_label) else f"{pair_full} {_en_cat_hint}".strip(),
-                f"review {pair_full}".strip() if _is_long_specific_model else "",
-                f"{pair_full} {_en_cat_hint}".strip() if (_is_long_specific_model and _en_cat_hint) else "",
-                pair_short if (pair_short and _is_long_specific_model) else "",
+                pair_short,
             ):
                 cand = _sv3_re.sub(r"\s+", " ", cand).strip()
                 if cand and len(cand) >= 4 and cand.lower() not in [x.lower() for x in locked_tt]:
                     locked_tt.append(cand)
             for ycand in (
-                f"{prod_label} {pair_full} shorts".strip() if prod_label else f"{pair_full} shorts".strip(),
-                f"{_short_lbl} {pair_full} shorts".strip() if (_short_lbl and _short_lbl != prod_label) else "",
-                f"review {_short_lbl} {pair_full}".strip() if _short_lbl else f"review {pair_full}".strip(),
-                f"{pair_full} {_en_cat_hint} shorts".strip() if _en_cat_hint else "",
-                f"{pair_full} shorts".strip() if (_is_long_specific_model or not prod_label) else "",
-                f"{pair_short} shorts".strip() if (pair_short and _is_long_specific_model) else "",
+                f"{pair_full} shorts".strip(),
+                f"{prod_label} {pair_full} shorts".strip(),
+                f"review {pair_full}".strip(),
+                f"{pair_short} shorts".strip() if pair_short else "",
             ):
                 ycand = _sv3_re.sub(r"\s+", " ", ycand).strip()
                 if ycand and len(ycand) >= 5 and ycand.lower() not in [x.lower() for x in locked_yt]:
@@ -7233,7 +6822,7 @@ def _sv3_build_plan(query: str, use_gemini: bool = True) -> dict:
         def _q_has_all_models(q_str: str) -> bool:
             qn = _sv3_ascii(q_str)
             qc = _sv3_re.sub(r"[^a-z0-9]", "", qn)
-            return all(any(_sv3_model_match_strict(mv, qn, qc) for mv in _sv3_model_variants(md)) for md in model_tokens) and all(_sv3_variant_match_with_models(vv, model_tokens, qn) for vv in (req_variants or []))
+            return all(any(_sv3_model_match_strict(mv, qn, qc) for mv in _sv3_model_variants(md)) for md in model_tokens)
 
         for q_old in tt_queries:
             if _q_has_all_models(q_old) and q_old.lower() not in [x.lower() for x in locked_tt]:
@@ -7275,16 +6864,6 @@ def _sv3_build_plan(query: str, use_gemini: bool = True) -> dict:
     return plan
 
 
-
-_SV3_TUTORIAL_FIX_RE = _sv3_re.compile(
-    r"(?:fix\s+loi|sua\s+loi|loi\s+sac|sac\s+(?:pin\s+)?khong\s+vao|khong\s+vao\s+dien|khong\s+nhan\s+sac|"
-    r"gioi\s+han\s+sac|conservation\s+mode|lenovo\s+vantage|thuthuattinhoc|thu\s+thuat\s+tin\s+hoc|"
-    r"windowstips|windows\s+tips|cach\s+sac\s+pin|cam\s+sac\s+(?:laptop\s+)?ca\s+ngay|"
-    r"khong\s+so\s+chai\s+pin|chong\s+chai\s+pin|tinh\s+nang\s+an|giam\s+hieu\s+nang)",
-    _sv3_re.I,
-)
-
-
 def _sv3_verify_text(plan: dict, real_title: str, extra_desc: str = "") -> tuple[bool, float, str]:
     raw = _sv3_nfc(f"{real_title or ''} {extra_desc or ''}").strip()
     if not raw or len(raw) < 4:
@@ -7303,9 +6882,6 @@ def _sv3_verify_text(plan: dict, real_title: str, extra_desc: str = "") -> tuple
         return False, 0.0, "ngon_ngu_ngoai"
     if _SV3_REPAIR_BROKEN_RE.search(hay_norm):
         return False, 0.0, "noi_dung_sua_chua_hong"
-    # === V47_BLOCK_SOFTWARE_TIPS_AND_FIXES ===
-    if _SV3_TUTORIAL_FIX_RE.search(hay_norm):
-        return False, 0.0, "meo_phan_mem_hoac_fix_loi"
     # Da dung _SV3_REPAIR_BROKEN_RE chuan xac, bo _V2_NEGATIVE_PATTERNS tranh loai oan
 
     if plan.get("concept_name") in _SV3_ACCESSORY_CONCEPTS:
@@ -7329,9 +6905,7 @@ def _sv3_verify_text(plan: dict, real_title: str, extra_desc: str = "") -> tuple
             for sn in syns
         )
         if not hit_concept:
-            # === V49_EXACT_BRAND_MODEL_BYPASS_CONCEPT ===
-            if not _sv3_exact_model_allows_no_concept(plan, hay_words, hay_compact, hay_norm):
-                return False, 0.0, f"sai_loai_sp({plan['concept_name'] or 'product'})"
+            return False, 0.0, f"sai_loai_sp({plan['concept_name'] or 'product'})"
 
     req_brands = plan.get("req_brands") or []
     req_models = plan.get("req_models") or []
@@ -7357,9 +6931,11 @@ def _sv3_verify_text(plan: dict, real_title: str, extra_desc: str = "") -> tuple
                 if not any(_sv3_model_match_strict(mv, hay_norm, hay_compact) for mv in md_vars):
                     return False, 0.0, f"sai_model({md})"
 
-    for _v48 in (plan.get("req_variants") or []):
-        if not _sv3_variant_match_with_models(_v48, plan.get("req_models") or [], hay_norm):
-            return False, 0.0, f"thieu_phien_ban({_v48})"
+    if req_variants:
+        for vr in req_variants:
+            vr_ok = bool(_sv3_re.search(rf"\b{_sv3_re.escape(vr)}\b", hay_norm)) or fused_hit
+            if not vr_ok:
+                return False, 0.0, f"thieu_phien_ban({vr})"
 
     if not req_brands and not req_models and not req_variants and not syns:
         core_all = [t for t in (plan.get("core_tokens") or []) if len(t) >= 2]
@@ -8653,7 +8229,7 @@ with st.form("t7_product_mashup_form", clear_on_submit=False, border=False, ente
                         "pct": int(round(float(it.get("score", 0) or 0) * 100)),
                         "author": str(it.get("author") or ""),
                     }
-                    for it in items[:max(num_videos, 12)]
+                    for it in items[:max(num_videos, 8)]
                 ]
                 _upd(pct=16, stage=f"Đã có {len(items)} nguồn video — bắt đầu tải...", log=f"Tìm/bóc được {len(items)} video nguồn.")
 
@@ -8663,7 +8239,7 @@ with st.form("t7_product_mashup_form", clear_on_submit=False, border=False, ente
                 used_items: list[dict] = []
                 raw_captions: list[str] = []
 
-                target_dl = len(items) if has_shopee_links else min(len(items), max(int(num_videos or 9), 10))
+                target_dl = len(items) if has_shopee_links else num_videos
                 for idx, it in enumerate(items, 1):
                     if len(downloaded) >= target_dl:
                         break
@@ -8763,11 +8339,6 @@ with st.form("t7_product_mashup_form", clear_on_submit=False, border=False, ente
                     _upd(status="error", pct=100, stage="Tất cả clip đều là ảnh tĩnh.", extra={"error_msg": "Các nguồn tải về đều bị đứng hình/ảnh tĩnh."})
                     return
 
-                # _T7_RUN_SHOPEE_CLEAN_GATE_
-                if api_key and len(downloaded) >= 2:
-                    _upd(pct=42, stage=f"AI Vision đang kiểm duyệt loại cảnh dính TikTok/Shop/SĐT trên {len(downloaded)} clip...", log=f"🛡️ Quét lọc sạch Shopee (chặn TikTok/Shop/SĐT/cá nhân) trên {len(downloaded)} clip nguồn...")
-                    downloaded = _t8_filter_clean_clips_for_shopee(downloaded, api_key, work_dir, log_fn=lambda _m: _upd(log=_m))
-                    _upd(log=f"✅ Còn {len(downloaded)} clip sạch đạt chuẩn Shopee để AI cắt ghép đan xen.")
                 _upd(pct=44, stage=f"AI đang chọn cảnh đẹp nhất từ {len(downloaded)} video...", log="Phân tích khung hình bắt highlight 3 giây đầu.")
                 base_cut_plan, cut_note = _plan_ai_highlight_cuts(
                     video_paths=downloaded,
@@ -8783,20 +8354,13 @@ with st.form("t7_product_mashup_form", clear_on_submit=False, border=False, ente
 
                 ai_wm_boxes_map = {}
                 if cfg_snap.get("clean_wm_corners", True) and api_key:
-                    _upd(pct=54, stage=f"AI Vision đang quét xóa logo TikTok / tên shop / SĐT / chữ cũ trên {len(downloaded)} clip...", log=f"Chạy AI Vision quét overlay sạch Shopee trên {len(downloaded)} clip...")
-                    import concurrent.futures as _cf_ov
+                    _upd(pct=54, stage="AI Vision đang quét chữ cũ / tên kênh / hashtag trên từng clip...", log="Chạy AI Vision quét overlay.")
                     total_b = 0
-                    with _cf_ov.ThreadPoolExecutor(max_workers=4) as _ex_ov:
-                        _fmap_ov = {_ex_ov.submit(_t8_detect_overlay_boxes_ai, _vp, api_key): _vp for _vp in downloaded}
-                        for _fov in _cf_ov.as_completed(_fmap_ov):
-                            _vp_o = _fmap_ov[_fov]
-                            try:
-                                _bxs = _fov.result() or []
-                            except Exception:
-                                _bxs = []
-                            ai_wm_boxes_map[str(_vp_o)] = _bxs
-                            total_b += len(_bxs)
-                    _upd(pct=60, log=f"AI Vision phát hiện và xử lý {total_b} vùng overlay (TikTok/Shop/SĐT/chữ cũ) trên {len(downloaded)} clip.")
+                    for _vp in downloaded:
+                        _bxs = ([] if not any("làm mờ" in str(_c.get("ai_wm_clean_mode") or "").lower() for _c in (locals().get("cfg"), locals().get("job_cfg")) if isinstance(_c, dict)) else _t8_detect_overlay_boxes_ai(_vp, api_key, 720, 1280))
+                        ai_wm_boxes_map[str(_vp)] = _bxs
+                        total_b += len(_bxs)
+                    _upd(pct=60, log=f"AI Vision phát hiện {total_b} vùng overlay trên {len(downloaded)} clip.")
 
                 out_root = ROOT_DIR / "outputs" / "product_mashup"
                 out_root.mkdir(parents=True, exist_ok=True)
