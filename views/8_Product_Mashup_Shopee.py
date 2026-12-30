@@ -1858,7 +1858,7 @@ def _call_gemini_parts(
             try:
                 r = requests.post(
                     f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={api_key}",
-                    json=payload,
+                    json=_t8_apply_product_first_payload(payload),
                     timeout=timeout,
                 )
                 if r.status_code == 200:
@@ -1927,7 +1927,7 @@ def _build_product_sales_dossier(
                 f"Hãy chắt lọc ra 5-8 ý/câu nói ĐẮT GIÁ NHẤT về cảm nhận thật, công dụng cụ thể, điểm khiến người dùng bất ngờ hoặc hài lòng "
                 f"(bỏ toàn bộ câu chào sáo rỗng, bỏ tên kênh/nền tảng khác). Trả về dạng gạch đầu dòng ngắn gọn bằng tiếng Việt."
             )
-            speech_notes = _call_gemini_parts([{"text": p_speech}] + audio_parts, api_key=api_key, timeout=40, temperature=0.4)
+            speech_notes = _call_gemini_parts(_t8_apply_product_first_parts([{"text": p_speech}] + audio_parts), api_key=api_key, timeout=40, temperature=0.4)
             if speech_notes:
                 sections.append("CÂU REVIEW & Ý ĐẮT GIÁ TÁCH TỪ VIDEO GỐC:\n" + speech_notes[:900])
     except Exception:
@@ -1946,7 +1946,7 @@ def _build_product_sales_dossier(
             "3. LỢI ÍCH CẢM XÚC & LÝ DO NGHE LÀ MUỐN MUA NGAY (tạo niềm tin thương hiệu).\n"
             "Viết súc tích, thực tế, không chung chung."
         )
-        usp_notes = _call_gemini_parts([{"text": p_usp}], api_key=api_key, timeout=35, temperature=0.35, use_search=True)
+        usp_notes = _call_gemini_parts(_t8_apply_product_first_parts([{"text": p_usp}]), api_key=api_key, timeout=35, temperature=0.35, use_search=True)
         if usp_notes:
             sections.append("HỒ SƠ USP & TÍNH NĂNG ĐẶC BIỆT CỦA SẢN PHẨM:\n" + usp_notes[:1200])
     except Exception:
@@ -2227,7 +2227,7 @@ def _generate_shopee_script(
     )
 
     prompt = str(prompt) + _rss_build_random_instruction(locals().get("product_name", ""), locals().get("variant_idx", 0))
-    raw_txt = _call_gemini_parts([{"text": prompt}], api_key=api_key, timeout=42, temperature=0.95)
+    raw_txt = _call_gemini_parts(_t8_apply_product_first_parts([{"text": prompt}]), api_key=api_key, timeout=42, temperature=0.95)
     if raw_txt:
         m = re.search(r"\{.*\}", raw_txt, re.S)
         if m:
@@ -3306,10 +3306,10 @@ def _t8_pro_editor_plan_scenes(
                     f"\"cuts\": [{{\"id\": \"V2_1\", \"act\": \"hook\", \"reason\": \"short Vietnamese reason\"}}, ...]}}"
                 )
                 raw = _call_gemini_parts(
-                    [
+                    _t8_apply_product_first_parts([
                         {"text": ed_prompt},
                         {"inlineData": {"mimeType": "image/jpeg", "data": sheet_b64}},
-                    ],
+                    ]),
                     api_key=api_key,
                     timeout=48,
                 )
@@ -3642,8 +3642,68 @@ import base64 as _b64_wm
 
 
 # === T7_SHOPEE_CLEAN_CLIP_GATE_START ===
+_T8_PRODUCT_FIRST_VISION_DIRECTIVE = (
+    "\n\n[QUY TẮC BẮT BUỘC — ƯU TIÊN SẢN PHẨM, TRÁNH MẶT NGƯỜI & TRÁNH BẢN QUYỀN]:\n"
+    "1. ƯU TIÊN SỐ 1: Chọn các giây quay CẬN CẢNH SẢN PHẨM và KHOẢNH KHẮC SỬ DỤNG / TEST CÔNG DỤNG THỰC TẾ "
+    "(chỉ thấy bàn tay cầm, mở hộp, bấm nút, đổ, xay, gõ, bóc, dùng thử, quay chi tiết kết cấu, so sánh kết quả trước-sau).\n"
+    "2. HẠN CHẾ TỐI ĐA NGƯỜI & NÉ HOÀN TOÀN MẶT NGƯỜI: KHÔNG chọn các đoạn người ngồi/đứng nhìn thẳng camera nói chuyện (talking-head), "
+    "selfie cận mặt, người giới thiệu cầm mic che sản phẩm — càng KHÔNG thấy mặt người càng tốt để tránh bản quyền hình ảnh cá nhân.\n"
+    "3. CẢNH MỞ ĐẦU (HOOK 3 GIÂY ĐẦU): BẮT BUỘC là cảnh sản phẩm rõ nét hoặc bàn tay đang test công dụng đắt giá nhất, TUYỆT ĐỐI không mở đầu bằng mặt người nói.\n"
+    "4. NẾU CLIP CÓ NGƯỜI: Chỉ lấy đúng khoảng giây máy quay chuyển xuống bàn tay thao tác / cận sản phẩm (không lộ rõ mặt). "
+    "Tránh hoàn toàn các khung hình dính chữ TikTok, @ID kênh, tên shop, số điện thoại/Zalo/QR.\n"
+    "5. GIỮ ĐÚNG ĐỊNH DẠNG JSON/KẾT QUẢ NHƯ YÊU CẦU BAN ĐẦU (chỉ thay đổi lựa chọn đoạn giây/cảnh theo đúng ưu tiên trên)."
+)
+
+
+def _t8_apply_product_first_parts(parts):
+    """Bo sung quy tac uu tien san pham / test cong dung / ne mat nguoi vao prompt Gemini Vision (parts)."""
+    try:
+        if isinstance(parts, list):
+            out = []
+            injected = False
+            for it in parts:
+                if not injected and isinstance(it, dict) and isinstance(it.get("text"), str):
+                    txt = it["text"]
+                    if "[QUY TẮC BẮT BUỘC — ƯU TIÊN SẢN PHẨM" not in txt:
+                        it = dict(it)
+                        it["text"] = txt + _T8_PRODUCT_FIRST_VISION_DIRECTIVE
+                    injected = True
+                elif not injected and isinstance(it, str):
+                    if "[QUY TẮC BẮT BUỘC — ƯU TIÊN SẢN PHẨM" not in it:
+                        it = it + _T8_PRODUCT_FIRST_VISION_DIRECTIVE
+                    injected = True
+                out.append(it)
+            return out
+    except Exception:
+        pass
+    return parts
+
+
+def _t8_apply_product_first_payload(payload):
+    """Bo sung quy tac uu tien san pham / ne mat nguoi vao JSON payload cua Gemini REST API."""
+    try:
+        if isinstance(payload, dict) and isinstance(payload.get("contents"), list):
+            p2 = dict(payload)
+            new_contents = []
+            injected = False
+            for c in p2["contents"]:
+                if not injected and isinstance(c, dict) and isinstance(c.get("parts"), list):
+                    c2 = dict(c)
+                    c2["parts"] = _t8_apply_product_first_parts(c["parts"])
+                    new_contents.append(c2)
+                    injected = True
+                else:
+                    new_contents.append(c)
+            p2["contents"] = new_contents
+            return p2
+    except Exception:
+        pass
+    return payload
+
+
 def _t8_audit_one_clip_shopee_clean(vp: Path, api_key: str, work_dir: Path) -> dict:
-    res = {"path": vp, "drop": False, "reason": "clean", "trim": None}
+    """Kiem duyet 5 khung hinh/clip: chan TikTok/Shop/SDT + uu tien canh san pham/test cong dung + got/loai doan lo mat noi chuyen."""
+    res = {"path": vp, "drop": False, "reason": "clean", "trim": None, "product_score": 50}
     if not api_key or not vp.exists():
         return res
     import base64 as _b64_sc
@@ -3653,17 +3713,19 @@ def _t8_audit_one_clip_shopee_clean(vp: Path, api_key: str, work_dir: Path) -> d
     pcts = [0.08, 0.28, 0.50, 0.72, 0.90]
     parts = [{
         "text": (
-            "Bạn là kiểm duyệt viên video Shopee Video cực kỳ nghiêm ngặt. "
-            "Xem 5 khung hình theo thứ tự thời gian (8%, 28%, 50%, 72%, 90% thời lượng) của 1 video sản phẩm và kiểm tra các yếu tố CẤM trên Shopee:\n"
-            "- Logo/watermark/màn hình kết thúc TikTok, Douyin, CapCut, @ID kênh\n"
-            "- Số điện thoại (SĐT), Zalo, Facebook, link website, địa chỉ cửa hàng, mã QR\n"
-            "- Tên shop / tên thương hiệu cá nhân / biển hiệu cửa hàng / banner quảng cáo shop lớn che khung hình\n"
-            "Phân loại:\n"
-            "- `heavy`: clip dính SĐT/Zalo/QR/biển tên shop lớn hoặc logo TikTok/tên kênh cá nhân đậm đặc ở >= 3/5 khung hình.\n"
-            "- `partial`: chỉ dính ở khung đầu (0) hoặc khung cuối (4, ví dụ outro TikTok/@ID) còn các khung giữa sạch.\n"
-            "- `clean`: sạch hoặc chỉ có chữ nhỏ có thể làm mờ.\n"
+            "Bạn là kiểm duyệt viên & đạo diễn cắt dựng video Shopee Video chuyên nghiệp (ưu tiên quay sản phẩm, hạn chế tối đa người/mặt người để tránh bản quyền). "
+            "Xem 5 khung hình theo thứ tự thời gian (chỉ số 0=8%, 1=28%, 2=50%, 3=72%, 4=90% thời lượng) của 1 video nguồn và đánh giá:\n"
+            "A. YẾU TỐ CẤM TRÊN SHOPEE (dirty_frames):\n"
+            "- Logo/watermark/outro TikTok, Douyin, CapCut, @ID kênh\n"
+            "- Số điện thoại (SĐT), Zalo, Facebook, website, địa chỉ, mã QR\n"
+            "- Tên shop / thương hiệu cá nhân / biển hiệu cửa hàng / banner quảng cáo lớn\n"
+            "B. ĐÁNH GIÁ HÌNH ẢNH SẢN PHẨM vs MẶT NGƯỜI:\n"
+            "- `face_only_frames`: các chỉ số khung hình (0..4) mà NGƯỜI NÓI CHUYỆN / LỘ RÕ MẶT chiếm chủ yếu (talking-head, selfie nói chuyện) mà KHÔNG quay cận sản phẩm hay test công dụng.\n"
+            "- `product_demo_frames`: các chỉ số khung hình (0..4) quay CẬN CẢNH SẢN PHẨM hoặc BÀN TAY ĐANG TEST CÔNG DỤNG / SỬ DỤNG THỰC TẾ (không thấy mặt hoặc mặt rất nhỏ/mờ).\n"
+            "- `product_score`: chấm điểm 0-100 mức độ phù hợp để cắt ghép bán hàng (90-100: toàn cảnh cận sản phẩm/tay test cực đẹp, không mặt; 60-85: có nhiều đoạn quay sản phẩm tốt; 20-50: nhiều cảnh người; 0-19: toàn người ngồi nói chuyện hoặc dính SĐT/logo nặng).\n"
+            "- `level`: `heavy` nếu dính SĐT/Zalo/QR/tên shop/logo TikTok đậm đặc >=3 khung HOẶC toàn bộ là mặt người nói chuyện (product_demo_frames rỗng & face_only_frames >= 4); `partial` nếu chỉ dính logo hoặc mặt người ở khung đầu/cuối; `clean` nếu sạch.\n"
             "Trả về DUY NHẤT JSON:\n"
-            '{"level":"clean|partial|heavy","dirty_frames":[0,4],"has_contact_or_shop":false,"reason":"ngắn gọn tiếng Việt"}'
+            '{"level":"clean|partial|heavy","dirty_frames":[],"face_only_frames":[],"product_demo_frames":[1,2,3],"has_contact_or_shop":false,"product_score":80,"reason":"ngắn gọn tiếng Việt"}'
         )
     }]
     tmp_d = Path(tempfile.mkdtemp(prefix="t8_sclean_"))
@@ -3688,22 +3750,35 @@ def _t8_audit_one_clip_shopee_clean(vp: Path, api_key: str, work_dir: Path) -> d
             return res
         jd = json.loads(m.group(0))
         lvl = str(jd.get("level") or "clean").strip().lower()
-        dframes = [int(x) for x in (jd.get("dirty_frames") or []) if str(x).isdigit()]
+        dframes = sorted({int(x) for x in (jd.get("dirty_frames") or []) if str(x).isdigit() and 0 <= int(x) <= 4})
+        fframes = sorted({int(x) for x in (jd.get("face_only_frames") or []) if str(x).isdigit() and 0 <= int(x) <= 4})
+        pframes = sorted({int(x) for x in (jd.get("product_demo_frames") or []) if str(x).isdigit() and 0 <= int(x) <= 4})
         has_cs = bool(jd.get("has_contact_or_shop", False))
-        rsn = str(jd.get("reason") or lvl).strip()[:90]
+        p_score = int(float(jd.get("product_score") or 50))
+        rsn = str(jd.get("reason") or lvl).strip()[:95]
         res["reason"] = rsn
+        res["product_score"] = max(0, min(100, p_score))
 
-        if lvl == "heavy" or (has_cs and len(dframes) >= 3):
+        is_talking_head_only = (len(fframes) >= 4 and len(pframes) == 0) or (len(fframes) >= 3 and len(pframes) == 0 and p_score < 30)
+        if lvl == "heavy" or (has_cs and len(dframes) >= 3) or is_talking_head_only:
             res["drop"] = True
+            if is_talking_head_only and "mặt" not in rsn.lower():
+                res["reason"] = f"toàn cảnh mặt người nói chuyện ({rsn})"
             return res
 
+        bad_edges = set(dframes) | set(fframes)
         t_start = 0.0
         t_end = dur
-        if 0 in dframes and 1 not in dframes:
-            t_start = min(dur * 0.20, 2.8)
-        if 4 in dframes and 3 not in dframes:
-            t_end = max(t_start + 3.0, dur - min(dur * 0.18, 3.0))
-        if (t_start > 0.2 or t_end < dur - 0.3) and (t_end - t_start) >= 3.0:
+        if 0 in bad_edges and 1 not in bad_edges:
+            t_start = min(dur * 0.22, 3.2)
+        elif 0 in bad_edges and 1 in bad_edges and (2 in pframes or 3 in pframes):
+            t_start = min(dur * 0.40, dur - 3.5)
+        if 4 in bad_edges and 3 not in bad_edges:
+            t_end = max(t_start + 3.0, dur - min(dur * 0.20, 3.2))
+        elif 4 in bad_edges and 3 in bad_edges and (1 in pframes or 2 in pframes):
+            t_end = max(t_start + 3.0, dur * 0.62)
+
+        if (t_start > 0.25 or t_end < dur - 0.35) and (t_end - t_start) >= 3.0:
             trimmed = work_dir / f"clean_{vp.name}"
             pr = subprocess.run(
                 [ffmpeg_exe, "-y", "-ss", f"{t_start:.2f}", "-i", str(vp), "-t", f"{t_end - t_start:.2f}", "-c", "copy", str(trimmed)],
@@ -3712,6 +3787,7 @@ def _t8_audit_one_clip_shopee_clean(vp: Path, api_key: str, work_dir: Path) -> d
             if pr.returncode == 0 and trimmed.exists() and trimmed.stat().st_size > 20000:
                 res["path"] = trimmed
                 res["trim"] = f"{t_start:.1f}s-{t_end:.1f}s"
+                res["product_score"] = min(100, res["product_score"] + 10)
     except Exception:
         pass
     finally:
@@ -3723,6 +3799,7 @@ def _t8_audit_one_clip_shopee_clean(vp: Path, api_key: str, work_dir: Path) -> d
 
 
 def _t8_filter_clean_clips_for_shopee(downloaded: list[Path], api_key: str, work_dir: Path, log_fn=None) -> list[Path]:
+    """Quet song song: bo clip dinh TikTok/Shop/SDT & clip toan mat nguoi; got doan intro/outro lo mat; xep clip quay can SP/test cong dung len dau."""
     if not api_key or len(downloaded) <= 1:
         return downloaded
     import concurrent.futures as _cf_sc
@@ -3733,27 +3810,30 @@ def _t8_filter_clean_clips_for_shopee(downloaded: list[Path], api_key: str, work
             try:
                 audits.append(fut.result())
             except Exception:
-                audits.append({"path": vp, "drop": False, "reason": "skip", "trim": None})
+                audits.append({"path": vp, "drop": False, "reason": "skip", "trim": None, "product_score": 50})
+
+    clean_audits = [au for au in audits if not au.get("drop")]
+    dropped_audits = [au for au in audits if au.get("drop")]
+
+    clean_audits.sort(key=lambda x: int(x.get("product_score", 50)), reverse=True)
+    dropped_audits.sort(key=lambda x: int(x.get("product_score", 0)), reverse=True)
 
     clean_list: list[Path] = []
-    dropped_list: list[dict] = []
-    for au in audits:
-        if au.get("drop"):
-            dropped_list.append(au)
-        else:
-            if au.get("trim") and callable(log_fn):
-                log_fn(f"✂️ Gọt bỏ đoạn đầu/cuối dính logo/chữ trên {au['path'].name} (giữ {au['trim']} — {au['reason']})")
-            clean_list.append(au["path"])
+    for au in clean_audits:
+        if au.get("trim") and callable(log_fn):
+            log_fn(f"✂️ Gọt đoạn lộ mặt/logo trên {au['path'].name} (giữ {au['trim']} | điểm SP {au['product_score']}/100 — {au['reason']})")
+        clean_list.append(au["path"])
 
-    if len(clean_list) < min(4, len(downloaded)):
-        for au in dropped_list:
-            if len(clean_list) >= min(4, len(downloaded)):
+    min_keep = min(4, len(downloaded))
+    if len(clean_list) < min_keep:
+        for au in dropped_audits:
+            if len(clean_list) >= min_keep:
                 break
             clean_list.append(au["path"])
     else:
-        for au in dropped_list:
+        for au in dropped_audits:
             if callable(log_fn):
-                log_fn(f"🚫 Loại clip bẩn (dính TikTok/Shop/SĐT): {au['path'].name} — {au['reason']}")
+                log_fn(f"🚫 Loại clip ({au['product_score']}/100): {au['path'].name} — {au['reason']}")
 
     return clean_list
 # === T7_SHOPEE_CLEAN_CLIP_GATE_END ===
