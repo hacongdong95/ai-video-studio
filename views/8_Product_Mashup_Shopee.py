@@ -6666,6 +6666,48 @@ def _sv3_extract_hyphen_models(q_norm: str) -> tuple[set[str], list[str]]:
     return prefixes, models
 
 
+_SV3_ACCESSORY_CONCEPTS = {"phone_case", "charger", "powerbank", "stylus", "washer_cleaner"}
+_SV3_CONFLICT_ACCESSORY_RE = _sv3_re.compile(
+    r"\b(?:op\s+lung|bao\s+da|lot\s+chuot|mouse\s*pad|pad\s+chuot|tui\s+dung|tui\s+chong\s+soc|"
+    r"cu\s+sac|cuc\s+sac|day\s+sac|cap\s+sac|clickpad|smartwatch|monitor|man\s+hinh)\b",
+    _sv3_re.I,
+)
+
+
+def _sv3_exact_model_allows_no_concept(plan: dict, hay_words: set, hay_compact: str, hay_norm: str) -> bool:
+    c_name = str(plan.get("concept_name") or "").strip()
+    if not c_name or c_name in _SV3_ACCESSORY_CONCEPTS:
+        return False
+    req_brands = plan.get("req_brands") or []
+    req_models = plan.get("req_models") or []
+    req_variants = plan.get("req_variants") or []
+    if not req_brands or not req_models:
+        return False
+    if not any(len(m) >= 3 and any(c.isalpha() for c in m) and any(c.isdigit() for c in m) for m in req_models):
+        return False
+    q_norm = _sv3_ascii(plan.get("q_clean") or "")
+    m_cho = _sv3_re.search(r"\b(?:dung\s+cho|danh\s+cho|tuong\s+thich(?:\s+voi)?|cho)\b", q_norm)
+    if m_cho:
+        head_before_cho = set(_sv3_re.findall(r"[a-z0-9]+", q_norm[:m_cho.start()]))
+        if not any(b in head_before_cho for b in req_brands):
+            return False
+    if _SV3_CONFLICT_ACCESSORY_RE.search(hay_norm):
+        return False
+    if c_name == "mouse" and _sv3_re.search(r"\b(?:laptop|notebook|ban\s+phim|keyboard)\b", hay_norm):
+        return False
+    for b in req_brands:
+        if not _sv3_tok_in_text(b, hay_words, hay_compact, hay_norm, allow_compact=True):
+            return False
+    for md in req_models:
+        md_vars = _sv3_model_variants(md)
+        if not any(_sv3_model_match_strict(mv, hay_norm, hay_compact) for mv in md_vars):
+            return False
+    for v in req_variants:
+        if not _sv3_variant_match_with_models(v, req_models, hay_norm):
+            return False
+    return True
+
+
 def _sv3_variant_match_with_models(v: str, req_models: list[str], hay_norm: str) -> bool:
     vl = str(v or "").strip().lower()
     if not vl:
@@ -6732,7 +6774,7 @@ def _sv3_extract_model_codes(tokens: list[str], target_tokens: list[str]) -> lis
 
 def _sv3_build_plan(query: str, use_gemini: bool = True) -> dict:
     q_clean = _sv3_re.sub(r"\s+", " ", _sv3_split_camel(query)).strip()
-    cache_k = f"v48|{int(bool(use_gemini))}|{q_clean.lower()}"
+    cache_k = f"v49|{int(bool(use_gemini))}|{q_clean.lower()}"
     with _SV3_LOCK:
         if cache_k in _SV3_PLAN_CACHE:
             return dict(_SV3_PLAN_CACHE[cache_k])
@@ -7159,13 +7201,18 @@ def _sv3_build_plan(query: str, use_gemini: bool = True) -> dict:
             _post_v_s = " ".join(_post_vars).strip()
             pair_full = _sv3_re.sub(r"\s+", " ", f"{brand_disp} {_pre_v_s} {om} {_post_v_s}".strip())
             pair_short = _sv3_re.sub(r"\s+", " ", f"{brand_disp} {_pre_v_s} {om_short} {_post_v_s}".strip()) if om_short else ""
-            _is_long_specific_model = len(_sv3_re.sub(r"[^a-z0-9]", "", om)) >= 5
+            _is_long_specific_model = (len(_sv3_re.sub(r"[^a-z0-9]", "", om)) >= 5) or (
+                bool(req_variants) and bool(brand_disp) and concept_name not in _SV3_ACCESSORY_CONCEPTS
+                and not _sv3_re.search(r"\b(?:dung\s+cho|danh\s+cho|cho)\b", q_norm)
+            )
             for cand in (
                 f"{prod_label} {pair_full}".strip() if prod_label else "",
                 f"{_short_lbl} {pair_full}".strip() if (_short_lbl and _short_lbl != prod_label) else "",
                 f"review {_short_lbl} {pair_full}".strip() if _short_lbl else f"review {pair_full}".strip(),
                 f"{prod_label} {pair_short}".strip() if pair_short else "",
                 pair_full if (_is_long_specific_model or not prod_label) else f"{pair_full} {_en_cat_hint}".strip(),
+                f"review {pair_full}".strip() if _is_long_specific_model else "",
+                f"{pair_full} {_en_cat_hint}".strip() if (_is_long_specific_model and _en_cat_hint) else "",
                 pair_short if (pair_short and _is_long_specific_model) else "",
             ):
                 cand = _sv3_re.sub(r"\s+", " ", cand).strip()
@@ -7282,7 +7329,9 @@ def _sv3_verify_text(plan: dict, real_title: str, extra_desc: str = "") -> tuple
             for sn in syns
         )
         if not hit_concept:
-            return False, 0.0, f"sai_loai_sp({plan['concept_name'] or 'product'})"
+            # === V49_EXACT_BRAND_MODEL_BYPASS_CONCEPT ===
+            if not _sv3_exact_model_allows_no_concept(plan, hay_words, hay_compact, hay_norm):
+                return False, 0.0, f"sai_loai_sp({plan['concept_name'] or 'product'})"
 
     req_brands = plan.get("req_brands") or []
     req_models = plan.get("req_models") or []
