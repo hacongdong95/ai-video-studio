@@ -7625,6 +7625,173 @@ def _search_tiktok_videos(query: str, max_results: int = 10, auto_expand: bool =
 
 
 _sh_prev_search = _sv3_search_product_videos
+# === V410_LAPTOP_SERIES_SKU_WRAPPER_START ===
+import re as _v410_re
+import unicodedata as _v410_ud
+
+
+def _v410_ascii(s: str) -> str:
+    t = _v410_ud.normalize("NFC", str(s or "")).replace("đ", "d").replace("Đ", "D")
+    t = _v410_ud.normalize("NFD", t)
+    t = "".join(c for c in t if _v410_ud.category(c) != "Mn")
+    return _v410_re.sub(r"\s+", " ", t).strip().lower()
+
+
+_V410_LAPTOP_TRIG_RE = _v410_re.compile(
+    r"\b(?:laptop|macbook|notebook|ultrabook|thinkpad|vivobook|zenbook|ideapad|inspiron|latitude|vostro|"
+    r"probook|elitebook|pavilion|victus|nitro|aspire|swift|tuf|rog|legion|loq|xps|gram|matebook)\b",
+    _v410_re.I,
+)
+_V410_LAPTOP_ACC_IN_QUERY_RE = _v410_re.compile(
+    r"\b(?:balo|ba\s+lo|backpack|tui|cap\s+laptop|sac|cu\s+sac|cuc\s+sac|bo\s+sac|charger|adapter|"
+    r"chuot|mouse|ban\s+phim|keyboard|de\s+tan\s+nhiet|gia\s+do|op\s+lung|dan\s+man\s+hinh|pin\s+laptop|ram\s+laptop|ssd)\b",
+    _v410_re.I,
+)
+_V410_LAPTOP_BAD_VIDEO_RE = _v410_re.compile(
+    r"\b(?:balo|ba\s+lo|backpack|bag|sleeve|tui\s+chong\s+soc|tui\s+dung|cap\s+laptop|"
+    r"cu\s+sac|cuc\s+sac|bo\s+sac|charger|adapter|power\s*bank|mousepad|lot\s+chuot|"
+    r"boot\s+from\s+usb|how\s+to\s+boot|bios\s+setup|cai\s+win|fix\s+loi|gioi\s+han\s+sac|"
+    r"teardown|disassembly|thay\s+man\s+hinh|thay\s+pin)\b",
+    _v410_re.I,
+)
+_V410_LAPTOP_CUE_RE = _v410_re.compile(
+    r"\b(?:laptop|notebook|ultrabook|macbook|fhd|oled|ips|ram|ssd|intel|core|ryzen|inch|man\s+hinh|unboxing|review)\b",
+    _v410_re.I,
+)
+_V410_SPEC_ALNUM_RE = _v410_re.compile(
+    r"^(?:\d+(?:gb|tb|mb|mhz|ghz|hz|w|wh|mah|mm|cm|kg|g|p|k|bit|gen|th|nd|rd|st)|"
+    r"ddr\d+[a-z]*|lpddr\d+[a-z]*|pcie\d*|nvme\d*|usb\d*[a-z]*|wifi\d*[a-z]*|bt\d*|win\d+|"
+    r"fhd|uhd|qhd|oled|ips|hdr|srgb|ntsc|core\d*|i[3579]|r[3579]|u\d+|"
+    r"\d{3,4}[uhpgxk]?|\d{4,5}[uhpxk]{1,2}|rtx\d+|gtx\d+|mx\d+|arc\d+|m[1234](?:pro|max|ultra)?)$",
+    _v410_re.I,
+)
+_V410_SERIES_STOP = {
+    "laptop", "may", "tinh", "xach", "tay", "notebook", "gaming", "van", "phong", "mong", "nhe",
+    "chinh", "hang", "bao", "hanh", "thang", "nam", "moi", "full", "box", "gia", "re", "cho", "sinh", "vien",
+}
+
+
+def _v410_extract_laptop_meta(q_raw: str) -> dict:
+    q_norm = _v410_ascii(q_raw)
+    if not (_V410_LAPTOP_TRIG_RE.search(q_norm) and not _V410_LAPTOP_ACC_IN_QUERY_RE.search(q_norm)):
+        return {}
+    q_work = _v410_re.sub(
+        r"\b(?:bao\s+hanh\s+\d+\s*(?:thang|nam)|chinh\s+hang|moi\s+100%|full\s*box)\b",
+        " ",
+        q_norm,
+    )
+    raw_toks = _v410_re.findall(r"[a-z0-9\-]+", q_work)
+    skus = []
+    series_toks = []
+    for tk in raw_toks:
+        c = _v410_re.sub(r"[^a-z0-9]", "", tk)
+        if not c or c in _V410_SERIES_STOP:
+            continue
+        is_alnum = any(ch.isalpha() for ch in c) and any(ch.isdigit() for ch in c)
+        if is_alnum and len(c) >= 6 and not _V410_SPEC_ALNUM_RE.match(c):
+            skus.append(c)
+        elif (not _V410_SPEC_ALNUM_RE.match(c)) or c.isdigit():
+            if len(c) >= 2 or c.isdigit():
+                if not (c.isdigit() and int(c) > 2000):
+                    if c not in series_toks:
+                        series_toks.append(c)
+    soft_sku = skus[0] if (skus and len(series_toks) >= 3) else ""
+    series_disp = " ".join(series_toks[:5]).strip()
+    return {
+        "is_laptop": True,
+        "soft_sku": soft_sku,
+        "series_toks": series_toks[:5],
+        "series_disp": series_disp,
+    }
+
+
+def _v410_find_conflicting_sku(hay_norm: str, target_sku: str) -> str:
+    tgt = _v410_re.sub(r"[^a-z0-9]", "", str(target_sku or "").lower())
+    for tok in _v410_re.findall(r"\b[a-z0-9\-]{5,}\b", hay_norm):
+        c = _v410_re.sub(r"[^a-z0-9]", "", tok)
+        if len(c) < 5 or not (any(ch.isalpha() for ch in c) and any(ch.isdigit() for ch in c)):
+            continue
+        if c == tgt or (tgt and (tgt in c or c in tgt)):
+            continue
+        if _V410_SPEC_ALNUM_RE.match(c):
+            continue
+        return c
+    return ""
+
+
+_v410_orig_build_plan = _sv3_build_plan
+_v410_orig_verify_text = _sv3_verify_text
+
+
+def _sv3_build_plan(*args, **kwargs):
+    plan = _v410_orig_build_plan(*args, **kwargs)
+    if not isinstance(plan, dict):
+        return plan
+    q_raw = args[0] if args else kwargs.get("query", "") or plan.get("q_clean", "")
+    meta = _v410_extract_laptop_meta(str(q_raw or ""))
+    if not meta:
+        return plan
+    plan = dict(plan)
+    plan["v410_is_laptop"] = True
+    plan["v410_soft_sku"] = meta["soft_sku"]
+    plan["v410_series_toks"] = meta["series_toks"]
+    if meta["soft_sku"] and meta["series_disp"]:
+        s_disp = meta["series_disp"]
+        sku_up = meta["soft_sku"].upper()
+        tt_q = [
+            f"laptop {s_disp} {sku_up}".strip(),
+            f"laptop {s_disp}".strip(),
+            f"review laptop {s_disp}".strip(),
+            f"{s_disp} laptop".strip(),
+            f"{meta['series_toks'][0]} {sku_up}".strip(),
+        ]
+        yt_q = [
+            f"laptop {s_disp} {sku_up} shorts".strip(),
+            f"{s_disp} laptop shorts".strip(),
+            f"{s_disp} laptop review".strip(),
+            f"review laptop {s_disp}".strip(),
+        ]
+        plan["tt_queries"] = list(dict.fromkeys(tt_q))[:5]
+        plan["yt_queries"] = list(dict.fromkeys(yt_q))[:4]
+        plan["discover_slugs"] = [
+            _v410_re.sub(r"[^a-z0-9]+", "-", _v410_ascii(x)).strip("-")
+            for x in (f"laptop {s_disp}", f"{s_disp} {sku_up}")
+            if len(_v410_re.sub(r"[^a-z0-9]+", "-", _v410_ascii(x)).strip("-")) >= 6
+        ]
+    return plan
+
+
+def _sv3_verify_text(plan, text, *args, **kwargs):
+    hay_norm = _v410_ascii(text)
+    if isinstance(plan, dict) and plan.get("v410_is_laptop"):
+        if _V410_LAPTOP_BAD_VIDEO_RE.search(hay_norm):
+            return False, 0.0, "phu_kien_hoac_meo_laptop"
+
+    res = _v410_orig_verify_text(plan, text, *args, **kwargs)
+    if not (isinstance(res, tuple) and len(res) >= 3):
+        return res
+    ok, score, reason = res[0], res[1], res[2]
+
+    if isinstance(plan, dict) and plan.get("v410_soft_sku"):
+        soft_sku = str(plan["v410_soft_sku"]).lower()
+        hay_compact = _v410_re.sub(r"[^a-z0-9]", "", hay_norm)
+        if ok:
+            if soft_sku in hay_compact:
+                return True, min(0.99, float(score) + 0.05), reason
+            return res
+        if str(reason or "").startswith("sai_model("):
+            series_toks = plan.get("v410_series_toks") or []
+            has_all_series = bool(series_toks) and all(
+                bool(_v410_re.search(rf"\b{_v410_re.escape(tk)}\b", hay_norm))
+                for tk in series_toks
+            )
+            has_cue = bool(_V410_LAPTOP_CUE_RE.search(hay_norm))
+            conf_sku = _v410_find_conflicting_sku(hay_norm, soft_sku)
+            if has_all_series and has_cue and not conf_sku:
+                return True, 0.88, "ok_exact_laptop_series"
+    return res
+# === V410_LAPTOP_SERIES_SKU_WRAPPER_END ===
+
 # === SV3_STRICT_KEYWORD_VERTICAL_GATE_END ===
 
 # === V2_SMART_PRODUCT_SEARCH_END ===
