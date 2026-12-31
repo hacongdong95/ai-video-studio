@@ -7791,28 +7791,26 @@ def _sv3_verify_text(plan, text, *args, **kwargs):
                 return True, 0.88, "ok_exact_laptop_series"
     return res
 # === V410_LAPTOP_SERIES_SKU_WRAPPER_END ===
-
-# === V411_VIETNAMESE_ONLY_STRICT_GATE_START ===
-import re as _v411_re
-import unicodedata as _v411_ud
-
-
-def _v411_ascii(s: str) -> str:
-    t = _v411_ud.normalize("NFC", str(s or "")).replace("đ", "d").replace("Đ", "D")
-    t = _v411_ud.normalize("NFD", t)
-    t = "".join(c for c in t if _v411_ud.category(c) != "Mn")
-    return _v411_re.sub(r"\s+", " ", t).strip().lower()
+# === V412_VN_SHORTS_AND_FALLBACK_START ===
+import re as _v412_re
+import unicodedata as _v412_ud
 
 
-_V411_NON_LATIN_RE = _v411_re.compile(
+def _v412_ascii(s: str) -> str:
+    t = _v412_ud.normalize("NFC", str(s or "")).replace("đ", "d").replace("Đ", "D")
+    t = _v412_ud.normalize("NFD", t)
+    t = "".join(c for c in t if _v412_ud.category(c) != "Mn")
+    return _v412_re.sub(r"\s+", " ", t).strip().lower()
+
+
+_V412_NON_LATIN_RE = _v412_re.compile(
     r"[\u0400-\u04FF\u0590-\u05FF\u0600-\u06FF\u0900-\u097F\u0E00-\u0E7F\u0E80-\u0EFF"
     r"\u1000-\u109F\u1780-\u17FF\u3040-\u30FF\u3400-\u4DBF\u4E00-\u9FFF\uAC00-\uD7AF\uF900-\uFAFF]"
 )
-_V411_FOREIGN_LATIN_CHAR_RE = _v411_re.compile(
+_V412_FOREIGN_LATIN_CHAR_RE = _v412_re.compile(
     r"[ñÑ¿¡çÇßäÄöÖüÜëËïÏÿŸšŠžŽčČřŘłŁøØåÅæÆœŒğĞşŞıİćĆńŃśŚźŹżŻ]"
 )
-# Chi tinh ky tu DAC TRUNG TIENG VIET (loai tru á/é/í/ó/ú/â/ê/ô vi trung tieng Tay Ban Nha/Phap/Bo Dao Nha)
-_V411_UNIQUE_VN_CHAR_RE = _v411_re.compile(
+_V412_UNIQUE_VN_CHAR_RE = _v412_re.compile(
     r"[ăĂđĐơƠưƯ"
     r"ảẢẻẺỉỈỏỎủỦỷỶ"
     r"ạẠẹẸịỊọỌụỤỵỴ"
@@ -7824,8 +7822,9 @@ _V411_UNIQUE_VN_CHAR_RE = _v411_re.compile(
     r"ớỚờỜởỞỡỠợỢ"
     r"ứỨừỪửỬữỮựỰ]"
 )
+_V412_VN_DOMAIN_RE = _v412_re.compile(r"\b[a-z0-9][a-z0-9\-]{1,30}\.(?:com\.)?vn\b", _v412_re.I)
 
-_V411_FOREIGN_NON_EN_WORDS = {
+_V412_FOREIGN_NON_EN_WORDS = {
     "portatil", "portatiles", "despues", "comprarlo", "comprarla", "comprar", "comprei", "computadora",
     "accesorios", "acessorios", "ofertas", "envio", "gratis", "tienda", "loja", "tecnologia",
     "teclado", "raton", "pantalla", "bateria", "cargador", "precio", "barato", "mejor", "melhor",
@@ -7842,13 +7841,13 @@ _V411_FOREIGN_NON_EN_WORDS = {
     "der", "die", "das", "und", "mit", "fur", "ist", "eine", "nicht", "sehr", "mein", "meine",
     "beste", "kaufen", "gekauft", "wirklich", "richtig", "preis", "bildschirm", "tastatur",
 }
-_V411_FOREIGN_NON_EN_PHRASES = (
+_V412_FOREIGN_NON_EN_PHRASES = (
     "mi portatil", "mi laptop", "de comprarlo", "por que", "lo que", "el mejor", "la mejor",
     "un poco", "en casa", "con este", "sin duda", "de la", "en el", "que es", "es el", "es la",
     "yang paling", "buat kalian", "jangan lupa", "cek keranjang", "harga murah",
     "c est", "il est", "de mon", "pour le", "pour la", "das ist", "ich habe",
 )
-_V411_ENGLISH_SENTENCE_WORDS = {
+_V412_ENGLISH_SENTENCE_WORDS = {
     "the", "this", "that", "these", "those", "with", "from", "your", "their", "best", "budget",
     "should", "buying", "worth", "after", "before", "here", "watch", "honest", "comparison",
     "comparision", "looks", "fits", "people", "every", "about", "into", "just", "only", "more",
@@ -7862,7 +7861,7 @@ _V411_ENGLISH_SENTENCE_WORDS = {
     "impressions", "hands", "tested", "testing", "everything", "nothing", "something", "better",
     "worst", "great", "good", "bad", "nice", "perfect", "ultimate", "guide", "tips", "tricks",
 }
-_V411_VN_PHRASES = (
+_V412_VN_PHRASES = (
     "dap hop", "tren tay", "danh gia", "chinh hang", "gia re", "khong day", "ban phim", "phim co",
     "noi com", "may tinh", "dien thoai", "man hinh", "cau hinh", "hieu nang", "sinh vien", "van phong",
     "hoc sinh", "viet nam", "sieu ngon", "sieu re", "sieu dep", "sieu em", "cuc ngon", "cuc dep",
@@ -7871,56 +7870,61 @@ _V411_VN_PHRASES = (
     "may xay", "may lam sua", "may rua xe", "op lung", "cu sac", "cuc sac", "sac nhanh", "binh giu nhiet",
     "den led", "trang tri", "qua tet", "banh keo", "tra hoa", "tinh chat", "vien uong", "bo sung",
     "bao hanh", "giao hang", "mien phi", "tu van", "mua ngay", "link mua", "xem ngay",
+    "chao nuong", "bep nuong", "vi nuong", "bep gas", "bep ga", "noi lau", "chong dinh",
+    "khong khoi", "nuong bbq", "cam trai", "da ngoai", "gia dung", "nha bep", "nau an", "cho thue",
 )
-_V411_VN_SINGLE_WORDS = {
-    "vietnam", "vn", "hanoi", "tphcm", "saigon", "shopee", "tiki", "lazada",
+_V412_VN_SINGLE_WORDS = {
+    "vietnam", "vn", "hanoi", "tphcm", "saigon", "shopee", "tiki", "lazada", "maxvina",
     "tgdd", "thegioididong", "dienmayxanh", "cellphones", "gearvn", "thinkpro", "phongvu",
     "hacom", "anphat", "xgear", "laptopaz", "phucanh", "fptshop", "nguyenkim", "didongviet",
     "xuhuong", "banphimco", "banphim", "daphop", "trentay", "danhgia", "chinhhang", "giare",
     "giohang", "chotdon", "sansale", "laptopsinhvien", "laptopvanphong", "laptopgiare",
     "reviewcongnghe", "congnghe", "gocsetup", "maytinh", "dienthoai", "phukien", "giadung",
     "noicomdien", "mayhutbui", "mayxaythit", "mayruaxe", "oplung", "cusac", "sacnhanh",
+    "chaonuong", "bepnuong", "chongdinh", "khongkhoi", "dodungnhabep",
     "chong", "cung", "nhung", "nhieu", "nguoi", "dung", "xai", "mua", "trieu", "nghin", "thang",
     "ngay", "luon", "nhe", "nha", "qua", "dep", "ngon", "ben", "gon", "cuc", "sieu", "rat", "khong",
 }
 
 
-def _v411_check_vietnamese_only(text: str) -> tuple[bool, str]:
-    raw = _v411_ud.normalize("NFC", str(text or "")).strip()
+def _v412_check_vietnamese_only(text: str) -> tuple[bool, str]:
+    raw = _v412_ud.normalize("NFC", str(text or "")).strip()
     if not raw:
         return False, "khong_co_tieude_vn"
-    if _V411_NON_LATIN_RE.search(raw):
+    if _V412_NON_LATIN_RE.search(raw):
         return False, "ngoai_ngu_ky_tu"
-    if _V411_FOREIGN_LATIN_CHAR_RE.search(raw):
+    if _V412_FOREIGN_LATIN_CHAR_RE.search(raw):
         return False, "ngoai_ngu_ky_tu"
 
-    low_norm = _v411_ascii(raw)
-    words = _v411_re.findall(r"[a-z0-9]+", low_norm)
+    low_norm = _v412_ascii(raw)
+    words = _v412_re.findall(r"[a-z0-9]+", low_norm)
     word_set = set(words)
 
-    unique_vn_chars = len(_V411_UNIQUE_VN_CHAR_RE.findall(raw))
-    vn_phrase_hits = sum(1 for ph in _V411_VN_PHRASES if ph in low_norm)
-    vn_word_hits = len(word_set & _V411_VN_SINGLE_WORDS)
+    has_vn_domain = bool(_V412_VN_DOMAIN_RE.search(raw))
+    unique_vn_chars = len(_V412_UNIQUE_VN_CHAR_RE.findall(raw))
+    vn_phrase_hits = sum(1 for ph in _V412_VN_PHRASES if ph in low_norm)
+    vn_word_hits = len(word_set & _V412_VN_SINGLE_WORDS)
     has_strong_vn = (
-        (unique_vn_chars >= 2)
+        has_vn_domain
+        or (unique_vn_chars >= 2)
         or (unique_vn_chars >= 1 and (vn_phrase_hits >= 1 or vn_word_hits >= 1))
         or (vn_phrase_hits >= 1)
         or (vn_word_hits >= 2)
     )
 
-    if any(ph in low_norm for ph in _V411_FOREIGN_NON_EN_PHRASES):
+    if any(ph in low_norm for ph in _V412_FOREIGN_NON_EN_PHRASES):
         if unique_vn_chars < 2:
             return False, "ngoai_ngu_es_id_fr"
-    non_en_hits = word_set & _V411_FOREIGN_NON_EN_WORDS
+    non_en_hits = word_set & _V412_FOREIGN_NON_EN_WORDS
     if len(non_en_hits) >= 2 and unique_vn_chars < 3:
         return False, f"ngoai_ngu({','.join(sorted(non_en_hits)[:2])})"
     if len(non_en_hits) == 1 and not has_strong_vn:
         return False, f"ngoai_ngu({next(iter(non_en_hits))})"
 
-    en_hits = word_set & _V411_ENGLISH_SENTENCE_WORDS
+    en_hits = word_set & _V412_ENGLISH_SENTENCE_WORDS
     if len(en_hits) >= 2 and not has_strong_vn:
         return False, f"ngoai_ngu_en({','.join(sorted(en_hits)[:2])})"
-    if len(en_hits) >= 1 and unique_vn_chars == 0 and vn_phrase_hits == 0 and vn_word_hits == 0:
+    if len(en_hits) >= 1 and not has_vn_domain and unique_vn_chars == 0 and vn_phrase_hits == 0 and vn_word_hits == 0:
         return False, f"ngoai_ngu_en({next(iter(en_hits))})"
 
     if not has_strong_vn:
@@ -7928,49 +7932,52 @@ def _v411_check_vietnamese_only(text: str) -> tuple[bool, str]:
     return True, "ok_vn"
 
 
-def _v411_has_vn_query_cue(q: str) -> bool:
-    raw = _v411_ud.normalize("NFC", str(q or "")).strip()
-    if len(_V411_UNIQUE_VN_CHAR_RE.findall(raw)) >= 1:
+def _v412_has_vn_query_cue(q: str) -> bool:
+    raw = _v412_ud.normalize("NFC", str(q or "")).strip()
+    if len(_V412_UNIQUE_VN_CHAR_RE.findall(raw)) >= 1:
         return True
-    qn = _v411_ascii(raw)
-    if any(ph in qn for ph in _V411_VN_PHRASES):
+    qn = _v412_ascii(raw)
+    if any(ph in qn for ph in _V412_VN_PHRASES):
         return True
-    wset = set(_v411_re.findall(r"[a-z0-9]+", qn))
-    return bool(wset & _V411_VN_SINGLE_WORDS)
+    wset = set(_v412_re.findall(r"[a-z0-9]+", qn))
+    return bool(wset & _V412_VN_SINGLE_WORDS)
 
 
-def _v411_vietnamize_queries(queries: list[str], is_yt: bool = False) -> list[str]:
+def _v412_vietnamize_queries(queries: list[str], is_yt: bool = False) -> list[str]:
     vn_prefixes = ("đập hộp", "trên tay", "đánh giá", "review")
     out = []
     seen = set()
     p_idx = 0
     for q in (queries or []):
-        qt = _v411_re.sub(r"\bshorts\b", "", str(q or ""), flags=_v411_re.I).strip()
-        qt = _v411_re.sub(r"\s+", " ", qt).strip()
+        qt = _v412_re.sub(r"\s+", " ", str(q or "")).strip()
         if not qt:
             continue
-        if not _v411_has_vn_query_cue(qt):
+        has_shorts = bool(_v412_re.search(r"\bshorts\b", qt, flags=_v412_re.I))
+        qt_no_sh = _v412_re.sub(r"\bshorts\b", "", qt, flags=_v412_re.I).strip()
+        qt_no_sh = _v412_re.sub(r"\s+", " ", qt_no_sh).strip()
+        if not _v412_has_vn_query_cue(qt_no_sh):
             pref = vn_prefixes[p_idx % len(vn_prefixes)]
             p_idx += 1
             if pref == "review":
-                qt_vn = f"{qt} việt nam" if "review" in qt.lower() else f"review {qt} chính hãng"
+                qt_vn = f"{qt_no_sh} việt nam" if "review" in qt_no_sh.lower() else f"review {qt_no_sh} chính hãng"
             else:
-                qt_core = _v411_re.sub(r"^review\s+", "", qt, flags=_v411_re.I).strip()
+                qt_core = _v412_re.sub(r"^review\s+", "", qt_no_sh, flags=_v412_re.I).strip()
                 qt_vn = f"{pref} {qt_core}"
-            qt = qt_vn.strip()
-        key = qt.lower()
+            qt_no_sh = qt_vn.strip()
+        qt_final = f"{qt_no_sh} shorts".strip() if (is_yt and (has_shorts or len(out) < 2)) else qt_no_sh
+        key = qt_final.lower()
         if key not in seen:
             seen.add(key)
-            out.append(qt)
+            out.append(qt_final)
     return out[: (4 if is_yt else 5)]
 
 
-_v411_orig_build_plan = _sv3_build_plan
-_v411_orig_verify_text = _sv3_verify_text
+_v412_orig_build_plan = _sv3_build_plan
+_v412_orig_verify_text = _sv3_verify_text
 
 
 def _sv3_build_plan(*args, **kwargs):
-    plan = _v411_orig_build_plan(*args, **kwargs)
+    plan = _v412_orig_build_plan(*args, **kwargs)
     if not isinstance(plan, dict):
         return plan
     plan = dict(plan)
@@ -7986,25 +7993,86 @@ def _sv3_build_plan(*args, **kwargs):
                 f"laptop {s_disp} chính hãng".strip(),
             ]
             plan["yt_queries"] = [
-                f"đập hộp laptop {s_disp} {sku_up}".strip(),
+                f"đập hộp laptop {s_disp} {sku_up} shorts".strip(),
+                f"trên tay laptop {s_disp} shorts".strip(),
                 f"đánh giá laptop {s_disp}".strip(),
-                f"trên tay laptop {s_disp}".strip(),
                 f"review laptop {s_disp} việt nam".strip(),
             ]
             return plan
     if plan.get("tt_queries"):
-        plan["tt_queries"] = _v411_vietnamize_queries(list(plan["tt_queries"]), is_yt=False)
+        plan["tt_queries"] = _v412_vietnamize_queries(list(plan["tt_queries"]), is_yt=False)
     if plan.get("yt_queries"):
-        plan["yt_queries"] = _v411_vietnamize_queries(list(plan["yt_queries"]), is_yt=True)
+        plan["yt_queries"] = _v412_vietnamize_queries(list(plan["yt_queries"]), is_yt=True)
     return plan
 
 
 def _sv3_verify_text(plan, text, *args, **kwargs):
-    ok_vn, vn_reason = _v411_check_vietnamese_only(text)
+    ok_vn, vn_reason = _v412_check_vietnamese_only(text)
     if not ok_vn:
         return False, 0.0, vn_reason
-    return _v411_orig_verify_text(plan, text, *args, **kwargs)
-# === V411_VIETNAMESE_ONLY_STRICT_GATE_END ===
+    res = _v412_orig_verify_text(plan, text, *args, **kwargs)
+    if isinstance(res, tuple) and len(res) >= 3 and (not res[0]):
+        if isinstance(plan, dict) and str(res[2] or "").startswith("sai_loai_sp("):
+            qn = _v412_ascii(plan.get("q_clean") or "")
+            hn = _v412_ascii(text)
+            req_brands = plan.get("req_brands") or []
+            has_brand = bool(req_brands) and all(b in hn for b in req_brands)
+            is_grill_q = bool(_v412_re.search(r"\b(?:chao\s+nuong|vi\s+nuong|bep\s+nuong)\b", qn))
+            has_grill_t = bool(_v412_re.search(r"\b(?:grill\s*pan|bbq\s*pan|chao\s+nuong|vi\s+nuong|bep\s+nuong|nuong\s+bbq|nuong\s+thit)\b", hn))
+            if is_grill_q and has_brand and has_grill_t:
+                return True, 0.84, "ok_vn_grill_brand"
+    return res
+
+
+if "_sv3_search_youtube_strict" in globals():
+    _v412_orig_search_yt = _sv3_search_youtube_strict
+
+    def _sv3_search_youtube_strict(*args, **kwargs):
+        rej_list = globals().get("_LAST_REJECTED_CANDIDATES")
+        rej_start = len(rej_list) if isinstance(rej_list, list) else 0
+        res = _v412_orig_search_yt(*args, **kwargs)
+        if not isinstance(res, list):
+            return res
+        plan = args[0] if args else kwargs.get("plan")
+        limit = args[1] if (len(args) >= 2 and isinstance(args[1], int)) else int(kwargs.get("max_results") or kwargs.get("limit") or 4)
+        need_min = min(max(2, limit), 3)
+        if len(res) >= need_min or not isinstance(plan, dict) or not isinstance(rej_list, list):
+            return res
+
+        seen_urls = {str(x.get("url") or "").strip() for x in res if isinstance(x, dict)}
+        template_item = dict(res[0]) if (res and isinstance(res[0], dict)) else {}
+        rescued = []
+        keep_rej = []
+        for idx_r in range(rej_start, len(rej_list)):
+            entry = str(rej_list[idx_r] or "")
+            m_ng = _v412_re.match(
+                r"^\[LOẠI\s*-\s*YT-NGANG\s*\|\s*yt_ngang_redirect_watch\]\s*(https?://\S+)\s*\|\s*(.+)$",
+                entry.strip(),
+            )
+            if m_ng and (len(res) + len(rescued) < need_min):
+                u_ng = m_ng.group(1).strip()
+                t_ng = m_ng.group(2).strip()
+                if u_ng and u_ng not in seen_urls:
+                    ok_ng, sc_ng, why_ng = _sv3_verify_text(plan, t_ng)
+                    if ok_ng:
+                        seen_urls.add(u_ng)
+                        item = dict(template_item) if template_item else {}
+                        item.update({
+                            "url": u_ng,
+                            "title": t_ng,
+                            "score": round(max(0.55, float(sc_ng) * 0.85), 3),
+                            "platform": item.get("platform") or "youtube",
+                            "source": item.get("source") or "youtube",
+                            "reason": f"yt_ngang_fallback:{why_ng}",
+                        })
+                        rescued.append(item)
+                        continue
+            keep_rej.append(entry)
+        if rescued:
+            rej_list[rej_start:] = keep_rej
+            res = list(res) + rescued
+        return res
+# === V412_VN_SHORTS_AND_FALLBACK_END ===
 
 # === SV3_STRICT_KEYWORD_VERTICAL_GATE_END ===
 
