@@ -7792,6 +7792,220 @@ def _sv3_verify_text(plan, text, *args, **kwargs):
     return res
 # === V410_LAPTOP_SERIES_SKU_WRAPPER_END ===
 
+# === V411_VIETNAMESE_ONLY_STRICT_GATE_START ===
+import re as _v411_re
+import unicodedata as _v411_ud
+
+
+def _v411_ascii(s: str) -> str:
+    t = _v411_ud.normalize("NFC", str(s or "")).replace("đ", "d").replace("Đ", "D")
+    t = _v411_ud.normalize("NFD", t)
+    t = "".join(c for c in t if _v411_ud.category(c) != "Mn")
+    return _v411_re.sub(r"\s+", " ", t).strip().lower()
+
+
+_V411_NON_LATIN_RE = _v411_re.compile(
+    r"[\u0400-\u04FF\u0590-\u05FF\u0600-\u06FF\u0900-\u097F\u0E00-\u0E7F\u0E80-\u0EFF"
+    r"\u1000-\u109F\u1780-\u17FF\u3040-\u30FF\u3400-\u4DBF\u4E00-\u9FFF\uAC00-\uD7AF\uF900-\uFAFF]"
+)
+_V411_FOREIGN_LATIN_CHAR_RE = _v411_re.compile(
+    r"[ñÑ¿¡çÇßäÄöÖüÜëËïÏÿŸšŠžŽčČřŘłŁøØåÅæÆœŒğĞşŞıİćĆńŃśŚźŹżŻ]"
+)
+# Chi tinh ky tu DAC TRUNG TIENG VIET (loai tru á/é/í/ó/ú/â/ê/ô vi trung tieng Tay Ban Nha/Phap/Bo Dao Nha)
+_V411_UNIQUE_VN_CHAR_RE = _v411_re.compile(
+    r"[ăĂđĐơƠưƯ"
+    r"ảẢẻẺỉỈỏỎủỦỷỶ"
+    r"ạẠẹẸịỊọỌụỤỵỴ"
+    r"ẽẼĩĨũŨỹỸ"
+    r"ấẤầẦẩẨẫẪậẬ"
+    r"ắẮằẰẳẲẵẴặẶ"
+    r"ếẾềỀểỂễỄệỆ"
+    r"ốỐồỒổỔỗỖộỘ"
+    r"ớỚờỜởỞỡỠợỢ"
+    r"ứỨừỪửỬữỮựỰ]"
+)
+
+_V411_FOREIGN_NON_EN_WORDS = {
+    "portatil", "portatiles", "despues", "comprarlo", "comprarla", "comprar", "comprei", "computadora",
+    "accesorios", "acessorios", "ofertas", "envio", "gratis", "tienda", "loja", "tecnologia",
+    "teclado", "raton", "pantalla", "bateria", "cargador", "precio", "barato", "mejor", "melhor",
+    "nuevo", "nueva", "novo", "nova", "hola", "esto", "esta", "este", "para", "porque", "cuando",
+    "donde", "aqui", "todo", "todos", "muy", "muito", "voce", "nao", "seu", "sua", "pero", "tambien",
+    "como", "quien", "tiene", "tengo", "puede", "puedes", "hacer", "hace", "mira", "mirar", "bueno",
+    "buena", "genial", "increible", "calidad", "recomendado", "vale", "pena", "usando", "llegado",
+    "yang", "dengan", "untuk", "dari", "tidak", "bisa", "sangat", "murah", "bagus", "beli", "terbaik",
+    "rekomendasi", "harga", "banget", "cuma", "buat", "bikin", "kalian", "udah", "sudah", "pakai",
+    "pake", "lebih", "cocok", "keren", "mantap", "rekomen", "gais", "murmer", "wajib", "punya",
+    "barang", "produk", "toko", "keranjang", "kuning", "cekout", "garansi", "resmi", "spesifikasi",
+    "pour", "avec", "dans", "tres", "meilleur", "meilleure", "achete", "acheter", "bonjour", "voici",
+    "notre", "votre", "cette", "mais", "aussi", "chez", "ecran", "clavier", "souris", "chargeur",
+    "der", "die", "das", "und", "mit", "fur", "ist", "eine", "nicht", "sehr", "mein", "meine",
+    "beste", "kaufen", "gekauft", "wirklich", "richtig", "preis", "bildschirm", "tastatur",
+}
+_V411_FOREIGN_NON_EN_PHRASES = (
+    "mi portatil", "mi laptop", "de comprarlo", "por que", "lo que", "el mejor", "la mejor",
+    "un poco", "en casa", "con este", "sin duda", "de la", "en el", "que es", "es el", "es la",
+    "yang paling", "buat kalian", "jangan lupa", "cek keranjang", "harga murah",
+    "c est", "il est", "de mon", "pour le", "pour la", "das ist", "ich habe",
+)
+_V411_ENGLISH_SENTENCE_WORDS = {
+    "the", "this", "that", "these", "those", "with", "from", "your", "their", "best", "budget",
+    "should", "buying", "worth", "after", "before", "here", "watch", "honest", "comparison",
+    "comparision", "looks", "fits", "people", "every", "about", "into", "just", "only", "more",
+    "most", "than", "very", "really", "actually", "finally", "amazing", "awesome", "insane",
+    "crazy", "cheap", "under", "dollars", "amazon", "walmart", "flipkart", "india", "indian",
+    "why", "what", "when", "where", "how", "dont", "doesn", "doesnt", "cant", "wont", "isnt",
+    "aren", "arent", "have", "has", "been", "being", "will", "would", "could", "there", "they",
+    "them", "you", "my", "our", "his", "her", "its", "are", "was", "were", "and", "but", "not",
+    "for", "all", "can", "get", "got", "need", "want", "know", "think", "make", "made", "using",
+    "used", "days", "weeks", "months", "year", "years", "minute", "minutes", "seconds", "first",
+    "impressions", "hands", "tested", "testing", "everything", "nothing", "something", "better",
+    "worst", "great", "good", "bad", "nice", "perfect", "ultimate", "guide", "tips", "tricks",
+}
+_V411_VN_PHRASES = (
+    "dap hop", "tren tay", "danh gia", "chinh hang", "gia re", "khong day", "ban phim", "phim co",
+    "noi com", "may tinh", "dien thoai", "man hinh", "cau hinh", "hieu nang", "sinh vien", "van phong",
+    "hoc sinh", "viet nam", "sieu ngon", "sieu re", "sieu dep", "sieu em", "cuc ngon", "cuc dep",
+    "cuc em", "cuc re", "gia tot", "dang mua", "nen mua", "su that", "trai nghiem", "huong dan",
+    "khuyen mai", "giam gia", "chot don", "gio hang", "san sale", "tai nghe", "may hut bui",
+    "may xay", "may lam sua", "may rua xe", "op lung", "cu sac", "cuc sac", "sac nhanh", "binh giu nhiet",
+    "den led", "trang tri", "qua tet", "banh keo", "tra hoa", "tinh chat", "vien uong", "bo sung",
+    "bao hanh", "giao hang", "mien phi", "tu van", "mua ngay", "link mua", "xem ngay",
+)
+_V411_VN_SINGLE_WORDS = {
+    "vietnam", "vn", "hanoi", "tphcm", "saigon", "shopee", "tiki", "lazada",
+    "tgdd", "thegioididong", "dienmayxanh", "cellphones", "gearvn", "thinkpro", "phongvu",
+    "hacom", "anphat", "xgear", "laptopaz", "phucanh", "fptshop", "nguyenkim", "didongviet",
+    "xuhuong", "banphimco", "banphim", "daphop", "trentay", "danhgia", "chinhhang", "giare",
+    "giohang", "chotdon", "sansale", "laptopsinhvien", "laptopvanphong", "laptopgiare",
+    "reviewcongnghe", "congnghe", "gocsetup", "maytinh", "dienthoai", "phukien", "giadung",
+    "noicomdien", "mayhutbui", "mayxaythit", "mayruaxe", "oplung", "cusac", "sacnhanh",
+    "chong", "cung", "nhung", "nhieu", "nguoi", "dung", "xai", "mua", "trieu", "nghin", "thang",
+    "ngay", "luon", "nhe", "nha", "qua", "dep", "ngon", "ben", "gon", "cuc", "sieu", "rat", "khong",
+}
+
+
+def _v411_check_vietnamese_only(text: str) -> tuple[bool, str]:
+    raw = _v411_ud.normalize("NFC", str(text or "")).strip()
+    if not raw:
+        return False, "khong_co_tieude_vn"
+    if _V411_NON_LATIN_RE.search(raw):
+        return False, "ngoai_ngu_ky_tu"
+    if _V411_FOREIGN_LATIN_CHAR_RE.search(raw):
+        return False, "ngoai_ngu_ky_tu"
+
+    low_norm = _v411_ascii(raw)
+    words = _v411_re.findall(r"[a-z0-9]+", low_norm)
+    word_set = set(words)
+
+    unique_vn_chars = len(_V411_UNIQUE_VN_CHAR_RE.findall(raw))
+    vn_phrase_hits = sum(1 for ph in _V411_VN_PHRASES if ph in low_norm)
+    vn_word_hits = len(word_set & _V411_VN_SINGLE_WORDS)
+    has_strong_vn = (
+        (unique_vn_chars >= 2)
+        or (unique_vn_chars >= 1 and (vn_phrase_hits >= 1 or vn_word_hits >= 1))
+        or (vn_phrase_hits >= 1)
+        or (vn_word_hits >= 2)
+    )
+
+    if any(ph in low_norm for ph in _V411_FOREIGN_NON_EN_PHRASES):
+        if unique_vn_chars < 2:
+            return False, "ngoai_ngu_es_id_fr"
+    non_en_hits = word_set & _V411_FOREIGN_NON_EN_WORDS
+    if len(non_en_hits) >= 2 and unique_vn_chars < 3:
+        return False, f"ngoai_ngu({','.join(sorted(non_en_hits)[:2])})"
+    if len(non_en_hits) == 1 and not has_strong_vn:
+        return False, f"ngoai_ngu({next(iter(non_en_hits))})"
+
+    en_hits = word_set & _V411_ENGLISH_SENTENCE_WORDS
+    if len(en_hits) >= 2 and not has_strong_vn:
+        return False, f"ngoai_ngu_en({','.join(sorted(en_hits)[:2])})"
+    if len(en_hits) >= 1 and unique_vn_chars == 0 and vn_phrase_hits == 0 and vn_word_hits == 0:
+        return False, f"ngoai_ngu_en({next(iter(en_hits))})"
+
+    if not has_strong_vn:
+        return False, "khong_phai_tieng_viet"
+    return True, "ok_vn"
+
+
+def _v411_has_vn_query_cue(q: str) -> bool:
+    raw = _v411_ud.normalize("NFC", str(q or "")).strip()
+    if len(_V411_UNIQUE_VN_CHAR_RE.findall(raw)) >= 1:
+        return True
+    qn = _v411_ascii(raw)
+    if any(ph in qn for ph in _V411_VN_PHRASES):
+        return True
+    wset = set(_v411_re.findall(r"[a-z0-9]+", qn))
+    return bool(wset & _V411_VN_SINGLE_WORDS)
+
+
+def _v411_vietnamize_queries(queries: list[str], is_yt: bool = False) -> list[str]:
+    vn_prefixes = ("đập hộp", "trên tay", "đánh giá", "review")
+    out = []
+    seen = set()
+    p_idx = 0
+    for q in (queries or []):
+        qt = _v411_re.sub(r"\bshorts\b", "", str(q or ""), flags=_v411_re.I).strip()
+        qt = _v411_re.sub(r"\s+", " ", qt).strip()
+        if not qt:
+            continue
+        if not _v411_has_vn_query_cue(qt):
+            pref = vn_prefixes[p_idx % len(vn_prefixes)]
+            p_idx += 1
+            if pref == "review":
+                qt_vn = f"{qt} việt nam" if "review" in qt.lower() else f"review {qt} chính hãng"
+            else:
+                qt_core = _v411_re.sub(r"^review\s+", "", qt, flags=_v411_re.I).strip()
+                qt_vn = f"{pref} {qt_core}"
+            qt = qt_vn.strip()
+        key = qt.lower()
+        if key not in seen:
+            seen.add(key)
+            out.append(qt)
+    return out[: (4 if is_yt else 5)]
+
+
+_v411_orig_build_plan = _sv3_build_plan
+_v411_orig_verify_text = _sv3_verify_text
+
+
+def _sv3_build_plan(*args, **kwargs):
+    plan = _v411_orig_build_plan(*args, **kwargs)
+    if not isinstance(plan, dict):
+        return plan
+    plan = dict(plan)
+    if plan.get("v410_is_laptop") and plan.get("v410_soft_sku"):
+        s_disp = " ".join(plan.get("v410_series_toks") or []).strip()
+        sku_up = str(plan["v410_soft_sku"]).upper()
+        if s_disp:
+            plan["tt_queries"] = [
+                f"đập hộp laptop {s_disp} {sku_up}".strip(),
+                f"trên tay laptop {s_disp}".strip(),
+                f"đánh giá laptop {s_disp}".strip(),
+                f"review laptop {s_disp} việt nam".strip(),
+                f"laptop {s_disp} chính hãng".strip(),
+            ]
+            plan["yt_queries"] = [
+                f"đập hộp laptop {s_disp} {sku_up}".strip(),
+                f"đánh giá laptop {s_disp}".strip(),
+                f"trên tay laptop {s_disp}".strip(),
+                f"review laptop {s_disp} việt nam".strip(),
+            ]
+            return plan
+    if plan.get("tt_queries"):
+        plan["tt_queries"] = _v411_vietnamize_queries(list(plan["tt_queries"]), is_yt=False)
+    if plan.get("yt_queries"):
+        plan["yt_queries"] = _v411_vietnamize_queries(list(plan["yt_queries"]), is_yt=True)
+    return plan
+
+
+def _sv3_verify_text(plan, text, *args, **kwargs):
+    ok_vn, vn_reason = _v411_check_vietnamese_only(text)
+    if not ok_vn:
+        return False, 0.0, vn_reason
+    return _v411_orig_verify_text(plan, text, *args, **kwargs)
+# === V411_VIETNAMESE_ONLY_STRICT_GATE_END ===
+
 # === SV3_STRICT_KEYWORD_VERTICAL_GATE_END ===
 
 # === V2_SMART_PRODUCT_SEARCH_END ===
